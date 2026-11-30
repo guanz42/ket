@@ -6,6 +6,8 @@ MVP-A 提供 `setup`、`doctor`、`task init`、基础 `validate` 和任务 `con
 
 MVP-B 增加本机仓库绑定、多仓 `impact` 和代码 PR 治理校验。参见[多仓用法](docs/quick-start.md#多仓与影响分析)和 [GitHub 受保护 PR 示例](examples/github-actions/README.md)。
 
+后续研发以 [KET v2 需求规格](docs/spec-v2.md) 为入口，覆盖评审前检查、待决问题回写、跨仓表影响和试点验收。
+
 ## 构建与验证
 
 需要 macOS 或 Linux、Go 1.27.4 或更新版本，以及支持 `--no-lazy-fetch` 的 Git。
