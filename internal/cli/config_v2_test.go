@@ -338,8 +338,8 @@ func TestV1BackwardCompatibilityAndIdempotentSetup(t *testing.T) {
 	testgit.Write(t, root, "SKILL.md", "# Root Skill\n")
 	testgit.Write(t, root, "knowledge/SKILL.md", "# Knowledge Skill\n")
 	testgit.Write(t, root, "development/SKILL.md", "# Development Skill\n")
-	testgit.Write(t, root, "knowledge/references/billing/index.md", "[Rules](rules.md)\n")
-	testgit.Write(t, root, "knowledge/references/billing/rules.md", "# Billing Rules\n\nAuthoritative v1 rule.\n")
+	testgit.Write(t, root, "knowledge/references/billing/index.md", "[Overview](overview.md)\n")
+	testgit.Write(t, root, "knowledge/references/billing/overview.md", "# Billing Overview\n\nAuthoritative v1 rule.\n")
 	// Historical non-numeric ADR ID.
 	testgit.Write(t, root, "knowledge/decisions/legacy-billing-rule.md", "# Legacy Billing Decision\n\nKeep rounding half-up.\n")
 	testgit.Write(t, root, "knowledge/decisions/legacy-billing-rule.meta.json",

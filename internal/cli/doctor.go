@@ -147,6 +147,19 @@ func (a *invocation) doctor() {
 		}
 	}
 	s.fixed = &contextSource{reader: tree, cfg: baseline}
+	if baseline.Policy.PublicRef == nil {
+		switch {
+		case a.usableV2Knowledge(tree, baseline):
+			result["knowledge_readiness"] = "USABLE"
+		case a.hasV2Candidate(tree, baseline):
+			result["knowledge_readiness"] = "CANDIDATE"
+			a.review("KET_EVIDENCE_INCOMPLETE", "", "record at least one long-term capability rule with written or oral_recorded provenance")
+		default:
+			result["knowledge_readiness"] = "EMPTY"
+			a.review("KET_EVIDENCE_INCOMPLETE", "", "build initial knowledge with the Knowledge Skill")
+		}
+		return
+	}
 	if result["knowledge_readiness"] == "EMPTY" && a.hasCandidate(tree, baseline) {
 		result["knowledge_readiness"] = "CANDIDATE"
 	}

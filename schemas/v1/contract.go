@@ -24,6 +24,7 @@ const (
 	ADR         = "adr"
 	Envelope    = "envelope"
 	Declaration = "change-declaration"
+	Rules       = "rules"
 )
 
 //go:embed *.schema.json
@@ -36,7 +37,7 @@ type Contracts struct {
 func Compile() (*Contracts, error) {
 	compiler := jsonschema.NewCompiler()
 	compiler.UseLoader(embeddedOnly{})
-	names := []string{Config, Iteration, Bindings, Envelope, ADR, Declaration}
+	names := []string{Config, Iteration, Bindings, Envelope, ADR, Declaration, Rules}
 	for _, name := range append([]string{"common"}, names...) {
 		file := name + ".schema.json"
 		data, err := documents.ReadFile(file)

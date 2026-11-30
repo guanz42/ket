@@ -75,6 +75,7 @@ func (a *invocation) validate() {
 		})
 		v.runCheck("entrypoints", v.entrypoints)
 		v.runCheck("references", v.references)
+		v.validateCapabilityRules()
 		v.runCheck("tasks", v.tasks)
 		v.runCheck("decisions", v.validateDecisions)
 		v.runCheck("legacy", v.legacy)
@@ -225,6 +226,9 @@ func (v *validation) taskRecord(dir, slug string) {
 		seen[repo.ID] = true
 	}
 	for _, cap := range record.Capabilities {
+		if !ruleHasCapability(v.cfg, cap) {
+			v.review("KET_CAPABILITY_UNDECLARED", name, fmt.Sprintf("capability %q is not declared in ket.json capabilities", cap))
+		}
 		index := path.Join(v.cfg.Knowledge.References, cap, "index.md")
 		_, err := v.reader.Stat(v, index)
 		if errors.Is(err, fs.ErrNotExist) {
