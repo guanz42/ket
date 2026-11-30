@@ -89,20 +89,11 @@ func (a *invocation) doctor() {
 	if cfgErr != nil {
 		return
 	}
-	mappings := make([]map[string]string, 0, len(cfg.Repositories))
-	var missing bool
-	for _, repo := range cfg.Repositories {
-		entry := map[string]string{"repository_id": repo.ID, "location": repo.Location}
-		if repo.Location == "self" {
-			entry["source"] = "self"
-			entry["path"] = p.repo.Root()
-		} else {
-			entry["source"] = "unmapped"
-			missing = true
-			a.review("KET_REPOSITORY_MAPPING_REQUIRED", configFile, fmt.Sprintf("external repository %q needs a local mapping", repo.ID))
-		}
-		mappings = append(mappings, entry)
+	r := a.resolver(p, cfg)
+	if !r.checkOverrides() {
+		return
 	}
+	mappings, missing := r.mappings()
 	result["repository_mappings"] = mappings
 	if len(cfg.ImpactRules) == 0 {
 		a.review("KET_IMPACT_UNMAPPED", configFile, "the project has no impact mappings")
@@ -152,7 +143,7 @@ func (a *invocation) doctor() {
 		result["next_steps"] = []string{"Run ket validate or ket context --task SLUG --format markdown"}
 		if missing {
 			result["environment_state"] = "NEEDS_MAPPING"
-			result["next_steps"] = []string{"Use a self repository for the MVP-A workflow; external mapping is a later phase"}
+			result["next_steps"] = []string{"Use ket repo bind ID ABS_PATH or pass --repo-path ID=ABS_PATH"}
 		}
 	}
 	s.fixed = &contextSource{reader: tree, cfg: baseline}

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"ket/internal/pathguard"
 )
@@ -109,6 +110,12 @@ func (r *Repository) locateMetadata() error {
 		r.commonDir, err = metadataPath(common, "")
 		if err != nil {
 			return err
+		}
+	}
+	if r.gitDir != r.commonDir {
+		backlink, err := metadataPath(filepath.Join(r.gitDir, "gitdir"), "")
+		if err != nil || backlink != filepath.Join(r.root, ".git") {
+			return fmt.Errorf("%w: linked worktree metadata does not point back to the selected root", ErrUnsafe)
 		}
 	}
 	return nil
@@ -318,6 +325,22 @@ func (r *Repository) Blob(ctx context.Context, oid string, limit int) ([]byte, e
 }
 
 func (r *Repository) Root() string { return r.root }
+
+func (r *Repository) OpenWorktree(ctx context.Context, root string) (*Repository, error) {
+	real, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return nil, err
+	}
+	if !utf8.ValidString(real) {
+		return nil, fmt.Errorf("%w: resolved worktree path must be UTF-8", ErrUnsafe)
+	}
+	for part := range strings.SplitSeq(real, string(filepath.Separator)) {
+		if strings.EqualFold(part, ".git") {
+			return nil, fmt.Errorf("%w: inside Git metadata", ErrUnsafe)
+		}
+	}
+	return Open(ctx, r.git, real)
+}
 
 func (r *Repository) IsMetadata(dir string) bool {
 	for _, base := range []string{r.gitDir, r.commonDir} {

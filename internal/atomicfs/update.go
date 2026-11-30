@@ -25,14 +25,10 @@ func (d *Directory) Update(
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	parent := int(d.dir.Fd())
-	info, err := d.dir.Stat()
-	if err != nil {
+	if err := d.checkPrivate(); err != nil {
 		return err
 	}
-	if info.Mode().Perm() != 0o700 {
-		return fmt.Errorf("%w: update directory must have mode 0700", ErrUnsafe)
-	}
+	parent := int(d.dir.Fd())
 	local, err := localLockingVolume(parent)
 	if err != nil {
 		return err
@@ -40,18 +36,22 @@ func (d *Directory) Update(
 	if !local {
 		return fmt.Errorf("%w: volume is outside the local flock support set", ErrUnsupported)
 	}
-	lock, err := openPrivate(parent, lockPrefix+name, unix.O_RDWR|unix.O_CREAT)
+	lockName := lockPrefix + name
+	lock, err := openPrivate(parent, lockName, unix.O_RDWR|unix.O_CREAT|unix.O_EXCL)
+	if errors.Is(err, fs.ErrExist) {
+		lock, err = openPrivate(parent, lockName, unix.O_RDWR)
+	}
 	if err != nil {
-		return err
+		return fmt.Errorf("open update lock: %w", err)
 	}
 	defer lock.Close()
 	if err := lockExclusive(ctx, lock); err != nil {
-		return err
+		return fmt.Errorf("acquire update lock: %w", err)
 	}
 
 	current, exists, err := readCurrent(parent, name)
 	if err != nil {
-		return err
+		return fmt.Errorf("read current update file: %w", err)
 	}
 	data, err := transform(current)
 	if err != nil {
@@ -60,7 +60,35 @@ func (d *Directory) Update(
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return d.save(name, data, exists)
+	if data == nil {
+		return nil
+	}
+	if err := d.save(name, data, exists); err != nil {
+		return fmt.Errorf("publish update file: %w", err)
+	}
+	return nil
+}
+
+func (d *Directory) ReadPrivate(name string) ([]byte, error) {
+	if !validLeaf(name) {
+		return nil, fs.ErrInvalid
+	}
+	if err := d.checkPrivate(); err != nil {
+		return nil, err
+	}
+	data, _, err := readCurrent(int(d.dir.Fd()), name)
+	return data, err
+}
+
+func (d *Directory) checkPrivate() error {
+	info, err := d.dir.Stat()
+	if err != nil {
+		return err
+	}
+	if info.Mode() != fs.ModeDir|0o700 {
+		return fmt.Errorf("%w: directory must have mode 0700", ErrUnsafe)
+	}
+	return nil
 }
 
 func openPrivate(parent int, name string, flags int) (*os.File, error) {

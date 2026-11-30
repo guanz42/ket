@@ -21,20 +21,33 @@ const usage = `KET — Knowledge Engineering Toolkit
 Usage: ket [--root DIR] <command> [options]
 
   setup [--dry-run | --yes] [--project-id ID]
-  doctor
+  doctor [--repo-path ID=ABS_PATH]
+  repo bind ID ABS_PATH [--replace]
+  repo list [--repo-path ID=ABS_PATH]
+  repo unbind ID
+  impact --base REV [--repo ID] [--head REV | --worktree] [--knowledge-rev SHA]
+                    [--repo-path ID=ABS_PATH]
   task init SLUG [--title TEXT] [--source-type TYPE] [--source REF] [--owner ID]
                  [--stages ID,ID] [--knowledge-rev SHA]
   validate [--scope worktree|baseline] [--task SLUG] [--knowledge-rev SHA]
+  validate --repo ID --base SHA --head SHA --governance-baseline SHA
+           [--change-declaration PATH|-] [--repo-path ID=ABS_PATH]
   context --task SLUG [--knowledge-rev SHA] [--public-rev SHA] [--include-worktree]
                       [--format markdown [--include-candidates]]
 
 All commands support --json. Use --root or KET_ROOT to select the knowledge root.
+Run ket validate to check the current knowledge worktree.
 `
 
 type options struct {
 	root, projectID, title, sourceType, source, owner, stages string
 	task, revision, publicRev, target, scope, format          string
 	json, yes, dryRun, includeWorktree, candidates, help      bool
+	repoID, repoPath                                          string
+	base, compareHead, governanceRev                          string
+	declarationPath                                           string
+	repoPaths                                                 map[string]string
+	replace, scanWorktree                                     bool
 }
 
 type invocation struct {
@@ -142,6 +155,9 @@ func (a *invocation) command(args []string) {
 	if cmd == "task" && len(args) > 0 && args[0] == "init" {
 		cmd, args = "task init", args[1:]
 	}
+	if cmd == "repo" && len(args) > 0 && slices.Contains([]string{"bind", "list", "unbind"}, args[0]) {
+		cmd, args = "repo "+args[0], args[1:]
+	}
 	a.response.Command = cmd
 	flags := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -153,7 +169,15 @@ func (a *invocation) command(args []string) {
 		flags.BoolVar(&a.yes, "yes", false, "")
 		flags.BoolVar(&a.dryRun, "dry-run", false, "")
 		flags.StringVar(&a.projectID, "project-id", "", "")
-	case "doctor":
+	case "doctor", "repo list":
+		a.repoPathFlag(flags)
+	case "repo bind":
+		flags.BoolVar(&a.replace, "replace", false, "")
+	case "repo unbind":
+	case "impact":
+		a.diffFlags(flags)
+		flags.StringVar(&a.revision, "knowledge-rev", "", "")
+		flags.BoolVar(&a.scanWorktree, "worktree", false, "")
 	case "task init":
 		flags.StringVar(&a.title, "title", "", "")
 		flags.StringVar(&a.sourceType, "source-type", "unspecified", "")
@@ -162,9 +186,12 @@ func (a *invocation) command(args []string) {
 		flags.StringVar(&a.stages, "stages", "", "")
 		flags.StringVar(&a.revision, "knowledge-rev", "", "")
 	case "validate":
+		a.diffFlags(flags)
 		flags.StringVar(&a.scope, "scope", "worktree", "")
 		flags.StringVar(&a.task, "task", "", "")
 		flags.StringVar(&a.revision, "knowledge-rev", "", "")
+		flags.StringVar(&a.governanceRev, "governance-baseline", "", "")
+		flags.StringVar(&a.declarationPath, "change-declaration", "", "")
 	case "context":
 		flags.StringVar(&a.task, "task", "", "")
 		flags.StringVar(&a.target, "target", "task", "")
@@ -209,17 +236,28 @@ func (a *invocation) command(args []string) {
 	}
 	flags.Visit(func(f *flag.Flag) {
 		empty := f.Value.String() == ""
-		if empty && f.Name != "format" {
+		if empty && f.Name != "format" && f.Name != "repo-path" {
 			a.problem(2, "KET_INPUT_REQUIRED", "", fmt.Errorf("--%s requires a nonempty value", f.Name))
 		}
 	})
 	if a.code != 0 {
 		return
 	}
-	if cmd == "task init" && len(operands) == 1 {
+	expected := map[string]int{"task init": 1, "repo bind": 2, "repo unbind": 1}[cmd]
+	if len(operands) != expected {
+		a.problem(2, "KET_INPUT_REQUIRED", "", fmt.Errorf("invalid operands for %s; see ket --help", cmd))
+		return
+	}
+	switch cmd {
+	case "task init":
 		a.task = operands[0]
-	} else if len(operands) > 0 || cmd == "task init" {
-		a.problem(2, "KET_INPUT_REQUIRED", "", errors.New("expected task init SLUG or see ket --help"))
+	case "repo bind":
+		a.repoID, a.repoPath = operands[0], operands[1]
+	case "repo unbind":
+		a.repoID = operands[0]
+	}
+	if expected != 0 && strings.HasPrefix(cmd, "repo ") && !validRepoID(a.repoID) {
+		a.problem(2, "KET_INPUT_REQUIRED", "", fmt.Errorf("invalid repository ID %q", a.repoID))
 		return
 	}
 	if a.task != "" && !validSlug(a.task) {
@@ -240,6 +278,10 @@ func (a *invocation) command(args []string) {
 		a.setup()
 	case "doctor":
 		a.doctor()
+	case "repo bind", "repo unbind", "repo list":
+		a.localRepositories(cmd)
+	case "impact":
+		a.impact()
 	case "task init":
 		a.initTask()
 	case "validate":
@@ -252,9 +294,25 @@ func (a *invocation) command(args []string) {
 func (a *invocation) validOptions(cmd string) bool {
 	var why string
 	switch cmd {
+	case "impact":
+		switch {
+		case a.base == "":
+			why = "impact requires --base REV"
+		case a.compareHead != "" && a.scanWorktree:
+			why = "--head and --worktree are mutually exclusive"
+		}
 	case "validate":
-		if a.scope != "baseline" && (a.scope != "worktree" || a.revision != "") {
+		switch {
+		case a.scope != "baseline" && (a.scope != "worktree" || a.revision != ""):
 			why = "use --scope worktree or baseline; --knowledge-rev requires baseline"
+		case a.codePR():
+			hasRange := a.repoID != "" && a.base != "" && a.compareHead != ""
+			if !hasRange {
+				why = "code PR validation requires --repo ID, --base SHA and --head SHA"
+			} else if a.governanceRev == "" {
+				a.problem(2, "KET_GOVERNANCE_BASELINE_REQUIRED", "", errors.New("supply --governance-baseline SHA"))
+				return false
+			}
 		}
 	case "context":
 		switch {

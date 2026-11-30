@@ -54,6 +54,40 @@ ket validate --task fix-access
 
 若有已提交更新，使用 `updated` 并提供 `knowledge_refs` 数组，其中每项含 `knowledge_revision` 和 `path`。延期使用 `deferred` 并提供真实 `issue_ref`、`owner` 和 `target`，目标类型为 `date`、`iteration` 或 `milestone`。完整数据契约见 [iteration Schema](../schemas/v1/iteration.schema.json)。
 
+## 多仓与影响分析
+
+在共享 `ket.json` 的 `repositories` 声明每个逻辑仓库。源码和知识共用 Git 工作树时设 `location` 为 `self`。独立源码仓设为 `external`，由开发者绑定本机 Git 工作树根。
+
+```sh
+ket repo bind backend /absolute/path/to/backend
+ket repo list
+ket doctor
+ket repo bind backend /absolute/new/path --replace
+ket repo unbind backend
+```
+
+绑定按本机真实知识根分别存储在用户配置目录中。运行时先用显式 `--repo-path ID=ABS_PATH`，其次用本机绑定，最后用共享配置中的 `self`。CI 可直接传临时路径。
+
+```sh
+ket impact --repo backend --base HEAD~1
+ket impact --repo backend --base "$CODE_BASE_SHA" --worktree --json
+ket impact --repo backend --repo-path backend=/checkout/backend \
+  --base "$CODE_BASE_SHA" --head "$CODE_HEAD_SHA" --knowledge-rev "$KNOWLEDGE_SHA" --json
+```
+
+`impact` 默认用已提交的知识 HEAD 加载规则，用选定代码仓的 HEAD 作为比较终点。仅登记一个仓库时可省略 `--repo`。规则中的 `*` 匹配单段，独立路径段 `**` 匹配任意层级。重命名的两端各自匹配。工作树模式保留提交、暂存、未暂存及未忽略的新文件。没有映射的文件仍会列出并标记待复核。
+
+## 代码 PR 校验
+
+```sh
+ket validate --repo backend --repo-path backend=/checkout/backend \
+  --base "$CODE_BASE_SHA" --head "$CODE_HEAD_SHA" \
+  --governance-baseline "$PROTECTED_KNOWLEDGE_SHA" \
+  --change-declaration "$DECLARATION_PATH" --json
+```
+
+受保护知识提交里的 `policy.ci.declaration_required_paths` 决定哪些变更需要声明。声明绑定代码起止 SHA 和治理 SHA，可以通过文件或 `--change-declaration -` 提供。破坏性契约变更须引用治理基线里的 Accepted ADR，或提供需授权复核的紧急例外。PR 输出的 `review_items` 带稳定 ID，审批由托管平台执行。参见 [Change Declaration Schema](../schemas/v1/change-declaration.schema.json)和 [GitHub 受保护 PR 示例](../examples/github-actions/README.md)。
+
 ## Agent 接入
 
 - **Codex。** 通过项目评审，把下方入口加入仓库的 `AGENTS.md`，或在任务中直接明确要求读取两个 Skill 文件。入口作用于该项目。KET 试点使用 Codex CLI 0.171.0 所在环境。

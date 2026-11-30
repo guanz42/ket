@@ -87,9 +87,8 @@ func (a *invocation) validate() {
 	v.checks = append(v.checks,
 		check{ID: "manifest_immutability", Status: "NOT_RUN"},
 		check{ID: "version_manifests", Status: "NOT_RUN"},
-		check{ID: "change_governance", Status: "NOT_RUN"},
-		check{ID: "external_approval", Status: "NOT_RUN"},
 	)
+	v.validatePR(result)
 	result["checks"] = v.checks
 	summary := map[string]int{"errors": 0, "warnings": 0, "review_required": 0, "not_run": 0}
 	for _, d := range a.response.Diagnostics {

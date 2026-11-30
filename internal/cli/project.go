@@ -286,12 +286,18 @@ func (cfg configuration) check() error {
 		if rules[rule.ID] || !repos[rule.Repository] {
 			return fmt.Errorf("duplicate impact rule or unknown repository for %q", rule.ID)
 		}
+		if !validImpactGlob(rule.Glob) || strings.TrimSpace(rule.Reason) == "" {
+			return fmt.Errorf("invalid impact glob or reason for rule %q", rule.ID)
+		}
 		rules[rule.ID] = true
 	}
 	if cfg.Policy.CI != nil {
 		for _, rule := range cfg.Policy.CI.Declarations {
 			if !repos[rule.Repository] {
 				return fmt.Errorf("unknown repository %q in policy.ci", rule.Repository)
+			}
+			if !validImpactGlob(rule.Glob) {
+				return fmt.Errorf("invalid declaration-required glob %q", rule.Glob)
 			}
 		}
 	}
@@ -367,6 +373,18 @@ func validSlug(name string) bool {
 func validGlob(pattern string) bool {
 	_, err := path.Match(pattern, "")
 	return pathguard.Valid(pattern) && err == nil
+}
+
+func validImpactGlob(pattern string) bool {
+	if pattern == "." || !pathguard.Valid(pattern) || strings.ContainsAny(pattern, "?[]!") {
+		return false
+	}
+	for part := range strings.SplitSeq(pattern, "/") {
+		if part != "**" && strings.Contains(part, "**") {
+			return false
+		}
+	}
+	return true
 }
 
 func sortedKeys[V any](m map[string]V) []string {

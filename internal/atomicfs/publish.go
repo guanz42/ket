@@ -89,10 +89,21 @@ func openDirectory(parent *os.File, name string) (*os.File, error) {
 
 // Subdirectory traverses one component at a time and keeps publication relative to open descriptors.
 func (d *Directory) Subdirectory(name string, create bool) (*Directory, error) {
+	return d.subdirectory(name, create, 0o755)
+}
+
+func (d *Directory) PrivateSubdirectory(name string, create bool) (*Directory, error) {
+	return d.subdirectory(name, create, 0o700)
+}
+
+func (d *Directory) subdirectory(name string, create bool, mode fs.FileMode) (*Directory, error) {
 	if !pathguard.Valid(name) {
 		return nil, fs.ErrInvalid
 	}
 	if name == "." {
+		if mode == 0o700 {
+			return nil, fs.ErrInvalid
+		}
 		dir, err := openDirectory(d.dir, ".")
 		if err != nil {
 			return nil, err
@@ -103,7 +114,7 @@ func (d *Directory) Subdirectory(name string, create bool) (*Directory, error) {
 	for part := range strings.SplitSeq(name, "/") {
 		dir, err := openDirectory(current.dir, part)
 		if create && errors.Is(err, fs.ErrNotExist) {
-			err = unix.Mkdirat(int(current.dir.Fd()), part, 0o755)
+			err = unix.Mkdirat(int(current.dir.Fd()), part, uint32(mode))
 			if err == nil || errors.Is(err, fs.ErrExist) {
 				dir, err = openDirectory(current.dir, part)
 			}
@@ -123,6 +134,12 @@ func (d *Directory) Subdirectory(name string, create bool) (*Directory, error) {
 		current, err = ownedDirectory(dir)
 		if err != nil {
 			return nil, err
+		}
+		if mode == 0o700 {
+			if err := current.checkPrivate(); err != nil {
+				current.Close()
+				return nil, err
+			}
 		}
 	}
 	return current, nil

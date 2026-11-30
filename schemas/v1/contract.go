@@ -15,14 +15,15 @@ import (
 )
 
 const (
-	baseURL   = "https://ket.invalid/schemas/v1/"
-	maxBytes  = 4 << 20
-	maxDepth  = 64
-	Config    = "config"
-	Iteration = "iteration"
-	Bindings  = "repo-bindings"
-	ADR       = "adr"
-	Envelope  = "envelope"
+	baseURL     = "https://ket.invalid/schemas/v1/"
+	maxBytes    = 4 << 20
+	maxDepth    = 64
+	Config      = "config"
+	Iteration   = "iteration"
+	Bindings    = "repo-bindings"
+	ADR         = "adr"
+	Envelope    = "envelope"
+	Declaration = "change-declaration"
 )
 
 //go:embed *.schema.json
@@ -35,7 +36,7 @@ type Contracts struct {
 func Compile() (*Contracts, error) {
 	compiler := jsonschema.NewCompiler()
 	compiler.UseLoader(embeddedOnly{})
-	names := []string{Config, Iteration, Bindings, Envelope, ADR}
+	names := []string{Config, Iteration, Bindings, Envelope, ADR, Declaration}
 	for _, name := range append([]string{"common"}, names...) {
 		file := name + ".schema.json"
 		data, err := documents.ReadFile(file)
