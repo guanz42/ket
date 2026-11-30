@@ -27,6 +27,8 @@ Usage: ket [--root DIR] <command> [options]
   repo unbind ID
   impact --base REV [--repo ID] [--head REV | --worktree] [--knowledge-rev SHA]
                     [--repo-path ID=ABS_PATH]
+  scan [--knowledge-rev SHA] [--contract ID] [--table NAME] [--repo ID] [--discover]
+       [--rev ID=SHA] [--repo-path ID=ABS_PATH]
   task init SLUG [--title TEXT] [--source-type TYPE] [--source REF] [--owner ID]
                  [--stages ID,ID] [--knowledge-rev SHA]
   validate [--scope worktree|baseline] [--task SLUG] [--knowledge-rev SHA]
@@ -47,7 +49,9 @@ type options struct {
 	base, compareHead, governanceRev                          string
 	declarationPath                                           string
 	repoPaths                                                 map[string]string
-	replace, scanWorktree                                     bool
+	repoRevs                                                  map[string]string
+	scanContracts, scanTables, scanRepos                      []string
+	replace, scanWorktree, scanDiscover                       bool
 }
 
 type invocation struct {
@@ -178,6 +182,30 @@ func (a *invocation) command(args []string) {
 		a.diffFlags(flags)
 		flags.StringVar(&a.revision, "knowledge-rev", "", "")
 		flags.BoolVar(&a.scanWorktree, "worktree", false, "")
+	case "scan":
+		a.repoPathFlag(flags)
+		a.repoRevFlag(flags)
+		flags.StringVar(&a.revision, "knowledge-rev", "", "")
+		flags.BoolVar(&a.scanDiscover, "discover", false, "")
+		flags.Var(&stringSliceFlag{
+			values: &a.scanContracts,
+			validate: func(v string) error {
+				if !idPattern.MatchString(v) {
+					return fmt.Errorf("invalid contract ID %q", v)
+				}
+				return nil
+			},
+		}, "contract", "")
+		flags.Var(&stringSliceFlag{values: &a.scanTables}, "table", "")
+		flags.Var(&stringSliceFlag{
+			values: &a.scanRepos,
+			validate: func(v string) error {
+				if !validRepoID(v) {
+					return fmt.Errorf("invalid repository ID %q", v)
+				}
+				return nil
+			},
+		}, "repo", "")
 	case "task init":
 		flags.StringVar(&a.title, "title", "", "")
 		flags.StringVar(&a.sourceType, "source-type", "unspecified", "")
@@ -282,6 +310,8 @@ func (a *invocation) command(args []string) {
 		a.localRepositories(cmd)
 	case "impact":
 		a.impact()
+	case "scan":
+		a.scan()
 	case "task init":
 		a.initTask()
 	case "validate":

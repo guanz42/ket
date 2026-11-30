@@ -396,20 +396,18 @@ func (r *Repository) WorktreeStatus(ctx context.Context) ([]byte, error) {
 	return r.inRepo(ctx, 1<<20, args...)
 }
 
-func (r *Repository) inRepo(ctx context.Context, limit int, args ...string) ([]byte, error) {
+func (r *Repository) repoArgs(args ...string) []string {
 	prefix := []string{
 		"--no-lazy-fetch", "--no-pager", "--git-dir=" + r.gitDir, "--work-tree=" + r.root,
 		"-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false",
 		"-c", "submodule.recurse=false", "-c", "core.hooksPath=/dev/null",
 		"-c", "core.attributesFile=/dev/null",
 	}
-	return r.run(ctx, limit, append(prefix, args...)...)
+	return append(prefix, args...)
 }
 
-func (r *Repository) run(ctx context.Context, limit int, args ...string) ([]byte, error) {
-	child, cancel := context.WithCancel(ctx)
-	defer cancel()
-	cmd := exec.CommandContext(child, r.git, args...)
+func (r *Repository) command(ctx context.Context, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, r.git, args...)
 	cmd.Dir = "/"
 	cmd.Env = []string{
 		"PATH=/usr/bin:/bin", "LC_ALL=C", "GIT_ATTR_NOSYSTEM=1",
@@ -417,6 +415,17 @@ func (r *Repository) run(ctx context.Context, limit int, args ...string) ([]byte
 		"GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_NO_REPLACE_OBJECTS=1",
 		"GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=", "GIT_PROTOCOL_FROM_USER=0",
 	}
+	return cmd
+}
+
+func (r *Repository) inRepo(ctx context.Context, limit int, args ...string) ([]byte, error) {
+	return r.run(ctx, limit, r.repoArgs(args...)...)
+}
+
+func (r *Repository) run(ctx context.Context, limit int, args ...string) ([]byte, error) {
+	child, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := r.command(child, args...)
 	stdout := &limitedBuffer{remaining: limit, cancel: cancel}
 	stderr := &limitedBuffer{remaining: 16 << 10, cancel: cancel}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
