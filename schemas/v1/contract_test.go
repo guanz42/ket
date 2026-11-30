@@ -205,6 +205,174 @@ func TestUnbundledSchemaRefIsRefused(t *testing.T) {
 	}
 }
 
+func TestConfigV2SchemaValidation(t *testing.T) {
+	contracts := mustCompile(t)
+	v2Data := fixture(t, "config-v2")
+	if err := contracts.Validate(Config, v2Data); err != nil {
+		t.Fatalf("valid v2 config rejected: %v", err)
+	}
+
+	// Minimal optional sections should also be accepted.
+	for _, check := range []struct {
+		name, before, after string
+	}{
+		{
+			name:   "empty capabilities and empty scan/staleness",
+			before: `"impact_rules": []`,
+			after:  `"impact_rules": [], "capabilities": [], "scan": {}, "staleness": {}`,
+		},
+		{
+			name:   "staleness disabled",
+			before: `"impact_rules": []`,
+			after:  `"impact_rules": [], "staleness": {"enabled": false}`,
+		},
+		{
+			name:   "optional questions and contracts directories",
+			before: `"releases_directory": "knowledge/versions/releases"`,
+			after:  `"releases_directory": "knowledge/versions/releases", "questions_directory": "docs/questions", "contracts_directory": "docs/contracts"`,
+		},
+	} {
+		t.Run("valid/"+check.name, func(t *testing.T) {
+			data := change(t, Config, check.before, check.after)
+			if err := contracts.Validate(Config, data); err != nil {
+				t.Fatalf("expected valid config, got: %v", err)
+			}
+		})
+	}
+
+	for _, check := range []struct {
+		name, before, after string
+	}{
+		{name: "unknown knowledge field", before: `"questions_directory": "knowledge/questions"`, after: `"questions_directory": "knowledge/questions", "extra": "x"`},
+		{name: "absolute questions_directory", before: `"questions_directory": "knowledge/questions"`, after: `"questions_directory": "/tmp/questions"`},
+		{name: "traversal contracts_directory", before: `"contracts_directory": "knowledge/contracts/data"`, after: `"contracts_directory": "knowledge/../contracts"`},
+		{name: "unknown capability field", before: `"owners": ["@carol"]`, after: `"owners": ["@carol"], "extra": true`},
+		{name: "empty capability owners", before: `"owners": ["@carol"]`, after: `"owners": []`},
+		{name: "duplicate capability owners", before: `"owners": ["@alice", "@bob"]`, after: `"owners": ["@alice", "@alice"]`},
+		{name: "unknown scan field", before: `"ignore_globs": ["vendor/**", "**/testdata/**"]`, after: `"ignore_globs": ["vendor/**"], "extra": true`},
+		{name: "empty table_sources globs", before: `"globs": ["db/migrations/**/*.sql", "db/schema.sql"]`, after: `"globs": []`},
+		{name: "unknown table_sources field", before: `"repository": "main",`, after: `"repository": "main", "extra": 1,`},
+		{name: "extra_pattern group zero", before: `"group": 1`, after: `"group": 0`},
+		{name: "extra_pattern group negative", before: `"group": 1`, after: `"group": -1`},
+		{name: "extra_pattern group empty string", before: `"group": "table"`, after: `"group": ""`},
+		{name: "extra_pattern group boolean", before: `"group": 1`, after: `"group": true`},
+		{name: "unknown extra_pattern field", before: `"group": 1`, after: `"group": 1, "extra": "no"`},
+		{name: "limits max_files zero", before: `"max_files": 50000`, after: `"max_files": 0`},
+		{name: "limits max_file_bytes zero", before: `"max_file_bytes": 524288`, after: `"max_file_bytes": 0`},
+		{name: "limits max_total_bytes negative", before: `"max_total_bytes": 134217728`, after: `"max_total_bytes": -5`},
+		{name: "limits non-integer max_files", before: `"max_files": 50000`, after: `"max_files": 1.5`},
+		{name: "unknown limits field", before: `"max_files": 50000`, after: `"max_files": 50000, "extra": 1`},
+		{name: "staleness enabled string", before: `"enabled": true`, after: `"enabled": "true"`},
+		{name: "staleness enabled null", before: `"enabled": true`, after: `"enabled": null`},
+		{name: "unknown staleness field", before: `"enabled": true`, after: `"enabled": true, "extra": false`},
+		{name: "unknown schema_version", before: `"schema_version": 1`, after: `"schema_version": 2`},
+	} {
+		t.Run("invalid/"+check.name, func(t *testing.T) {
+			data := change(t, "config-v2", check.before, check.after)
+			var invalid *jsonschema.ValidationError
+			if err := contracts.Validate(Config, data); !errors.As(err, &invalid) {
+				t.Fatalf("expected schema error for %s, got %v", check.name, err)
+			}
+		})
+	}
+
+	// Strict JSON parse checks on v2 config.
+	dupStaleness := change(t, "config-v2", `"enabled": true`, `"enabled": true, "enabled": false`)
+	var parseErr *ParseError
+	if err := contracts.Validate(Config, dupStaleness); !errors.As(err, &parseErr) || parseErr.Location != "/staleness/enabled" {
+		t.Fatalf("expected duplicate key parse error at /staleness/enabled, got %v", err)
+	}
+	trailing := append(bytes.Clone(v2Data), []byte("{}")...)
+	if err := contracts.Validate(Config, trailing); !errors.As(err, &parseErr) {
+		t.Fatalf("expected trailing data parse error, got %v", err)
+	}
+	badUTF8 := append(bytes.Clone(v2Data[:10]), 0xff)
+	if err := contracts.Validate(Config, badUTF8); !errors.As(err, &parseErr) {
+		t.Fatalf("expected invalid UTF-8 parse error, got %v", err)
+	}
+}
+
+func TestCommonV2Definitions(t *testing.T) {
+	commonRaw, err := documents.ReadFile("common.schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	commonObj, err := decodeObject(commonRaw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compiler := jsonschema.NewCompiler()
+	compiler.UseLoader(embeddedOnly{})
+	if err := compiler.AddResource(baseURL+"common.schema.json", commonObj); err != nil {
+		t.Fatal(err)
+	}
+	harness := map[string]any{
+		"$schema":              "https://json-schema.org/draft/2020-12/schema",
+		"type":                 "object",
+		"additionalProperties": false,
+		"properties": map[string]any{
+			"date":             map[string]any{"$ref": "common.schema.json#/$defs/date"},
+			"question_id":      map[string]any{"$ref": "common.schema.json#/$defs/questionId"},
+			"question_id_list": map[string]any{"$ref": "common.schema.json#/$defs/questionIdList"},
+			"provenance":       map[string]any{"$ref": "common.schema.json#/$defs/provenance"},
+			"verified_against": map[string]any{"$ref": "common.schema.json#/$defs/verifiedAgainst"},
+			"source_ref":       map[string]any{"$ref": "common.schema.json#/$defs/sourceRef"},
+		},
+	}
+	if err := compiler.AddResource(baseURL+"harness.schema.json", harness); err != nil {
+		t.Fatal(err)
+	}
+	schema, err := compiler.Compile(baseURL + "harness.schema.json")
+	if err != nil {
+		t.Fatalf("compile common v2 $defs harness: %v", err)
+	}
+
+	validCases := []string{
+		`{"date":"2026-11-30"}`,
+		`{"question_id":"Q-001"}`,
+		`{"question_id":"Q-1234"}`,
+		`{"question_id_list":["Q-001","Q-002"]}`,
+		`{"provenance":"written"}`,
+		`{"provenance":"oral_recorded"}`,
+		`{"provenance":"code_derived"}`,
+		`{"provenance":"ai_draft"}`,
+		`{"verified_against":{"repository_id":"main","revision":"` + strings.Repeat("a", 40) + `","verified_on":"2026-11-30"}}`,
+		`{"source_ref":{"type":"doc","ref":"docs/spec.md"}}`,
+		`{"source_ref":{"type":"question","ref":"Q-001","note":"Clarified in review"}}`,
+	}
+	for _, raw := range validCases {
+		obj, err := decodeObject([]byte(raw))
+		if err != nil {
+			t.Fatalf("decode %s: %v", raw, err)
+		}
+		if err := schema.Validate(obj); err != nil {
+			t.Fatalf("expected valid common v2 payload %s, got: %v", raw, err)
+		}
+	}
+
+	invalidCases := []string{
+		`{"date":"2026-1-30"}`,
+		`{"date":"2026/11/30"}`,
+		`{"question_id":"Q-01"}`,
+		`{"question_id":"q-001"}`,
+		`{"question_id_list":["Q-001","Q-001"]}`,
+		`{"provenance":"inferred"}`,
+		`{"verified_against":{"repository_id":"main","revision":"short","verified_on":"2026-11-30"}}`,
+		`{"verified_against":{"repository_id":"main","revision":"` + strings.Repeat("a", 40) + `","verified_on":"2026-11-30","extra":1}}`,
+		`{"source_ref":{"type":"unknown","ref":"x"}}`,
+		`{"source_ref":{"type":"doc","ref":"x","extra":1}}`,
+	}
+	for _, raw := range invalidCases {
+		obj, err := decodeObject([]byte(raw))
+		if err != nil {
+			t.Fatalf("decode %s: %v", raw, err)
+		}
+		if err := schema.Validate(obj); err == nil {
+			t.Fatalf("expected invalid common v2 payload %s to fail", raw)
+		}
+	}
+}
+
 func ptr(s string) *string { return &s }
 
 func mustCompile(t *testing.T) *Contracts {

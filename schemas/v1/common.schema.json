@@ -35,6 +35,44 @@
     "oid": {
       "type": "string",
       "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "date": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "questionId": {
+      "type": "string",
+      "pattern": "^Q-[0-9]{3,}$"
+    },
+    "questionIdList": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/questionId"
+      },
+      "uniqueItems": true
+    },
+    "provenance": {
+      "enum": ["written", "oral_recorded", "code_derived", "ai_draft"]
+    },
+    "verifiedAgainst": {
+      "type": "object",
+      "required": ["repository_id", "revision", "verified_on"],
+      "additionalProperties": false,
+      "properties": {
+        "repository_id": {"$ref": "#/$defs/id"},
+        "revision": {"$ref": "#/$defs/oid"},
+        "verified_on": {"$ref": "#/$defs/date"}
+      }
+    },
+    "sourceRef": {
+      "type": "object",
+      "required": ["type", "ref"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"enum": ["doc", "pr", "issue", "question", "code", "other"]},
+        "ref": {"$ref": "#/$defs/text"},
+        "note": {"$ref": "#/$defs/text"}
+      }
     }
   }
 }
