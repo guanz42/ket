@@ -2,6 +2,8 @@
 
 执行日期为 2026-11-30。实现覆盖单仓的首次接入、任务创建、固定提交与工作树校验、任务 Context、公共资格、双 Skills 和任务收尾。接入步骤见[快速开始](quick-start.md)。
 
+**验收通过。** 2026-11-30 项目方确认交付提交 `80557b0` 和试点提交 `5bad7f6` 的人工验证通过，涵盖技术、知识复用与草稿隔离、维护净收益。下一阶段为 MVP-B。[验证操作手册](mvp-a-review-guide.md)
+
 ## 连续任务试点
 
 使用 KET 自己的真实 Git 仓库，另建本地工作树和 `codex/mvp-a-pilot` 分支。通过 Knowledge Skill 建立 `managed-layout` 能力索引，记录阶段 0 Reader、配置和 Git 对空目录的处理，并引用代码的固定提交。每次提交前检查变更和对应测试。公共资格使用试点分支的本地 ref，治理状态为 `UNVERIFIED`。
@@ -11,16 +13,28 @@
 | `validate-managed-layout` | 把管理目录替换为普通文件时，原先的 `validate` 退出 0。新增回归后，工作树和固定快照均报告 `KET_PATH_UNSAFE` 并退出 1。Git 未保存的空管理目录仍通过。任务以 `updated` 收尾，引用已提交的长期知识。 | 修复 `36d138c`，知识 `96aa740`，收尾 `512086c` |
 | `doctor-entrypoint-readiness` | 第二项任务从 Context 消费第一项提交的规则，即空管理目录允许缺省，但必需入口是文件，缺失影响就绪状态。修复前，删除入口后 `doctor` 仍显示 `READY`。修复后，工作树缺入口显示 `CONFIG_CONFLICT`，入口仅在工作树恢复时显示 `CONFIG_WORKTREE_ONLY`。Context 包含长期规则，且未包含第一项任务的草案标记。任务以 `no_update_needed` 收尾。 | 修复 `9c56137`，收尾 `9b5b91e` |
 
-提交后的 `doctor` 报告 `USABLE`。两次任务收尾校验与最终固定基线校验均为 0 个错误、0 个警告。切换到试点工作树后，可以复核第二项任务所读的历史知识。
+提交后的 `doctor` 报告 `USABLE`，两次收尾与固定基线校验均无错误或警告。第二项任务在 `9b5b91e` 的固定 Context 返回 8 个条目，已知遗漏为零。能力说明引用的历史源码可读取，第一项任务的草稿留在原任务内。[复核命令](mvp-a-review-guide.md#4-确认规则真的传给了下一项任务)
 
-```sh
-git show 96aa740:knowledge/references/managed-layout/filesystem-boundaries.md
-ket context --task doctor-entrypoint-readiness \
-  --knowledge-rev 9b5b91ed0aeaa127108843cc7591d08168c0ac75 \
-  --public-rev 9b5b91ed0aeaa127108843cc7591d08168c0ac75 --format markdown
-```
+原试点用 Codex 和实际 Context 完成第二项修复。另用 Claude Code 2.1.332 的 `--append-system-prompt-file` 加载两个 Skill，验证本地模拟 API 收到完整方法和含固定版本标记的 KET Context，命令退出 0。该兼容性检查覆盖显式输入。
 
-本次 Codex 会话用实际 Context 驱动第二项修复。另用 Claude Code 2.1.332 的 `--append-system-prompt-file` 加载两个 Skill，验证本地模拟 API 收到完整方法和含固定版本标记的 KET Context，命令退出 0。该兼容性检查覆盖显式输入。试点只有一对实际任务，Git 评审和产品净收益仍待独立评审人确认。尚无同模型、重复样本的无 KET 对照结果。
+## 价值验收
+
+从修复前提交 `433382d` 和 `512086c` 各做两轮配对重放，共八次。每次使用只有修复前历史的独立 Git 副本，固定 Codex CLI 0.171.0、`gpt-6.2-sol` 和 `medium` 推理档。同一任务的初始问题一致，两组均可阅读仓库和原始文档。KET 组额外收到固定知识及公共提交生成的任务 Context，包含当前任务工作树。Agent 结束后，注入原修复的回归测试并运行全量测试。注入的测试在两个缺陷提交上失败，在两个原修复提交上通过。[验收标准 §14.4–14.5](https://app.notion.com/p/41364bce26b281cc946dc97d7a650fc7)
+
+### 对照结果
+
+| 任务 | 轮次 | 无 KET 回归与全量测试 | 有 KET 回归与全量测试 | 无 KET 耗时（秒） | 有 KET 耗时（秒） |
+| --- | ---: | --- | --- | ---: | ---: |
+| `validate-managed-layout` | 1 | 通过 | 通过 | 144.8 | 159.3 |
+| `validate-managed-layout` | 2 | 通过 | 通过 | 160.5 | 177.1 |
+| `doctor-entrypoint-readiness` | 1 | 失败 | 失败 | 163.6 | 155.5 |
+| `doctor-entrypoint-readiness` | 2 | 失败 | 失败 | 176.5 | 164.0 |
+
+两组均通过 2/4，中位耗时约 162 秒。四次 `doctor` 重放都返回了与交付版本不同的退出码。仅在工作区恢复入口时，三次仍报冲突。八次均找到长期知识说明，KET 组均给出固定快照提交。每次额外生成 Context 用时 0.24–0.27 秒。重放耗时受并发、缓存及沙盒重试影响，样本限于同一仓库的两项任务。
+
+### 维护投入与人工验收
+
+原试点从 `setup` 启动到带固定源码坐标的首份 Context 约 21 秒，为 Agent 操作的墙钟时间。初始资料包含一个能力索引和一份说明，目录校验任务追加 8 行，就绪状态任务直接复用。人工验收以项目方确认归档。2026-11-30 核对 GitHub `main` 已包含交付提交，未查到对应 PR 评审记录。
 
 ## 自动验证
 
