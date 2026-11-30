@@ -206,6 +206,12 @@ func defaultConfig(id string) configuration {
 			Tasks: "knowledge/iterations", References: "knowledge/references",
 			Decisions: "knowledge/decisions", Integrations: "knowledge/versions/integrations",
 			Releases: "knowledge/versions/releases",
+			Entrypoints: []string{
+				rootSkill,
+				"knowledge/SKILL.md",
+				"development/SKILL.md",
+				"review/SKILL.md",
+			},
 		},
 		Repositories: []repository{{ID: "main", Role: "unclassified", Location: "self"}},
 		ImpactRules:  []impactRule{},
