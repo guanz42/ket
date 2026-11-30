@@ -332,6 +332,35 @@ func (v *validation) validateCapabilityRules() {
 						fmt.Sprintf("interacting capability %q is not declared in ket.json capabilities", ic))
 				}
 			}
+			for _, src := range rule.Sources {
+				if src.Type == "question" {
+					if _, ok := v.questions[src.Ref]; !ok {
+						v.problem(1, "KET_QUESTION_NOT_FOUND", rule.Metadata,
+							fmt.Errorf("rule source references missing question %q", src.Ref))
+					}
+				}
+			}
+			for _, sc := range rule.Scenarios {
+				if sc.Status == "open" && sc.QuestionID != "" {
+					q, ok := v.questions[sc.QuestionID]
+					switch {
+					case !ok:
+						v.problem(1, "KET_QUESTION_NOT_FOUND", rule.Metadata,
+							fmt.Errorf("open scenario %q references missing question %q", sc.ID, sc.QuestionID))
+					case q.Status == "dropped":
+						v.problem(1, "KET_RULE_INVALID", rule.Metadata,
+							fmt.Errorf("open scenario %q references dropped question %q", sc.ID, sc.QuestionID))
+					}
+				}
+				for _, src := range sc.Sources {
+					if src.Type == "question" {
+						if _, ok := v.questions[src.Ref]; !ok {
+							v.problem(1, "KET_QUESTION_NOT_FOUND", rule.Metadata,
+								fmt.Errorf("scenario %q source references missing question %q", sc.ID, src.Ref))
+						}
+					}
+				}
+			}
 		}
 	})
 	v.validateRuleCoverage(rules)

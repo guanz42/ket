@@ -69,6 +69,25 @@ func TestCapabilityRulesPairingAndMetadataValidation(t *testing.T) {
   ]
 }`)
 	testgit.Write(t, root, "knowledge/references/points/rules-short-month.md", "# Short Month Rules\n\nOral confirmed.\n")
+	writeQuestion(t, root, "Q-001", "# Q-001\n\nShort month accrual.\n", `{
+  "schema_version": 1,
+  "question_id": "Q-001",
+  "document": "Q-001.md",
+  "capability": "points",
+  "status": "answered",
+  "raised_by": "@alice",
+  "raised_on": "2026-11-20",
+  "owner": "@alice",
+  "answer": {
+    "summary": "Confirmed orally.",
+    "answered_by": "@pm",
+    "answered_on": "2026-11-25",
+    "channel": "oral",
+    "recorded_by": "@alice",
+    "trace_ref": "meeting/1"
+  },
+  "written_back_to": [{"path": "knowledge/references/points/rules-short-month.md"}]
+}`)
 	testgit.Write(t, root, "knowledge/references/points/rules-short-month.meta.json", `{
   "schema_version": 1,
   "document": "rules-short-month.md",
@@ -366,6 +385,10 @@ func TestCapabilityRuleCoverageCheck(t *testing.T) {
 
 	t.Run("complete coverage with wildcards passes", func(t *testing.T) {
 		root := setupV2RulesProject(t, caps)
+		writeQuestion(t, root, "Q-001", "# Q-001\n", `{
+  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "capability": "points", "status": "open", "raised_by": "@alice", "raised_on": "2026-11-20", "owner": "@alice"
+}`)
 		testgit.Write(t, root, "knowledge/references/points/index.md", "# Points\n")
 		testgit.Write(t, root, "knowledge/references/points/rules.md", "# Points Rules\n")
 		testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
@@ -398,6 +421,10 @@ func TestCapabilityRuleCoverageCheck(t *testing.T) {
 
 	t.Run("missing combination emits REVIEW_REQUIRED", func(t *testing.T) {
 		root := setupV2RulesProject(t, caps)
+		writeQuestion(t, root, "Q-001", "# Q-001\n", `{
+  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "capability": "points", "status": "open", "raised_by": "@alice", "raised_on": "2026-11-20", "owner": "@alice"
+}`)
 		testgit.Write(t, root, "knowledge/references/points/index.md", "# Points\n")
 		testgit.Write(t, root, "knowledge/references/points/rules.md", "# Points Rules\n")
 		testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{

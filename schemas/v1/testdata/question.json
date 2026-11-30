@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "question_id": "Q-001",
+  "document": "Q-001.md",
+  "capability": "points",
+  "status": "answered",
+  "raised_by": "@alice",
+  "raised_on": "2026-11-20",
+  "owner": "@bob",
+  "asked_to": "@pm-carol",
+  "due": "2026-11-28",
+  "impact_repositories": ["main"],
+  "source_task": "short-month-points",
+  "interim_assumption": "Use last calendar day of the month until product confirms.",
+  "answer": {
+    "summary": "Short months accrue on the last calendar day of that month.",
+    "answered_by": "@pm-carol",
+    "answered_on": "2026-11-25",
+    "channel": "meeting",
+    "recorded_by": "@bob",
+    "trace_ref": "meeting-notes/2026-11-25#points"
+  },
+  "written_back_to": [
+    {
+      "path": "knowledge/references/points/rules.md",
+      "anchor": "short-month-accrual"
+    }
+  ]
+}
