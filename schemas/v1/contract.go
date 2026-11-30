@@ -22,6 +22,7 @@ const (
 	Iteration   = "iteration"
 	Bindings    = "repo-bindings"
 	ADR         = "adr"
+	Contract    = "contract"
 	Envelope    = "envelope"
 	Declaration = "change-declaration"
 )
@@ -36,7 +37,7 @@ type Contracts struct {
 func Compile() (*Contracts, error) {
 	compiler := jsonschema.NewCompiler()
 	compiler.UseLoader(embeddedOnly{})
-	names := []string{Config, Iteration, Bindings, Envelope, ADR, Declaration}
+	names := []string{Config, Iteration, Bindings, Envelope, ADR, Contract, Declaration}
 	for _, name := range append([]string{"common"}, names...) {
 		file := name + ".schema.json"
 		data, err := documents.ReadFile(file)

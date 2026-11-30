@@ -506,6 +506,8 @@ func (cfg configuration) knowledgeCategory(name string) string {
 		return "knowledge_reference"
 	case inside(name, cfg.Knowledge.Decisions):
 		return "decision"
+	case inside(name, cfg.Knowledge.Contracts):
+		return "contract"
 	default:
 		return ""
 	}
