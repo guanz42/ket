@@ -641,6 +641,143 @@ func (a *invocation) scan() {
 	defer cancel()
 
 	// Phase 1: resolve each target repo, list regular blobs, apply ignore_globs & scan.limits.
+	states, omitted := a.planScanRepositories(ctx, cfg, res, targetRepos, limits)
+
+	// Phase 2: build target table set (contracts, --contract, --table, --discover).
+	targetTableSet := map[string]bool{}
+	explicitSelection := len(a.scanContracts) > 0 || len(a.scanTables) > 0
+	if !explicitSelection {
+		for _, c := range contracts {
+			for _, tbl := range c.Tables {
+				targetTableSet[tbl.Name] = true
+			}
+		}
+	}
+	for _, cid := range a.scanContracts {
+		for _, tbl := range contractsByID[cid].Tables {
+			targetTableSet[tbl.Name] = true
+		}
+	}
+	for _, name := range a.scanTables {
+		targetTableSet[name] = true
+	}
+
+	if a.scanDiscover {
+		if cfg.Scan == nil || len(cfg.Scan.TableSources) == 0 {
+			a.diagnose("KET_SCAN_NO_TABLE_SOURCES", "WARNING", configFile, "scan.table_sources is empty; --discover found no configured migration/DDL sources")
+		} else {
+			for i := range states {
+				st := &states[i]
+				if !st.summary.Scanned || len(st.plannedBlobs) == 0 {
+					continue
+				}
+				var sourceBlobs []gitlocal.TreeBlob
+				for _, b := range st.plannedBlobs {
+					if cfg.isTableSource(st.summary.RepositoryID, b.Path) {
+						sourceBlobs = append(sourceBlobs, b)
+					}
+				}
+				if len(sourceBlobs) == 0 {
+					continue
+				}
+				err := st.repo.ReadBlobs(ctx, sourceBlobs, limits.MaxFileBytes, func(_ gitlocal.TreeBlob, data []byte) error {
+					for _, tbl := range extractor.extractTables(data) {
+						targetTableSet[tbl] = true
+					}
+					return nil
+				})
+				if err != nil {
+					st.summary.Complete = false
+					st.summary.Reason = "blob_read_error"
+					omitted = append(omitted, scanOmission{
+						RepositoryID: st.summary.RepositoryID, Scope: "files", Reason: "blob_read_error",
+						Detail: err.Error(),
+					})
+					a.problem(2, "KET_GIT_REV_UNAVAILABLE", "", fmt.Errorf("repository %q table discovery read: %w", st.summary.RepositoryID, err))
+				}
+			}
+		}
+	}
+
+	targetTables := sortedKeys(targetTableSet)
+
+	// Phase 3: scan planned blobs across all readable target repos for all target tables.
+	matchesByTable := a.scanPlannedRepositories(ctx, cfg, extractor, states, targetTables, limits, &omitted)
+
+	// Index repo completion state for discrepancy analysis.
+	repoComplete := make(map[string]bool, len(states))
+	repoSummaries := make([]scanRepository, 0, len(states))
+	for _, st := range states {
+		repoComplete[st.summary.RepositoryID] = st.summary.Scanned && st.summary.Complete
+		repoSummaries = append(repoSummaries, st.summary)
+	}
+
+	// Phase 4: assemble per-table results & compare observed roles vs contract declarations.
+	tableResults := make([]scanTableResult, 0, len(targetTables))
+	for _, name := range targetTables {
+		matches := matchesByTable[name]
+		if matches == nil {
+			matches = []scanTableMatch{}
+		}
+		slices.SortFunc(matches, func(x, y scanTableMatch) int {
+			return cmp.Or(
+				strings.Compare(x.RepositoryID, y.RepositoryID),
+				strings.Compare(x.Path, y.Path),
+				strings.Compare(x.Classification, y.Classification),
+				cmp.Compare(x.Line, y.Line),
+			)
+		})
+
+		contract, declared := contractByTable[name]
+		tblRes := scanTableResult{
+			Name:            name,
+			Declared:        declared,
+			DeclaredWriters: []contractTableAccess{},
+			DeclaredReaders: []contractTableAccess{},
+			Matches:         matches,
+			Discrepancies:   []scanDiscrepancy{},
+		}
+		if declared {
+			cid := contract.ID
+			tblRes.ContractID = &cid
+			tblRes.DeclaredWriters = normalizeDeclaredAccess(contract.DeclaredWriters)
+			tblRes.DeclaredReaders = normalizeDeclaredAccess(contract.DeclaredReaders)
+			tblRes.Discrepancies = a.compareTableRoles(name, contract, matches, repoComplete)
+		} else {
+			a.review("KET_SCAN_UNDECLARED_TABLE", "", fmt.Sprintf("table %q has no documented data contract", name))
+		}
+		tableResults = append(tableResults, tblRes)
+	}
+
+	slices.SortFunc(omitted, func(x, y scanOmission) int {
+		return cmp.Or(
+			strings.Compare(x.RepositoryID, y.RepositoryID),
+			strings.Compare(x.Scope, y.Scope),
+			strings.Compare(x.Reason, y.Reason),
+			strings.Compare(x.Path, y.Path),
+		)
+	})
+
+	knowledgeRev := tree.Identity().Revision
+	a.response.Result = map[string]any{
+		"knowledge_revision": knowledgeRev,
+		"coverage":           "PARTIAL",
+		"repositories":       repoSummaries,
+		"tables":             tableResults,
+		"limits":             limits,
+		"omitted":            omitted,
+		"limitations":        slices.Clone(scanLimitations),
+	}
+	a.body = formatScanText(knowledgeRev, repoSummaries, tableResults, limits, omitted)
+}
+
+func (a *invocation) planScanRepositories(
+	ctx context.Context,
+	cfg configuration,
+	res *resolver,
+	targetRepos []repository,
+	limits scanLimits,
+) ([]resolvedScanRepo, []scanOmission) {
 	states := make([]resolvedScanRepo, 0, len(targetRepos))
 	omitted := []scanOmission{}
 	remainingFiles := limits.MaxFiles
@@ -789,66 +926,18 @@ func (a *invocation) scan() {
 	if budgetHit {
 		a.diagnose("KET_SCAN_BUDGET_EXCEEDED", "WARNING", configFile, "scan reached configured scan.limits; see omitted scope")
 	}
+	return states, omitted
+}
 
-	// Phase 2: build target table set (contracts, --contract, --table, --discover).
-	targetTableSet := map[string]bool{}
-	explicitSelection := len(a.scanContracts) > 0 || len(a.scanTables) > 0
-	if !explicitSelection {
-		for _, c := range contracts {
-			for _, tbl := range c.Tables {
-				targetTableSet[tbl.Name] = true
-			}
-		}
-	}
-	for _, cid := range a.scanContracts {
-		for _, tbl := range contractsByID[cid].Tables {
-			targetTableSet[tbl.Name] = true
-		}
-	}
-	for _, name := range a.scanTables {
-		targetTableSet[name] = true
-	}
-
-	if a.scanDiscover {
-		if cfg.Scan == nil || len(cfg.Scan.TableSources) == 0 {
-			a.diagnose("KET_SCAN_NO_TABLE_SOURCES", "WARNING", configFile, "scan.table_sources is empty; --discover found no configured migration/DDL sources")
-		} else {
-			for i := range states {
-				st := &states[i]
-				if !st.summary.Scanned || len(st.plannedBlobs) == 0 {
-					continue
-				}
-				var sourceBlobs []gitlocal.TreeBlob
-				for _, b := range st.plannedBlobs {
-					if cfg.isTableSource(st.summary.RepositoryID, b.Path) {
-						sourceBlobs = append(sourceBlobs, b)
-					}
-				}
-				if len(sourceBlobs) == 0 {
-					continue
-				}
-				err := st.repo.ReadBlobs(ctx, sourceBlobs, limits.MaxFileBytes, func(_ gitlocal.TreeBlob, data []byte) error {
-					for _, tbl := range extractor.extractTables(data) {
-						targetTableSet[tbl] = true
-					}
-					return nil
-				})
-				if err != nil {
-					st.summary.Complete = false
-					st.summary.Reason = "blob_read_error"
-					omitted = append(omitted, scanOmission{
-						RepositoryID: st.summary.RepositoryID, Scope: "files", Reason: "blob_read_error",
-						Detail: err.Error(),
-					})
-					a.problem(2, "KET_GIT_REV_UNAVAILABLE", "", fmt.Errorf("repository %q table discovery read: %w", st.summary.RepositoryID, err))
-				}
-			}
-		}
-	}
-
-	targetTables := sortedKeys(targetTableSet)
-
-	// Phase 3: scan planned blobs across all readable target repos for all target tables.
+func (a *invocation) scanPlannedRepositories(
+	ctx context.Context,
+	cfg configuration,
+	extractor *tableExtractor,
+	states []resolvedScanRepo,
+	targetTables []string,
+	limits scanLimits,
+	omitted *[]scanOmission,
+) map[string][]scanTableMatch {
 	type matchKey struct {
 		table, repoID, path, cls string
 	}
@@ -898,7 +987,7 @@ func (a *invocation) scan() {
 			if err != nil {
 				st.summary.Complete = false
 				st.summary.Reason = "blob_read_error"
-				omitted = append(omitted, scanOmission{
+				*omitted = append(*omitted, scanOmission{
 					RepositoryID: repoID, Scope: "files", Reason: "blob_read_error",
 					Detail: err.Error(),
 				})
@@ -907,15 +996,6 @@ func (a *invocation) scan() {
 		}
 	}
 
-	// Index repo completion state for discrepancy analysis.
-	repoComplete := make(map[string]bool, len(states))
-	repoSummaries := make([]scanRepository, 0, len(states))
-	for _, st := range states {
-		repoComplete[st.summary.RepositoryID] = st.summary.Scanned && st.summary.Complete
-		repoSummaries = append(repoSummaries, st.summary)
-	}
-
-	// Group matches by table.
 	matchesByTable := make(map[string][]scanTableMatch, len(targetTables))
 	for k, agg := range aggMatches {
 		matchesByTable[k.table] = append(matchesByTable[k.table], scanTableMatch{
@@ -926,44 +1006,21 @@ func (a *invocation) scan() {
 			Count:          agg.count,
 		})
 	}
+	return matchesByTable
+}
 
-	// Phase 4: assemble per-table results & compare observed roles vs contract declarations.
-	tableResults := make([]scanTableResult, 0, len(targetTables))
-	for _, name := range targetTables {
-		matches := matchesByTable[name]
-		if matches == nil {
-			matches = []scanTableMatch{}
-		}
-		slices.SortFunc(matches, func(x, y scanTableMatch) int {
-			return cmp.Or(
-				strings.Compare(x.RepositoryID, y.RepositoryID),
-				strings.Compare(x.Path, y.Path),
-				strings.Compare(x.Classification, y.Classification),
-				cmp.Compare(x.Line, y.Line),
-			)
-		})
+func sortScanTableMatches(matches []scanTableMatch) {
+	slices.SortFunc(matches, func(x, y scanTableMatch) int {
+		return cmp.Or(
+			strings.Compare(x.RepositoryID, y.RepositoryID),
+			strings.Compare(x.Path, y.Path),
+			strings.Compare(x.Classification, y.Classification),
+			cmp.Compare(x.Line, y.Line),
+		)
+	})
+}
 
-		contract, declared := contractByTable[name]
-		tblRes := scanTableResult{
-			Name:            name,
-			Declared:        declared,
-			DeclaredWriters: []contractTableAccess{},
-			DeclaredReaders: []contractTableAccess{},
-			Matches:         matches,
-			Discrepancies:   []scanDiscrepancy{},
-		}
-		if declared {
-			cid := contract.ID
-			tblRes.ContractID = &cid
-			tblRes.DeclaredWriters = normalizeDeclaredAccess(contract.DeclaredWriters)
-			tblRes.DeclaredReaders = normalizeDeclaredAccess(contract.DeclaredReaders)
-			tblRes.Discrepancies = a.compareTableRoles(name, contract, matches, repoComplete)
-		} else {
-			a.review("KET_SCAN_UNDECLARED_TABLE", "", fmt.Sprintf("table %q has no documented data contract", name))
-		}
-		tableResults = append(tableResults, tblRes)
-	}
-
+func sortScanOmissions(omitted []scanOmission) {
 	slices.SortFunc(omitted, func(x, y scanOmission) int {
 		return cmp.Or(
 			strings.Compare(x.RepositoryID, y.RepositoryID),
@@ -972,18 +1029,6 @@ func (a *invocation) scan() {
 			strings.Compare(x.Path, y.Path),
 		)
 	})
-
-	knowledgeRev := tree.Identity().Revision
-	a.response.Result = map[string]any{
-		"knowledge_revision": knowledgeRev,
-		"coverage":           "PARTIAL",
-		"repositories":       repoSummaries,
-		"tables":             tableResults,
-		"limits":             limits,
-		"omitted":            omitted,
-		"limitations":        slices.Clone(scanLimitations),
-	}
-	a.body = formatScanText(knowledgeRev, repoSummaries, tableResults, limits, omitted)
 }
 
 func selectTargetRepositories(cfg configuration, filter []string) []repository {
