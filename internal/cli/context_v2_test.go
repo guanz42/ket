@@ -3,6 +3,7 @@ package cli
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -707,3 +708,162 @@ func TestV2ContextDeterminismAndMarkdownBudget(t *testing.T) {
 		t.Fatalf("markdown missing omission count and reason:\n%s", md1[:min(len(md1), 2048)])
 	}
 }
+
+func TestV2ContextDecisionProvenanceGuardDirectAndAnchored(t *testing.T) {
+	root := setupV2ContextRepo(t)
+
+	// 1. Accepted product ADR with missing provenance -> must stay CANDIDATE.
+	testgit.Write(t, root, "knowledge/decisions/ADR-001.md", "# ADR-001 Product No Prov\n")
+	testgit.Write(t, root, "knowledge/decisions/ADR-001.meta.json", `{
+  "schema_version": 1, "decision_id": "ADR-001", "document": "ADR-001.md",
+  "status": "accepted", "decision_kind": "product",
+  "capabilities": ["subscription"], "contracts": [],
+  "review_evidence": [{"system": "git-pr", "reference": "PR-1"}], "supersedes": []
+}`)
+
+	// 2. Accepted technical ADR with ai_draft provenance -> must stay CANDIDATE even when anchored.
+	testgit.Write(t, root, "knowledge/decisions/ADR-002.md", "# ADR-002 AI Draft\n")
+	testgit.Write(t, root, "knowledge/decisions/ADR-002.meta.json", `{
+  "schema_version": 1, "decision_id": "ADR-002", "document": "ADR-002.md",
+  "status": "accepted", "decision_kind": "technical", "provenance": "ai_draft",
+  "capabilities": ["subscription"], "contracts": [],
+  "review_evidence": [{"system": "git-pr", "reference": "PR-2"}], "supersedes": []
+}`)
+
+	// 3. Accepted technical ADR with code_derived provenance -> must stay CANDIDATE even when anchored.
+	testgit.Write(t, root, "knowledge/decisions/ADR-003.md", "# ADR-003 Code Derived\n")
+	testgit.Write(t, root, "knowledge/decisions/ADR-003.meta.json", `{
+  "schema_version": 1, "decision_id": "ADR-003", "document": "ADR-003.md",
+  "status": "accepted", "decision_kind": "technical", "provenance": "code_derived",
+  "capabilities": ["subscription"], "contracts": [],
+  "review_evidence": [{"system": "git-pr", "reference": "PR-3"}], "supersedes": []
+}`)
+
+	// 4. v1 technical ADR without provenance -> remains PUBLIC_ELIGIBLE in both direct and anchored modes.
+	testgit.Write(t, root, "knowledge/decisions/ADR-004.md", "# ADR-004 Legacy Technical\n")
+	testgit.Write(t, root, "knowledge/decisions/ADR-004.meta.json", `{
+  "schema_version": 1, "decision_id": "ADR-004", "document": "ADR-004.md",
+  "status": "accepted",
+  "capabilities": ["subscription"], "contracts": [],
+  "review_evidence": [{"system": "git-pr", "reference": "PR-4"}], "supersedes": []
+}`)
+
+	run(t, root, 0, "task", "init", "adr-prov-task", "--json")
+	editJSON(t, root, "knowledge/iterations/adr-prov-task/iteration.json", func(rec map[string]any) {
+		rec["related_capabilities"] = []string{"subscription"}
+	})
+	sha := commit(t, root, "adrs for provenance guard")
+
+	checkEligibility := func(label string, args ...string) {
+		t.Helper()
+		r, _ := run(t, root, 0, args...)
+		byPath := map[string]string{}
+		for _, raw := range r.Result["items"].([]any) {
+			it := raw.(map[string]any)
+			byPath[it["path"].(string)] = it["public_eligibility"].(string)
+		}
+		for _, cand := range []string{
+			"knowledge/decisions/ADR-001.md",
+			"knowledge/decisions/ADR-002.md",
+			"knowledge/decisions/ADR-003.md",
+		} {
+			if got := byPath[cand]; got != "CANDIDATE" {
+				t.Fatalf("%s: %s eligibility = %q, want CANDIDATE", label, cand, got)
+			}
+		}
+		if got := byPath["knowledge/decisions/ADR-004.md"]; got != "PUBLIC_ELIGIBLE" {
+			t.Fatalf("%s: ADR-004 eligibility = %q, want PUBLIC_ELIGIBLE", label, got)
+		}
+	}
+
+	// Direct mode (no public anchor).
+	checkEligibility("direct", "context", "--task", "adr-prov-task", "--knowledge-rev", sha, "--json")
+	// Anchored mode (--public-rev pinned to same commit).
+	checkEligibility("anchored", "context", "--task", "adr-prov-task", "--knowledge-rev", sha, "--public-rev", sha, "--json")
+}
+
+func TestV2ContextManyUnrelatedMetaFilesDoNotExhaustDocumentBudget(t *testing.T) {
+	root := setupV2ContextRepo(t)
+
+	// Target capability objects that our single-capability task should load cleanly.
+	testgit.Write(t, root, "knowledge/references/subscription/rules.md", "# Subscription Rules\n\nTARGET RULE BODY\n")
+	testgit.Write(t, root, "knowledge/references/subscription/rules.meta.json", `{
+  "schema_version": 1, "document": "rules.md", "capability": "subscription",
+  "owners": ["@alice"], "status": "recorded", "provenance": "written",
+  "sources": [{"type": "doc", "ref": "PRD-1"}]
+}`)
+	testgit.Write(t, root, "knowledge/contracts/data/sub_ledger.md", "# Sub Ledger\n\nTARGET CONTRACT BODY\n")
+	testgit.Write(t, root, "knowledge/contracts/data/sub_ledger.meta.json", `{
+  "schema_version": 1, "contract_id": "sub_ledger", "document": "sub_ledger.md",
+  "kind": "data_table", "status": "recorded", "provenance": "written",
+  "tables": [{"name": "sub_ledger"}], "owner_repository": "main",
+  "owners": ["@alice"], "declared_writers": [], "declared_readers": [],
+  "capabilities": ["subscription"], "change_rules": "Additive only."
+}`)
+	testgit.Write(t, root, "knowledge/questions/Q-900.md", "# Q-900\n\nTARGET QUESTION BODY\n")
+	testgit.Write(t, root, "knowledge/questions/Q-900.meta.json", `{
+  "schema_version": 1, "question_id": "Q-900", "document": "Q-900.md",
+  "capability": "subscription", "status": "open",
+  "raised_by": "@alice", "raised_on": "2026-03-01", "owner": "@alice"
+}`)
+
+	// Populate >260 unrelated .meta.json files across rules, contracts, and questions.
+	for i := 1; i <= 100; i++ {
+		capID := fmt.Sprintf("other-cap-%03d", i)
+		testgit.Write(t, root, fmt.Sprintf("knowledge/references/%s/rules.md", capID), "# Rule\n")
+		testgit.Write(t, root, fmt.Sprintf("knowledge/references/%s/rules.meta.json", capID), fmt.Sprintf(`{
+  "schema_version": 1, "document": "rules.md", "capability": %q,
+  "owners": ["@bob"], "status": "recorded", "provenance": "written",
+  "sources": [{"type": "doc", "ref": "DOC-%d"}]
+}`, capID, i))
+	}
+	for i := 1; i <= 100; i++ {
+		cid := fmt.Sprintf("other_contract_%03d", i)
+		testgit.Write(t, root, fmt.Sprintf("knowledge/contracts/data/%s.md", cid), "# Contract\n")
+		testgit.Write(t, root, fmt.Sprintf("knowledge/contracts/data/%s.meta.json", cid), fmt.Sprintf(`{
+  "schema_version": 1, "contract_id": %q, "document": "%s.md",
+  "kind": "data_table", "status": "recorded", "provenance": "written",
+  "tables": [{"name": %q}], "owner_repository": "main",
+  "owners": ["@bob"], "declared_writers": [], "declared_readers": [],
+  "capabilities": ["billing"], "change_rules": "Additive only."
+}`, cid, cid, cid))
+	}
+	for i := 1; i <= 70; i++ {
+		qid := fmt.Sprintf("Q-%03d", i)
+		testgit.Write(t, root, fmt.Sprintf("knowledge/questions/%s.md", qid), "# Question\n")
+		testgit.Write(t, root, fmt.Sprintf("knowledge/questions/%s.meta.json", qid), fmt.Sprintf(`{
+  "schema_version": 1, "question_id": %q, "document": "%s.md",
+  "capability": "billing", "status": "open",
+  "raised_by": "@bob", "raised_on": "2026-03-01", "owner": "@bob"
+}`, qid, qid))
+	}
+
+	run(t, root, 0, "task", "init", "single-cap-task", "--json")
+	editJSON(t, root, "knowledge/iterations/single-cap-task/iteration.json", func(rec map[string]any) {
+		rec["related_capabilities"] = []string{"subscription"}
+	})
+	sha := commit(t, root, "270 unrelated meta files plus target subscription objects")
+
+	r, _ := run(t, root, 0, "context", "--task", "single-cap-task", "--knowledge-rev", sha, "--json")
+	resultField(t, r, "discovery_status", "COMPLETE")
+	if got := r.Result["omitted_count"].(float64); got != 0 {
+		t.Fatalf("expected omitted_count=0, got %v (omitted=%+v)", got, r.Result["omitted_references"])
+	}
+	if hasDiagnostic(r, "KET_CONTEXT_LIMIT") {
+		t.Fatalf("unexpected KET_CONTEXT_LIMIT: %+v", r.Diagnostics)
+	}
+	paths := map[string]bool{}
+	for _, raw := range r.Result["items"].([]any) {
+		paths[raw.(map[string]any)["path"].(string)] = true
+	}
+	for _, want := range []string{
+		"knowledge/references/subscription/rules.md",
+		"knowledge/contracts/data/sub_ledger.md",
+		"knowledge/questions/Q-900.md",
+	} {
+		if !paths[want] {
+			t.Fatalf("missing expected target item %q in %+v", want, paths)
+		}
+	}
+}
+

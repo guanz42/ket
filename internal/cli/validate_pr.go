@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -103,6 +104,7 @@ func (v *validation) validatePR(result map[string]any) {
 	var complete bool
 	requiredPaths := []string{}
 	flagsOK := true
+	revsValidated := false
 	if tree != nil {
 		flagsOK = v.validateTableImpactFlags(cfg)
 		v.runCheck("pr_impact", func() {
@@ -119,6 +121,7 @@ func (v *validation) validatePR(result map[string]any) {
 			v.runCheck("pr_table_impact", func() {
 				tableImpact = v.analyzeTableImpact(v.project, cfg, tree, analysis)
 				if tableImpact != nil {
+					revsValidated = true
 					analysis.result["table_impact"] = tableImpact
 					v.emitPRTableImpactReviews(tableImpact)
 				}
@@ -138,7 +141,18 @@ func (v *validation) validatePR(result map[string]any) {
 		v.checks = append(v.checks, check{ID: "change_governance", Status: "NOT_RUN"})
 	}
 	if tree != nil && complete && flagsOK {
-		v.validatePRStaleness(tree, cfg, analysis, tableImpact, result)
+		if v.validatePRStaleness(tree, cfg, analysis, tableImpact, result) {
+			revsValidated = true
+		}
+		if !revsValidated && len(v.repoRevs) > 0 {
+			ctx, cancel := context.WithTimeout(v, 60*time.Second)
+			defer cancel()
+			pinnedRepos := map[string]*gitlocal.Repository{}
+			if analysis.repo != nil {
+				pinnedRepos[v.repoID] = analysis.repo
+			}
+			v.validateExplicitRevs(ctx, v.project, cfg, nil, pinnedRepos, nil)
+		}
 	}
 	reviews := v.reviewItems()
 	result["review_items"] = reviews
@@ -194,7 +208,7 @@ func (v *validation) validatePRStaleness(
 	analysis impactAnalysis,
 	tableImpact *tableImpactResult,
 	result map[string]any,
-) {
+) bool {
 	if !cfg.stalenessEnabled() {
 		if cfg.Staleness != nil {
 			result["stale"] = prStaleResult{
@@ -205,7 +219,7 @@ func (v *validation) validatePRStaleness(
 			}
 			v.checks = append(v.checks, check{ID: "pr_staleness", Status: "NOT_RUN"})
 		}
-		return
+		return false
 	}
 
 	capSet := map[string]bool{}
@@ -231,7 +245,7 @@ func (v *validation) validatePRStaleness(
 	impactedCaps := sortedKeys(capSet)
 	impactedContracts := sortedKeys(contractSet)
 	if len(impactedCaps) == 0 && len(impactedContracts) == 0 && len(v.repoRevs) == 0 {
-		return
+		return false
 	}
 
 	// Use an isolated probe so unrelated v2 metadata errors on the governance baseline
@@ -256,7 +270,7 @@ func (v *validation) validatePRStaleness(
 		}
 	}
 	if !hasCheckpointed && (tableImpact != nil || len(v.repoRevs) == 0) {
-		return
+		return false
 	}
 
 	pinnedRepos := map[string]*gitlocal.Repository{}
@@ -273,6 +287,7 @@ func (v *validation) validatePRStaleness(
 		pinnedRevs[v.repoID] = analysis.head
 	}
 
+	resolveUnused := tableImpact == nil
 	v.runCheck("pr_staleness", func() {
 		eval := v.evaluateStaleness(v.project, cfg, tree, rules, contracts, staleOptions{
 			capabilities:      impactedCaps,
@@ -281,7 +296,7 @@ func (v *validation) validatePRStaleness(
 			pinnedRepos:       pinnedRepos,
 			pinnedRevs:        pinnedRevs,
 			explicitRevs:      explicitRevs,
-			resolveUnusedRevs: tableImpact == nil,
+			resolveUnusedRevs: resolveUnused,
 			emitUnknownReview: false,
 			emitRepoDiag:      false,
 		})
@@ -294,6 +309,7 @@ func (v *validation) validatePRStaleness(
 			}
 		}
 	})
+	return resolveUnused
 }
 
 func declarationPaths(cfg configuration, repo string, changed []string) ([]string, error) {

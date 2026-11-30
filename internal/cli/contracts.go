@@ -16,22 +16,22 @@ import (
 )
 
 type dataContract struct {
-	SchemaVersion   int                       `json:"schema_version"`
-	ID              string                    `json:"contract_id"`
-	Document        string                    `json:"document"`
-	Kind            string                    `json:"kind"`
-	Status          string                    `json:"status"`
-	Provenance      string                    `json:"provenance"`
-	Tables          []contractTable           `json:"tables"`
-	OwnerRepository string                    `json:"owner_repository"`
-	Owners          []string                  `json:"owners"`
-	DeclaredWriters []contractTableAccess     `json:"declared_writers"`
-	DeclaredReaders []contractTableAccess     `json:"declared_readers"`
-	Capabilities    []string                  `json:"capabilities"`
-	ChangeRules     string                    `json:"change_rules"`
-	VerifiedAgainst []contractVerifiedAgainst `json:"verified_against,omitempty"`
-	Path            string                    `json:"-"`
-	Metadata        string                    `json:"-"`
+	SchemaVersion   int                   `json:"schema_version"`
+	ID              string                `json:"contract_id"`
+	Document        string                `json:"document"`
+	Kind            string                `json:"kind"`
+	Status          string                `json:"status"`
+	Provenance      string                `json:"provenance"`
+	Tables          []contractTable       `json:"tables"`
+	OwnerRepository string                `json:"owner_repository"`
+	Owners          []string              `json:"owners"`
+	DeclaredWriters []contractTableAccess `json:"declared_writers"`
+	DeclaredReaders []contractTableAccess `json:"declared_readers"`
+	Capabilities    []string              `json:"capabilities"`
+	ChangeRules     string                `json:"change_rules"`
+	VerifiedAgainst []verifiedAgainst     `json:"verified_against,omitempty"`
+	Path            string                `json:"-"`
+	Metadata        string                `json:"-"`
 }
 
 type contractTable struct {
@@ -44,7 +44,7 @@ type contractTableAccess struct {
 	Paths        []string `json:"paths,omitempty"`
 }
 
-type contractVerifiedAgainst struct {
+type verifiedAgainst struct {
 	RepositoryID string `json:"repository_id"`
 	Revision     string `json:"revision"`
 	VerifiedOn   string `json:"verified_on"`
@@ -73,7 +73,7 @@ func (v *validation) validateContracts() {
 	if v.present[dir] {
 		// Pass 1: validate every .meta.json under contracts_directory.
 		v.walkManaged(dir, func(entry snapshot.Entry) error {
-			if entry.Kind != snapshot.File || !strings.HasSuffix(entry.Path, ".meta.json") {
+			if entry.Kind != snapshot.File || v.cfg.historical(entry.Path) || !strings.HasSuffix(entry.Path, ".meta.json") {
 				return nil
 			}
 			metaFiles[entry.Path] = true
@@ -144,15 +144,16 @@ func (v *validation) validateContracts() {
 				if tbl.Description != "" && strings.TrimSpace(tbl.Description) == "" {
 					v.problem(1, "KET_CONTRACT_INVALID", entry.Path, fmt.Errorf("table %q description must not be blank", tbl.Name))
 				}
-				if seenTables[tbl.Name] {
+				tblKey := strings.ToLower(tbl.Name)
+				if seenTables[tblKey] {
 					v.problem(1, "KET_CONTRACT_INVALID", entry.Path, fmt.Errorf("duplicate table %q in contract %q", tbl.Name, item.ID))
 					continue
 				}
-				seenTables[tbl.Name] = true
-				if prev, dup := tableOwners[tbl.Name]; dup {
+				seenTables[tblKey] = true
+				if prev, dup := tableOwners[tblKey]; dup {
 					v.problem(1, "KET_CONTRACT_INVALID", entry.Path, fmt.Errorf("duplicate table %q (already declared in %s)", tbl.Name, prev))
 				} else {
-					tableOwners[tbl.Name] = entry.Path
+					tableOwners[tblKey] = entry.Path
 				}
 			}
 
@@ -259,7 +260,7 @@ func (a *invocation) loadContracts(r snapshot.SnapshotReader, cfg configuration)
 	seenTable := map[string]string{}
 	ok := true
 	a.walk(r, dir, func(entry snapshot.Entry) error {
-		if entry.Kind != snapshot.File || !strings.HasSuffix(entry.Path, ".meta.json") {
+		if entry.Kind != snapshot.File || cfg.historical(entry.Path) || !strings.HasSuffix(entry.Path, ".meta.json") {
 			return nil
 		}
 		data, err := r.ReadFile(a, entry.Path)
@@ -283,11 +284,12 @@ func (a *invocation) loadContracts(r snapshot.SnapshotReader, cfg configuration)
 		}
 		seenID[item.ID] = entry.Path
 		for _, tbl := range item.Tables {
-			if prev, dup := seenTable[tbl.Name]; dup {
+			tblKey := strings.ToLower(tbl.Name)
+			if prev, dup := seenTable[tblKey]; dup {
 				a.problem(1, "KET_CONTRACT_INVALID", entry.Path, fmt.Errorf("duplicate table %q (already declared in %s)", tbl.Name, prev))
 				ok = false
 			} else {
-				seenTable[tbl.Name] = entry.Path
+				seenTable[tblKey] = entry.Path
 			}
 		}
 		contracts = append(contracts, item)

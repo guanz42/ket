@@ -108,10 +108,16 @@ func (a *invocation) impact() {
 	}
 	analysis, complete := a.analyzeImpact(p, cfg, tree)
 	var tableImpact *tableImpactResult
-	if complete && !a.noTableImpact && cfg.hasTableSources() {
-		tableImpact = a.analyzeTableImpact(p, cfg, tree, analysis)
-		if tableImpact != nil {
-			analysis.result["table_impact"] = tableImpact
+	if complete && !a.noTableImpact {
+		if cfg.hasTableSources() {
+			tableImpact = a.analyzeTableImpact(p, cfg, tree, analysis)
+			if tableImpact != nil {
+				analysis.result["table_impact"] = tableImpact
+			}
+		} else if len(a.repoRevs) > 0 {
+			ctx, cancel := context.WithTimeout(a, 60*time.Second)
+			defer cancel()
+			a.validateExplicitRevs(ctx, p, cfg, nil, map[string]*gitlocal.Repository{analysis.repoID: analysis.repo}, nil)
 		}
 	}
 	a.response.Result = analysis.result

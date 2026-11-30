@@ -483,6 +483,31 @@ func TestADRV2ValidationAndCrossChecks(t *testing.T) {
 		r, _ := run(t, root, 1, "validate", "--json")
 		expectDiagnostic(t, r, "KET_QUESTION_NOT_FOUND")
 	})
+
+	t.Run("accepted product ADR without provenance fails while v1 technical ADR passes", func(t *testing.T) {
+		root := setupV2QuestionsProject(t)
+		testgit.Write(t, root, "knowledge/decisions/ADR-001.md", "# ADR-001\n")
+		testgit.Write(t, root, "knowledge/decisions/ADR-001.meta.json", `{
+  "schema_version": 1, "decision_id": "ADR-001", "document": "ADR-001.md",
+  "status": "accepted", "decision_kind": "product",
+  "capabilities": ["points"], "contracts": [],
+  "review_evidence": [{"system": "git-pr", "reference": "PR-1"}], "supersedes": []
+}`)
+		r, _ := run(t, root, 1, "validate", "--json")
+		expectDiagnostic(t, r, "KET_DECISION_EVIDENCE_MISSING")
+
+		// v1 technical ADR without provenance remains valid.
+		testgit.Write(t, root, "knowledge/decisions/ADR-001.meta.json", `{
+  "schema_version": 1, "decision_id": "ADR-001", "document": "ADR-001.md",
+  "status": "accepted",
+  "capabilities": ["points"], "contracts": [],
+  "review_evidence": [{"system": "git-pr", "reference": "PR-1"}], "supersedes": []
+}`)
+		r2, _ := run(t, root, 0, "validate", "--json")
+		if slices.ContainsFunc(r2.Diagnostics, func(d v1.Diagnostic) bool { return d.Severity == "ERROR" }) {
+			t.Fatalf("unexpected ERROR on v1 technical ADR without provenance: %+v", r2.Diagnostics)
+		}
+	})
 }
 
 func TestRuleScenarioQuestionCrossChecks(t *testing.T) {

@@ -396,7 +396,7 @@ func (v *validation) validateDecisions() {
 				v.problem(1, "KET_DECISION_EVIDENCE_MISSING", item.Metadata,
 					fmt.Errorf("oral product decision %q with empty review_evidence must link at least one answered question in source_questions", item.ID))
 			}
-			if item.kind() == "product" && item.Status == "accepted" && (item.Provenance == "code_derived" || item.Provenance == "ai_draft") {
+			if item.kind() == "product" && item.Status == "accepted" && item.Provenance != "written" && item.Provenance != "oral_recorded" {
 				v.problem(1, "KET_DECISION_EVIDENCE_MISSING", item.Metadata,
 					fmt.Errorf("accepted product decision %q must have written or oral_recorded provenance, got %q", item.ID, item.Provenance))
 			}

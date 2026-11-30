@@ -187,12 +187,7 @@ func (a *invocation) analyzeTableImpact(
 	if !ok {
 		return nil
 	}
-	contractByTable := make(map[string]dataContract, len(contracts))
-	for _, c := range contracts {
-		for _, tbl := range c.Tables {
-			contractByTable[tbl.Name] = c
-		}
-	}
+	contractByTable := indexContractsByTable(contracts)
 	capOwners := make(map[string][]string, len(cfg.Capabilities))
 	for _, capDef := range cfg.Capabilities {
 		capOwners[capDef.ID] = capDef.Owners
@@ -211,13 +206,18 @@ func (a *invocation) analyzeTableImpact(
 		Limitations:      slices.Clone(scanLimitations),
 	}
 
-	sourceChanges := collectTableSourceChanges(analysis.repoID, cfg, analysis.changes)
-	if len(sourceChanges) == 0 {
-		return out
-	}
-
 	ctx, cancel := context.WithTimeout(a, 5*time.Minute)
 	defer cancel()
+
+	pinnedRepos := map[string]*gitlocal.Repository{analysis.repoID: analysis.repo}
+	resolvedRevs := map[string]bool{}
+	var res *resolver
+
+	sourceChanges := collectTableSourceChanges(analysis.repoID, cfg, analysis.changes)
+	if len(sourceChanges) == 0 {
+		a.validateExplicitRevs(ctx, p, cfg, nil, pinnedRepos, resolvedRevs)
+		return out
+	}
 
 	var baseReader *snapshot.GitTreeReader
 	var newReader snapshot.SnapshotReader
@@ -294,6 +294,19 @@ func (a *invocation) analyzeTableImpact(
 		return extractor.extractTables(content.Bytes), "", true
 	}
 
+	canonicalByLower := map[string]string{}
+	canonicalTableName := func(raw string) string {
+		lower := strings.ToLower(raw)
+		if ce, declared := contractByTable[lower]; declared {
+			return ce.canonicalName
+		}
+		if existing, exists := canonicalByLower[lower]; exists {
+			return existing
+		}
+		canonicalByLower[lower] = raw
+		return raw
+	}
+
 	type sourceRecordKey struct {
 		path, oldPath, change string
 	}
@@ -302,13 +315,15 @@ func (a *invocation) analyzeTableImpact(
 	for _, sc := range sourceChanges {
 		fileTables := map[string]map[string]bool{}
 		inspectedSides := map[string]bool{}
+		failedSides := map[string]bool{}
 		var failureReason string
 
 		for _, oldPath := range sortedKeys(sc.readOldPaths) {
 			tables, reason, ok := readAndExtract(baseReader, oldPath)
 			if ok {
 				inspectedSides["base"] = true
-				for _, tbl := range tables {
+				for _, rawTbl := range tables {
+					tbl := canonicalTableName(rawTbl)
 					if fileTables[tbl] == nil {
 						fileTables[tbl] = map[string]bool{}
 					}
@@ -316,6 +331,7 @@ func (a *invocation) analyzeTableImpact(
 				}
 			} else if reason != "" {
 				inspectedSides["base"] = true
+				failedSides["base"] = true
 				if failureReason == "" {
 					failureReason = reason
 				}
@@ -326,7 +342,8 @@ func (a *invocation) analyzeTableImpact(
 			tables, reason, ok := readAndExtract(newReader, newPath)
 			if ok {
 				inspectedSides[newSideLabel] = true
-				for _, tbl := range tables {
+				for _, rawTbl := range tables {
+					tbl := canonicalTableName(rawTbl)
 					if fileTables[tbl] == nil {
 						fileTables[tbl] = map[string]bool{}
 					}
@@ -334,17 +351,31 @@ func (a *invocation) analyzeTableImpact(
 				}
 			} else if reason != "" {
 				inspectedSides[newSideLabel] = true
+				failedSides[newSideLabel] = true
 				if failureReason == "" {
 					failureReason = reason
 				}
 			}
 		}
 
-		if len(fileTables) == 0 {
-			reason := failureReason
-			if reason == "" {
-				reason = "no_table_extracted"
+		if failureReason != "" {
+			sides := sortedKeys(failedSides)
+			if sides == nil {
+				sides = []string{}
 			}
+			out.UnknownTables = append(out.UnknownTables, unknownTableFile{
+				Path:    sc.path,
+				OldPath: sc.oldPath,
+				Change:  sc.change,
+				Sides:   sides,
+				Reason:  failureReason,
+			})
+			a.review(
+				"KET_IMPACT_TABLE_UNKNOWN",
+				sc.path,
+				fmt.Sprintf("changed table source %q could not be fully inspected (%s)", sc.path, failureReason),
+			)
+		} else if len(fileTables) == 0 {
 			sides := sortedKeys(inspectedSides)
 			if sides == nil {
 				sides = []string{}
@@ -354,13 +385,15 @@ func (a *invocation) analyzeTableImpact(
 				OldPath: sc.oldPath,
 				Change:  sc.change,
 				Sides:   sides,
-				Reason:  reason,
+				Reason:  "no_table_extracted",
 			})
 			a.review(
 				"KET_IMPACT_TABLE_UNKNOWN",
 				sc.path,
-				fmt.Sprintf("changed table source %q yielded no extractable table names (%s)", sc.path, reason),
+				fmt.Sprintf("changed table source %q yielded no extractable table names (no_table_extracted)", sc.path),
 			)
+		}
+		if len(fileTables) == 0 {
 			continue
 		}
 
@@ -383,8 +416,11 @@ func (a *invocation) analyzeTableImpact(
 
 	if len(extractedTables) > 0 {
 		targetRepos := selectImpactSearchRepositories(cfg, analysis.repoID, a.searchRepos)
-		res := a.resolver(p, cfg)
+		res = a.resolver(p, cfg)
 		states, omitted := a.planScanRepositories(ctx, cfg, res, targetRepos, limits)
+		for _, st := range states {
+			resolvedRevs[st.summary.RepositoryID] = true
+		}
 		matchesByTable = a.scanPlannedRepositories(ctx, cfg, extractor, states, extractedTables, limits, &omitted)
 		sortScanOmissions(omitted)
 
@@ -443,11 +479,11 @@ func (a *invocation) analyzeTableImpact(
 			MatchCount:       totalCount,
 			Matches:          matches,
 		}
-		if contract, declared := contractByTable[tblName]; declared {
-			cid := contract.ID
+		if ce, declared := contractByTable[strings.ToLower(tblName)]; declared {
+			cid := ce.contract.ID
 			entry.Declared = true
 			entry.ContractID = &cid
-			entry.Owners = resolveTableOwners(contract, capOwners)
+			entry.Owners = resolveTableOwners(ce.contract, capOwners)
 		}
 		out.Tables = append(out.Tables, entry)
 	}
@@ -455,7 +491,57 @@ func (a *invocation) analyzeTableImpact(
 	slices.SortFunc(out.UnknownTables, func(x, y unknownTableFile) int {
 		return cmp.Or(strings.Compare(x.Path, y.Path), strings.Compare(x.OldPath, y.OldPath))
 	})
+	a.validateExplicitRevs(ctx, p, cfg, res, pinnedRepos, resolvedRevs)
 	return out
+}
+
+func (a *invocation) validateExplicitRevs(
+	ctx context.Context,
+	p *project,
+	cfg configuration,
+	res *resolver,
+	pinnedRepos map[string]*gitlocal.Repository,
+	alreadyResolved map[string]bool,
+) {
+	if len(a.repoRevs) == 0 {
+		return
+	}
+	if res == nil {
+		res = a.resolver(p, cfg)
+	}
+	for _, repoID := range sortedKeys(a.repoRevs) {
+		if alreadyResolved[repoID] {
+			continue
+		}
+		decl, ok := cfg.repository(repoID)
+		if !ok {
+			continue
+		}
+		reqRev := a.repoRevs[repoID]
+		var repo *gitlocal.Repository
+		var source string
+		var locErr error
+		if pinned := pinnedRepos[repoID]; pinned != nil {
+			repo = pinned
+			source = "pinned"
+		} else {
+			repo, source, locErr = res.locate(decl)
+		}
+		if locErr != nil {
+			a.problem(2, "KET_REPOSITORY_MAPPING_INVALID", configFile,
+				fmt.Errorf("repository %q (%s): %v", decl.ID, source, locErr))
+			continue
+		}
+		if repo == nil {
+			a.problem(2, "KET_REPOSITORY_MAPPING_REQUIRED", configFile,
+				fmt.Errorf("repository %q requires local binding for --rev %s", decl.ID, reqRev))
+			continue
+		}
+		if _, _, revErr := repo.Resolve(ctx, reqRev); revErr != nil {
+			a.problem(2, "KET_GIT_REV_UNAVAILABLE", "",
+				fmt.Errorf("repository %q revision %q: %w", decl.ID, reqRev, revErr))
+		}
+	}
 }
 
 func resolveTableOwners(contract dataContract, capOwners map[string][]string) []string {
