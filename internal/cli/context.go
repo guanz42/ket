@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -10,6 +11,7 @@ import (
 	"strings"
 
 	"ket/internal/snapshot"
+	"ket/schemas/v1"
 )
 
 const (
@@ -23,24 +25,30 @@ const (
 var errContextLimit = errors.New("context resource limit")
 
 type contextItem struct {
-	Category       string   `json:"category"`
-	Path           string   `json:"path"`
-	SourceKind     string   `json:"source_kind"`
-	Repository     string   `json:"repository_id"`
-	Revision       *string  `json:"revision"`
-	Reason         []string `json:"selection_reason"`
-	Scope          []string `json:"scope"`
-	Evidence       string   `json:"evidence_status"`
-	Verification   string   `json:"verification_scope"`
-	Governance     string   `json:"governance_status"`
-	Eligibility    string   `json:"public_eligibility"`
-	EligibilityWhy string   `json:"eligibility_reason"`
-	DecisionStatus string   `json:"decision_status,omitempty"`
-	ContentSHA     string   `json:"content_sha256,omitempty"`
-	Blob           string   `json:"blob_sha,omitempty"`
-	Overrides      *bool    `json:"overrides_snapshot,omitempty"`
-	HistoricalTask bool     `json:"historical_task,omitempty"`
-	body           []byte
+	Category        string          `json:"category"`
+	Path            string          `json:"path"`
+	SourceKind      string          `json:"source_kind"`
+	Repository      string          `json:"repository_id"`
+	Revision        *string         `json:"revision"`
+	Reason          []string        `json:"selection_reason"`
+	Scope           []string        `json:"scope"`
+	Evidence        string          `json:"evidence_status"`
+	Verification    string          `json:"verification_scope"`
+	Governance      string          `json:"governance_status"`
+	Eligibility     string          `json:"public_eligibility"`
+	EligibilityWhy  string          `json:"eligibility_reason"`
+	DecisionStatus  string          `json:"decision_status,omitempty"`
+	ObjectID        string          `json:"object_id,omitempty"`
+	ObjectStatus    string          `json:"object_status,omitempty"`
+	Provenance      string          `json:"provenance,omitempty"`
+	Owners          []string        `json:"owners,omitempty"`
+	Sources         []ruleSourceRef `json:"sources,omitempty"`
+	RecordingSource string          `json:"recording_source,omitempty"`
+	ContentSHA      string          `json:"content_sha256,omitempty"`
+	Blob            string          `json:"blob_sha,omitempty"`
+	Overrides       *bool           `json:"overrides_snapshot,omitempty"`
+	HistoricalTask  bool            `json:"historical_task,omitempty"`
+	body            []byte
 }
 
 type referenceIssue struct {
@@ -84,14 +92,31 @@ type contextSelection struct {
 	draft                    *contextSource
 	anchor                   *snapshot.GitTreeReader
 	anchorCfg                configuration
+	usePublicAnchor          bool
 	pinned                   string
 	anchorID                 string
 	anchorSource             string
 	anchorWhy                string
 	consistent               string
+	taskRecords              []taskRecord
+	taskCapabilities         map[string]bool
+	taskContracts            map[string]bool
+	directQuestions          map[string]bool
 	decisionsByPath          map[string]decision
 	anchorDecisions          map[string]decision
 	currentDecisionsComplete bool
+	rulesByPath              map[string]capabilityRule
+	rulesByCap               map[string][]capabilityRule
+	contractsByID            map[string]dataContract
+	contractsByPath          map[string]dataContract
+	questionsByID            map[string]questionRecord
+	questionsByPath          map[string]questionRecord
+	loadedRules              bool
+	loadedContracts          bool
+	loadedQuestions          bool
+	selectedRules            map[string]capabilityRule
+	selectedContracts        map[string]dataContract
+	selectedQuestions        map[string]questionRecord
 	items                    []*contextItem
 	byKey                    map[contextKey]*contextItem
 	considered               map[contextKey]bool
@@ -113,7 +138,20 @@ type contextSelection struct {
 func newContextSelection(a *invocation, p *project) contextSelection {
 	return contextSelection{
 		invocation: a, project: p, anchorSource: "none", anchorWhy: "no_public_anchor",
-		consistent: "fixed_git_commits", items: []*contextItem{}, byKey: map[contextKey]*contextItem{},
+		consistent:        "fixed_git_commits",
+		taskCapabilities:  map[string]bool{},
+		taskContracts:     map[string]bool{},
+		directQuestions:   map[string]bool{},
+		rulesByPath:       map[string]capabilityRule{},
+		rulesByCap:        map[string][]capabilityRule{},
+		contractsByID:     map[string]dataContract{},
+		contractsByPath:   map[string]dataContract{},
+		questionsByID:     map[string]questionRecord{},
+		questionsByPath:   map[string]questionRecord{},
+		selectedRules:     map[string]capabilityRule{},
+		selectedContracts: map[string]dataContract{},
+		selectedQuestions: map[string]questionRecord{},
+		items:             []*contextItem{}, byKey: map[contextKey]*contextItem{},
 		considered: map[contextKey]bool{},
 		reads:      map[snapshot.SnapshotReader]map[string]contextRead{}, queue: []contextSeed{},
 		taskDocuments: []contextSeed{},
@@ -204,6 +242,13 @@ func (s *contextSelection) openDraft(w *snapshot.WorktreeReader) {
 
 func (s *contextSelection) openAnchor() bool {
 	ref := s.fixed.cfg.Policy.PublicRef
+	if s.publicRev == "" && ref == nil {
+		// V2 direct eligibility mode: fixed knowledge commit + managed long-term directories +
+		// recorded status & written/oral_recorded provenance (no missing-public-anchor review).
+		s.usePublicAnchor = false
+		return true
+	}
+	s.usePublicAnchor = true
 	configured := s.revision == "" && ref != nil
 	if s.publicRev == "" && !configured {
 		s.review("KET_PUBLIC_ANCHOR_UNAVAILABLE", configFile, "select a public commit or configure policy.public_ref")
@@ -272,6 +317,7 @@ func (s *contextSelection) seedTask() []taskRecord {
 			records = append(records, record)
 		}
 	}
+	s.taskRecords = records
 	if len(records) == 0 {
 		s.problem(2, "KET_TASK_NOT_FOUND", "", fmt.Errorf("no usable record for task %q in the selected sources", s.task))
 		s.limited = true
@@ -286,6 +332,7 @@ func (s *contextSelection) seedRelated(records []taskRecord) {
 	}
 	capabilities := map[string]bool{}
 	contracts := map[string]bool{}
+	questions := map[string]bool{}
 	refs := map[string]bool{}
 	for _, record := range records {
 		for _, cap := range record.Capabilities {
@@ -294,38 +341,160 @@ func (s *contextSelection) seedRelated(records []taskRecord) {
 		for _, contract := range record.Contracts {
 			contracts[contract] = true
 		}
+		for _, qid := range record.Questions {
+			questions[qid] = true
+		}
 		for _, ref := range record.Knowledge {
 			refs[ref] = true
 		}
 	}
-	for _, capability := range sortedKeys(capabilities) {
-		name := path.Join(s.fixed.cfg.Knowledge.References, capability, "index.md")
-		s.queue = append(s.queue, contextSeed{
-			path: name, reason: "capability_index", scope: capability, source: s.fixed, explicit: true,
-		})
-	}
-	for _, ref := range sortedKeys(refs) {
-		s.queue = append(s.queue, contextSeed{path: ref, reason: "task_knowledge_ref", source: s.fixed, explicit: true})
-	}
-	association := taskRecord{Capabilities: sortedKeys(capabilities), Contracts: sortedKeys(contracts)}
-	// A task without tags may still refer to a decision by path.
-	if len(capabilities)+len(contracts)+len(refs) > 0 {
+	s.taskCapabilities = capabilities
+	s.taskContracts = contracts
+	s.directQuestions = questions
+
+	hasAnyInput := len(capabilities)+len(contracts)+len(questions)+len(refs) > 0
+	if hasAnyInput {
+		s.loadContextRules()
+		s.loadContextContracts()
+		s.loadContextQuestions()
 		s.loadDecisions()
 	}
-	matchedContracts := map[string]bool{}
-	for _, name := range sortedKeys(s.decisionsByPath) {
-		item := s.decisionsByPath[name]
-		if item.Status == "accepted" && decisionMatches(item, association) {
-			s.queue = append(s.queue, contextSeed{path: name, reason: "related_decision", source: s.fixed})
-			for _, contract := range item.Contracts {
-				matchedContracts[contract] = true
+
+	resolvedAny := len(refs) > 0
+	scenarioQuestions := map[string]string{}
+
+	for _, capability := range sortedKeys(capabilities) {
+		capRules := s.rulesByCap[capability]
+		for _, rule := range capRules {
+			s.queue = append(s.queue, contextSeed{
+				path: rule.Path, reason: "capability_rule", scope: capability, source: s.fixed, explicit: true,
+			})
+			resolvedAny = true
+			for _, sc := range rule.Scenarios {
+				if sc.Status == "open" && sc.QuestionID != "" {
+					if _, exists := scenarioQuestions[sc.QuestionID]; !exists {
+						scenarioQuestions[sc.QuestionID] = capability
+					}
+				}
+			}
+		}
+		indexName := path.Join(s.fixed.cfg.Knowledge.References, capability, "index.md")
+		_, indexErr := s.fixed.reader.Stat(s, indexName)
+		if indexErr == nil || len(capRules) == 0 {
+			s.queue = append(s.queue, contextSeed{
+				path: indexName, reason: "capability_index", scope: capability, source: s.fixed, explicit: true,
+			})
+			if indexErr == nil {
+				resolvedAny = true
 			}
 		}
 	}
-	if len(capabilities)+len(refs) == 0 && (len(contracts) == 0 || len(matchedContracts) == 0) {
-		s.limited = true
-		s.review("KET_EVIDENCE_INCOMPLETE", "", "task has no resolvable knowledge association; add a capability ID or knowledge reference")
+
+	// Related data contracts: explicit task related_contracts + contracts matching task capabilities.
+	matchedDataContracts := map[string]bool{}
+	for _, cid := range sortedKeys(contracts) {
+		if c, ok := s.contractsByID[cid]; ok {
+			s.queue = append(s.queue, contextSeed{
+				path: c.Path, reason: "task_contract", scope: cid, source: s.fixed, explicit: true,
+			})
+			matchedDataContracts[cid] = true
+			resolvedAny = true
+		}
 	}
+	for _, cid := range sortedKeys(s.contractsByID) {
+		c := s.contractsByID[cid]
+		for _, cap := range c.Capabilities {
+			if capabilities[cap] {
+				s.queue = append(s.queue, contextSeed{
+					path: c.Path, reason: "capability_contract", scope: cap, source: s.fixed, explicit: true,
+				})
+				matchedDataContracts[cid] = true
+				resolvedAny = true
+				break
+			}
+		}
+	}
+
+	// Related questions: explicit related_questions, rule scenario questions, and capability questions.
+	for _, qid := range sortedKeys(questions) {
+		if q, ok := s.questionsByID[qid]; ok {
+			s.queue = append(s.queue, contextSeed{
+				path: q.Path, reason: "task_question", scope: q.Capability, source: s.fixed, explicit: true,
+			})
+			resolvedAny = true
+		} else {
+			s.unresolved = append(s.unresolved, referenceIssue{
+				Path:   path.Join(s.fixed.cfg.Knowledge.Questions, qid+".md"),
+				Reason: "missing_question",
+			})
+			s.limited = true
+			s.review("KET_EVIDENCE_INCOMPLETE", "", fmt.Sprintf("related question %q is missing from the selected commit", qid))
+		}
+	}
+	for _, qid := range sortedKeys(scenarioQuestions) {
+		if q, ok := s.questionsByID[qid]; ok {
+			s.queue = append(s.queue, contextSeed{
+				path: q.Path, reason: "rule_scenario_question", scope: scenarioQuestions[qid], source: s.fixed, explicit: true,
+			})
+		}
+	}
+	for _, qid := range sortedKeys(s.questionsByID) {
+		q := s.questionsByID[qid]
+		if capabilities[q.Capability] && q.Status != "dropped" {
+			s.queue = append(s.queue, contextSeed{
+				path: q.Path, reason: "capability_question", scope: q.Capability, source: s.fixed, explicit: true,
+			})
+		}
+	}
+
+	for _, ref := range sortedKeys(refs) {
+		s.queue = append(s.queue, contextSeed{path: ref, reason: "task_knowledge_ref", source: s.fixed, explicit: true})
+	}
+
+	association := taskRecord{
+		Capabilities: sortedKeys(capabilities),
+		Contracts:    sortedKeys(contracts),
+		Questions:    sortedKeys(questions),
+	}
+	matchedADRContracts := map[string]bool{}
+	for _, name := range sortedKeys(s.decisionsByPath) {
+		item := s.decisionsByPath[name]
+		if item.Status == "accepted" && decisionMatchesContext(item, association) {
+			s.queue = append(s.queue, contextSeed{path: name, reason: "related_decision", source: s.fixed})
+			resolvedAny = true
+			for _, contract := range item.Contracts {
+				matchedADRContracts[contract] = true
+			}
+		}
+	}
+
+	for _, cid := range sortedKeys(contracts) {
+		if !matchedDataContracts[cid] && !matchedADRContracts[cid] {
+			s.unresolved = append(s.unresolved, referenceIssue{
+				Path:   path.Join(s.fixed.cfg.Knowledge.Contracts, cid+".md"),
+				Reason: "missing_contract",
+			})
+			s.limited = true
+			s.review("KET_EVIDENCE_INCOMPLETE", "", fmt.Sprintf("related contract %q is missing from the selected commit", cid))
+		}
+	}
+
+	if !hasAnyInput || (!resolvedAny && len(capabilities) == 0) {
+		s.limited = true
+		s.review("KET_EVIDENCE_INCOMPLETE", "", "task has no resolvable knowledge association; add a capability ID, contract ID, question ID, or knowledge reference")
+	}
+}
+
+func decisionMatchesContext(item decision, record taskRecord) bool {
+	if decisionMatches(item, record) {
+		return true
+	}
+	for _, qid := range item.SourceQuestions {
+		if slices.Contains(record.Questions, qid) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *contextSelection) queueTask(source *contextSource, dir string) (taskRecord, bool) {
@@ -395,6 +564,136 @@ func (s *contextSelection) loadDecisions() {
 	}
 }
 
+func (s *contextSelection) loadContextRules() {
+	if s.loadedRules || s.fixed == nil {
+		return
+	}
+	s.loadedRules = true
+	dir := s.fixed.cfg.Knowledge.References
+	root, err := s.fixed.reader.Stat(s, dir)
+	if errors.Is(err, fs.ErrNotExist) || err != nil || root.Kind != snapshot.Directory {
+		return
+	}
+	s.walk(s.fixed.reader, dir, func(entry snapshot.Entry) error {
+		if entry.Kind != snapshot.File || s.fixed.cfg.historical(entry.Path) || !strings.HasSuffix(entry.Path, ".meta.json") {
+			return nil
+		}
+		rel := strings.TrimPrefix(entry.Path, dir+"/")
+		parts := strings.Split(rel, "/")
+		if len(parts) != 2 || !idPattern.MatchString(parts[0]) || !ruleMetaPattern.MatchString(parts[1]) {
+			return nil
+		}
+		data, err := s.read(s.fixed.reader, entry.Path)
+		if err != nil {
+			if !errors.Is(err, errContextLimit) {
+				s.readProblem(entry.Path, err)
+			}
+			return nil
+		}
+		var item capabilityRule
+		if err := s.decode(v1.Rules, data.Bytes, &item); err != nil {
+			s.schemaError(1, "KET_SCHEMA_INVALID", entry.Path, err)
+			return nil
+		}
+		expectedDoc := strings.TrimSuffix(parts[1], ".meta.json") + ".md"
+		docPath := path.Join(path.Dir(entry.Path), expectedDoc)
+		if item.Document != expectedDoc || item.Capability != parts[0] || !safeDocument(docPath) {
+			return nil
+		}
+		item.Path = docPath
+		item.Metadata = entry.Path
+		s.rulesByPath[docPath] = item
+		s.rulesByCap[item.Capability] = append(s.rulesByCap[item.Capability], item)
+		return nil
+	})
+	for capID, list := range s.rulesByCap {
+		slices.SortFunc(list, func(x, y capabilityRule) int {
+			return strings.Compare(x.Path, y.Path)
+		})
+		s.rulesByCap[capID] = list
+	}
+}
+
+func (s *contextSelection) loadContextContracts() {
+	if s.loadedContracts || s.fixed == nil {
+		return
+	}
+	s.loadedContracts = true
+	dir := s.fixed.cfg.Knowledge.Contracts
+	root, err := s.fixed.reader.Stat(s, dir)
+	if errors.Is(err, fs.ErrNotExist) || err != nil || root.Kind != snapshot.Directory {
+		return
+	}
+	s.walk(s.fixed.reader, dir, func(entry snapshot.Entry) error {
+		if entry.Kind != snapshot.File || s.fixed.cfg.historical(entry.Path) || !strings.HasSuffix(entry.Path, ".meta.json") {
+			return nil
+		}
+		data, err := s.read(s.fixed.reader, entry.Path)
+		if err != nil {
+			if !errors.Is(err, errContextLimit) {
+				s.readProblem(entry.Path, err)
+			}
+			return nil
+		}
+		var item dataContract
+		if err := s.decode(v1.Contract, data.Bytes, &item); err != nil {
+			s.schemaError(1, "KET_SCHEMA_INVALID", entry.Path, err)
+			return nil
+		}
+		base := strings.TrimSuffix(path.Base(entry.Path), ".meta.json")
+		expectedDoc := base + ".md"
+		docPath := path.Join(path.Dir(entry.Path), item.Document)
+		if item.ID != base || item.Document != expectedDoc || !safeDocument(docPath) {
+			return nil
+		}
+		item.Metadata = entry.Path
+		item.Path = docPath
+		s.contractsByID[item.ID] = item
+		s.contractsByPath[docPath] = item
+		return nil
+	})
+}
+
+func (s *contextSelection) loadContextQuestions() {
+	if s.loadedQuestions || s.fixed == nil {
+		return
+	}
+	s.loadedQuestions = true
+	dir := s.fixed.cfg.Knowledge.Questions
+	root, err := s.fixed.reader.Stat(s, dir)
+	if errors.Is(err, fs.ErrNotExist) || err != nil || root.Kind != snapshot.Directory {
+		return
+	}
+	s.walk(s.fixed.reader, dir, func(entry snapshot.Entry) error {
+		if entry.Kind != snapshot.File || s.fixed.cfg.historical(entry.Path) || !strings.HasSuffix(entry.Path, ".meta.json") {
+			return nil
+		}
+		data, err := s.read(s.fixed.reader, entry.Path)
+		if err != nil {
+			if !errors.Is(err, errContextLimit) {
+				s.readProblem(entry.Path, err)
+			}
+			return nil
+		}
+		var item questionRecord
+		if err := s.decode(v1.Question, data.Bytes, &item); err != nil {
+			s.schemaError(1, "KET_SCHEMA_INVALID", entry.Path, err)
+			return nil
+		}
+		base := strings.TrimSuffix(path.Base(entry.Path), ".meta.json")
+		expectedDoc := base + ".md"
+		docPath := path.Join(path.Dir(entry.Path), item.Document)
+		if item.ID != base || item.Document != expectedDoc || !safeDocument(docPath) {
+			return nil
+		}
+		item.Metadata = entry.Path
+		item.Path = docPath
+		s.questionsByID[item.ID] = item
+		s.questionsByPath[docPath] = item
+		return nil
+	})
+}
+
 func (s *contextSelection) scope(seed contextSeed) (category string, historical bool, err error) {
 	name, cfg := seed.path, seed.source.cfg
 	taskDir := path.Join(cfg.Knowledge.Tasks, s.task)
@@ -415,6 +714,12 @@ func (s *contextSelection) scope(seed contextSeed) (category string, historical 
 		return "", false, fmt.Errorf("reference is outside the managed knowledge scope: %q", name)
 	case category == "knowledge_reference" && seed.reason == "capability_index":
 		return "capability_index", false, nil
+	case category == "knowledge_reference":
+		s.loadContextRules()
+		if _, ok := s.rulesByPath[name]; ok {
+			return "capability_rule", false, nil
+		}
+		return "knowledge_reference", false, nil
 	case category == "decision":
 		s.loadDecisions()
 		item, ok := s.decisionsByPath[name]
@@ -422,6 +727,12 @@ func (s *contextSelection) scope(seed contextSeed) (category string, historical 
 			return "decision", false, nil
 		}
 		return "historical_reference", true, nil
+	case category == "contract":
+		s.loadContextContracts()
+		return "contract", false, nil
+	case category == "question":
+		s.loadContextQuestions()
+		return "question", false, nil
 	}
 	return category, category == "historical_reference", nil
 }
@@ -476,8 +787,48 @@ func (s *contextSelection) selectItem(seed contextSeed) {
 		item.Eligibility, item.EligibilityWhy = "TASK_ONLY", "selected_task"
 		item.HistoricalTask = seed.source.closed
 	}
-	if category == "decision" {
-		item.DecisionStatus = s.decisionsByPath[seed.path].Status
+	switch category {
+	case "capability_rule":
+		if rule, ok := s.rulesByPath[seed.path]; ok {
+			s.selectedRules[seed.path] = rule
+			item.ObjectStatus = rule.Status
+			item.Provenance = rule.Provenance
+			item.Owners = slices.Clone(rule.Owners)
+			item.Sources = slices.Clone(rule.Sources)
+			if rule.Provenance == "oral_recorded" {
+				item.RecordingSource = s.formatRuleRecordingSource(rule)
+			}
+		}
+	case "contract":
+		if c, ok := s.contractsByPath[seed.path]; ok {
+			s.selectedContracts[c.ID] = c
+			item.ObjectID = c.ID
+			item.ObjectStatus = c.Status
+			item.Provenance = c.Provenance
+			item.Owners = slices.Clone(c.Owners)
+			if c.Provenance == "oral_recorded" {
+				item.RecordingSource = formatContractRecordingSource(c)
+			}
+		}
+	case "question":
+		if q, ok := s.questionsByPath[seed.path]; ok {
+			s.selectedQuestions[q.ID] = q
+			item.ObjectID = q.ID
+			item.ObjectStatus = q.Status
+			item.Owners = []string{q.Owner}
+			if q.Status == "answered" && q.Answer != nil {
+				item.RecordingSource = formatQuestionAnswerSource(q)
+			}
+		}
+	case "decision":
+		dec := s.decisionsByPath[seed.path]
+		item.DecisionStatus = dec.Status
+		item.ObjectID = dec.ID
+		item.ObjectStatus = dec.Status
+		item.Provenance = dec.Provenance
+		if dec.Provenance == "oral_recorded" {
+			item.RecordingSource = s.formatDecisionRecordingSource(dec)
+		}
 		s.review("KET_GOVERNANCE_UNVERIFIED", seed.path, "decision approval requires verification in the Git hosting platform")
 	}
 	if historical {
@@ -511,6 +862,11 @@ func (s *contextSelection) itemBody(seed contextSeed, item *contextItem) bool {
 		item.SourceKind, item.Verification, item.Evidence = "task_worktree", "worktree", "UNVERIFIED"
 		item.ContentSHA = fmt.Sprintf("%x", content.SHA256)
 		overrides := false
+		if s.fixed != nil {
+			if _, statErr := s.fixed.reader.Stat(s, seed.path); statErr == nil {
+				overrides = true
+			}
+		}
 		item.Overrides = &overrides
 	}
 	item.body = content.Bytes
@@ -587,20 +943,241 @@ func (s *contextSelection) expand(seed contextSeed, item *contextItem) {
 
 func (s *contextSelection) classify() {
 	for _, item := range s.items {
-		if item.Eligibility != "CANDIDATE" || s.anchor == nil {
+		if item.Eligibility != "CANDIDATE" {
 			continue
 		}
-		switch {
-		case !s.matchesAnchor(item.Path):
-			item.EligibilityWhy = "content_not_matched_in_public_anchor"
-		case item.Category == "decision" && !s.matchesDecision(item.Path):
-			item.EligibilityWhy = "decision_not_current_in_public_anchor"
-		case !s.matchesIndexes(item.Path):
-			item.EligibilityWhy = "index_not_matched_in_public_anchor"
-		default:
+		if !s.usePublicAnchor {
+			s.classifyDirect(item)
+			continue
+		}
+		if s.anchor == nil {
+			continue
+		}
+		s.classifyWithAnchor(item)
+	}
+}
+
+func isAuthoritativeRule(rule capabilityRule) bool {
+	return rule.Status == "recorded" &&
+		(rule.Provenance == "written" || rule.Provenance == "oral_recorded") &&
+		len(rule.Owners) > 0 &&
+		len(rule.Sources) > 0
+}
+
+func isAuthoritativeContract(c dataContract) bool {
+	return c.Status == "recorded" &&
+		(c.Provenance == "written" || c.Provenance == "oral_recorded") &&
+		len(c.Owners) > 0
+}
+
+func (s *contextSelection) classifyDirect(item *contextItem) {
+	switch item.Category {
+	case "capability_rule":
+		rule, ok := s.rulesByPath[item.Path]
+		if ok && isAuthoritativeRule(rule) {
+			item.Eligibility = "PUBLIC_ELIGIBLE"
+			item.EligibilityWhy = "recorded_" + rule.Provenance + "_rule"
+		} else if ok {
+			item.EligibilityWhy = candidateReason(rule.Status, rule.Provenance, "rule")
+		} else {
+			item.EligibilityWhy = "unstructured_reference"
+		}
+	case "contract":
+		c, ok := s.contractsByPath[item.Path]
+		if ok && isAuthoritativeContract(c) {
+			item.Eligibility = "PUBLIC_ELIGIBLE"
+			item.EligibilityWhy = "recorded_" + c.Provenance + "_contract"
+		} else if ok {
+			item.EligibilityWhy = candidateReason(c.Status, c.Provenance, "contract")
+		} else {
+			item.EligibilityWhy = "unstructured_contract"
+		}
+	case "decision":
+		dec, ok := s.decisionsByPath[item.Path]
+		if ok && dec.Status == "accepted" {
+			if dec.Provenance == "code_derived" || dec.Provenance == "ai_draft" {
+				item.EligibilityWhy = candidateReason(dec.Status, dec.Provenance, "decision")
+			} else {
+				item.Eligibility = "PUBLIC_ELIGIBLE"
+				if dec.Provenance == "oral_recorded" {
+					item.EligibilityWhy = "accepted_oral_recorded_decision"
+				} else {
+					item.EligibilityWhy = "accepted_decision"
+				}
+			}
+		} else {
+			item.EligibilityWhy = "unaccepted_decision"
+		}
+	case "question":
+		item.EligibilityWhy = questionEligibilityReason(s.questionsByPath, item.Path)
+	case "entrypoint", "capability_index":
+		item.EligibilityWhy = "navigation_document"
+	default:
+		item.EligibilityWhy = "unstructured_reference"
+	}
+}
+
+func (s *contextSelection) classifyWithAnchor(item *contextItem) {
+	// Structured v2 drafts/candidates and questions never graduate to authoritative even when matched in an anchor.
+	switch item.Category {
+	case "capability_rule":
+		if rule, ok := s.rulesByPath[item.Path]; ok {
+			if !isAuthoritativeRule(rule) {
+				item.EligibilityWhy = candidateReason(rule.Status, rule.Provenance, "rule")
+				return
+			}
+			if !s.matchesAnchor(item.Path) || !s.matchesAnchor(rule.Metadata) {
+				item.EligibilityWhy = "content_not_matched_in_public_anchor"
+				return
+			}
+			if s.hasCapabilityIndex(item.Path) && !s.matchesIndexes(item.Path) {
+				item.EligibilityWhy = "index_not_matched_in_public_anchor"
+				return
+			}
 			item.Eligibility, item.EligibilityWhy = "PUBLIC_ELIGIBLE", "same_content_in_public_anchor"
+			return
+		}
+	case "contract":
+		if c, ok := s.contractsByPath[item.Path]; ok {
+			if !isAuthoritativeContract(c) {
+				item.EligibilityWhy = candidateReason(c.Status, c.Provenance, "contract")
+				return
+			}
+			if !s.matchesAnchor(item.Path) || !s.matchesAnchor(c.Metadata) {
+				item.EligibilityWhy = "content_not_matched_in_public_anchor"
+				return
+			}
+			item.Eligibility, item.EligibilityWhy = "PUBLIC_ELIGIBLE", "same_content_in_public_anchor"
+			return
+		}
+	case "question":
+		item.EligibilityWhy = questionEligibilityReason(s.questionsByPath, item.Path)
+		return
+	}
+	switch {
+	case !s.matchesAnchor(item.Path):
+		item.EligibilityWhy = "content_not_matched_in_public_anchor"
+	case item.Category == "decision" && !s.matchesDecision(item.Path):
+		item.EligibilityWhy = "decision_not_current_in_public_anchor"
+	case !s.matchesIndexes(item.Path):
+		item.EligibilityWhy = "index_not_matched_in_public_anchor"
+	default:
+		item.Eligibility, item.EligibilityWhy = "PUBLIC_ELIGIBLE", "same_content_in_public_anchor"
+	}
+}
+
+func (s *contextSelection) hasCapabilityIndex(name string) bool {
+	dir := s.fixed.cfg.Knowledge.References
+	if tail, ok := strings.CutPrefix(name, dir+"/"); ok {
+		if capID, _, nested := strings.Cut(tail, "/"); nested {
+			index := path.Join(dir, capID, "index.md")
+			if _, err := s.fixed.reader.Stat(s, index); err == nil {
+				return true
+			}
+			if s.anchor != nil {
+				if _, err := s.anchor.Stat(s, index); err == nil {
+					return true
+				}
+			}
 		}
 	}
+	return false
+}
+
+func candidateReason(status, provenance, kind string) string {
+	switch provenance {
+	case "code_derived":
+		return "code_derived_candidate"
+	case "ai_draft":
+		return "ai_draft_candidate"
+	}
+	if status == "draft" {
+		return "draft_" + kind
+	}
+	return "candidate_" + kind
+}
+
+func questionEligibilityReason(questions map[string]questionRecord, p string) string {
+	q, ok := questions[p]
+	if !ok {
+		return "unstructured_question"
+	}
+	switch q.Status {
+	case "open":
+		return "open_question"
+	case "answered":
+		if len(q.WrittenBackTo) == 0 {
+			return "answered_pending_writeback"
+		}
+		return "answered_written_back"
+	case "dropped":
+		return "dropped_question"
+	default:
+		return "question_reference"
+	}
+}
+
+func (s *contextSelection) formatRuleRecordingSource(rule capabilityRule) string {
+	parts := make([]string, 0, len(rule.Sources))
+	for _, src := range rule.Sources {
+		if src.Type == "question" {
+			if q, ok := s.questionsByID[src.Ref]; ok && q.Answer != nil {
+				parts = append(parts, fmt.Sprintf("%s (%s)", src.Ref, formatQuestionAnswerSource(q)))
+				continue
+			}
+		}
+		entry := src.Type + ":" + src.Ref
+		if src.Note != "" {
+			entry += " (" + src.Note + ")"
+		}
+		parts = append(parts, entry)
+	}
+	if len(parts) == 0 {
+		return "oral_recorded"
+	}
+	return strings.Join(parts, "; ")
+}
+
+func formatContractRecordingSource(c dataContract) string {
+	if len(c.Owners) == 0 {
+		return "oral_recorded"
+	}
+	return "oral_recorded (owners: " + strings.Join(c.Owners, ", ") + ")"
+}
+
+func (s *contextSelection) formatDecisionRecordingSource(dec decision) string {
+	parts := []string{}
+	for _, qid := range dec.SourceQuestions {
+		if q, ok := s.questionsByID[qid]; ok && q.Answer != nil {
+			parts = append(parts, fmt.Sprintf("%s (%s)", qid, formatQuestionAnswerSource(q)))
+		} else {
+			parts = append(parts, qid)
+		}
+	}
+	for _, ev := range dec.Evidence {
+		parts = append(parts, ev.System+":"+ev.Reference)
+	}
+	if len(parts) == 0 {
+		return "oral_recorded"
+	}
+	return strings.Join(parts, "; ")
+}
+
+func formatQuestionAnswerSource(q questionRecord) string {
+	if q.Answer == nil {
+		return ""
+	}
+	a := q.Answer
+	prefix := ""
+	if a.Channel == "oral" {
+		prefix = "oral_recorded: "
+	}
+	out := fmt.Sprintf("%sanswered_by=%s answered_on=%s channel=%s recorded_by=%s",
+		prefix, a.AnsweredBy, a.AnsweredOn, a.Channel, a.RecordedBy)
+	if a.TraceRef != "" {
+		out += " trace_ref=" + a.TraceRef
+	}
+	return out
 }
 
 func (s *contextSelection) matchesAnchor(name string) bool {
@@ -697,4 +1274,313 @@ func (s *contextSelection) reject(name, code string, err error) {
 	s.limited = true
 	s.unresolved = append(s.unresolved, referenceIssue{Path: name, Reason: err.Error()})
 	s.problem(1, code, name, err)
+}
+
+type summaryOpenQuestion struct {
+	ID                string `json:"question_id"`
+	Capability        string `json:"capability"`
+	Owner             string `json:"owner"`
+	Due               string `json:"due,omitempty"`
+	AskedTo           string `json:"asked_to,omitempty"`
+	Direct            bool   `json:"direct_task_link"`
+	InterimAssumption string `json:"interim_assumption,omitempty"`
+	Path              string `json:"path"`
+}
+
+type summaryWritebackItem struct {
+	ID         string `json:"question_id"`
+	Capability string `json:"capability"`
+	Owner      string `json:"owner"`
+	Summary    string `json:"answer_summary"`
+	AnsweredBy string `json:"answered_by"`
+	AnsweredOn string `json:"answered_on"`
+	Channel    string `json:"channel"`
+	RecordedBy string `json:"recorded_by"`
+	TraceRef   string `json:"trace_ref,omitempty"`
+	Provenance string `json:"provenance,omitempty"`
+	Path       string `json:"path"`
+}
+
+type summaryTable struct {
+	Name            string   `json:"name"`
+	ContractID      string   `json:"contract_id"`
+	OwnerRepository string   `json:"owner_repository"`
+	Owners          []string `json:"owners"`
+	Writers         []string `json:"writers"`
+	Readers         []string `json:"readers"`
+}
+
+type contextSummary struct {
+	Capabilities            []string               `json:"capabilities"`
+	OpenQuestionCount       int                    `json:"open_question_count"`
+	OpenQuestions           []summaryOpenQuestion  `json:"open_questions"`
+	DirectOpenQuestions     []string               `json:"direct_open_questions"`
+	DesignConverged         bool                   `json:"design_converged"`
+	DesignConvergencePrompt string                 `json:"design_convergence_prompt,omitempty"`
+	PendingWritebackCount   int                    `json:"pending_writeback_count"`
+	PendingWritebacks       []summaryWritebackItem `json:"pending_writebacks"`
+	RelatedTables           []summaryTable         `json:"related_tables"`
+	RelatedRepositories     []string               `json:"related_repositories"`
+	Owners                  []string               `json:"owners"`
+	ProvenanceCounts        map[string]int         `json:"provenance_counts"`
+	OmissionReasons         map[string]int         `json:"omission_reasons"`
+	NavigationHints         []string               `json:"navigation_hints"`
+}
+
+func (s *contextSelection) buildSummary() contextSummary {
+	capSet := map[string]bool{}
+	for c := range s.taskCapabilities {
+		capSet[c] = true
+	}
+	for _, r := range s.selectedRules {
+		capSet[r.Capability] = true
+	}
+	for _, c := range s.selectedContracts {
+		for _, capID := range c.Capabilities {
+			capSet[capID] = true
+		}
+	}
+	for _, q := range s.selectedQuestions {
+		capSet[q.Capability] = true
+	}
+
+	openQuestions := []summaryOpenQuestion{}
+	directOpen := []string{}
+	pendingWritebacks := []summaryWritebackItem{}
+	for _, qid := range sortedKeys(s.selectedQuestions) {
+		q := s.selectedQuestions[qid]
+		switch q.Status {
+		case "open":
+			direct := s.directQuestions[q.ID]
+			openQuestions = append(openQuestions, summaryOpenQuestion{
+				ID:                q.ID,
+				Capability:        q.Capability,
+				Owner:             q.Owner,
+				Due:               q.Due,
+				AskedTo:           q.AskedTo,
+				Direct:            direct,
+				InterimAssumption: q.InterimAssumption,
+				Path:              q.Path,
+			})
+			if direct {
+				directOpen = append(directOpen, q.ID)
+			}
+		case "answered":
+			if len(q.WrittenBackTo) == 0 && q.Answer != nil {
+				prov := ""
+				if q.Answer.Channel == "oral" {
+					prov = "oral_recorded"
+				}
+				pendingWritebacks = append(pendingWritebacks, summaryWritebackItem{
+					ID:         q.ID,
+					Capability: q.Capability,
+					Owner:      q.Owner,
+					Summary:    q.Answer.Summary,
+					AnsweredBy: q.Answer.AnsweredBy,
+					AnsweredOn: q.Answer.AnsweredOn,
+					Channel:    q.Answer.Channel,
+					RecordedBy: q.Answer.RecordedBy,
+					TraceRef:   q.Answer.TraceRef,
+					Provenance: prov,
+					Path:       q.Path,
+				})
+			}
+		}
+	}
+
+	designConverged := len(directOpen) == 0
+	var convergencePrompt string
+	if !designConverged {
+		convergencePrompt = fmt.Sprintf(
+			"Design not converged: task directly links open question(s) %s; confirm owners and due dates before finalizing.",
+			strings.Join(directOpen, ", "),
+		)
+	}
+
+	contractSet := map[string]bool{}
+	for cid := range s.taskContracts {
+		contractSet[cid] = true
+	}
+	for cid := range s.selectedContracts {
+		contractSet[cid] = true
+	}
+
+	tablesByName := map[string]summaryTable{}
+	repoSet := map[string]bool{}
+	ownerSet := map[string]bool{}
+
+	for _, cid := range sortedKeys(s.selectedContracts) {
+		c := s.selectedContracts[cid]
+		repoSet[c.OwnerRepository] = true
+		writers := make([]string, 0, len(c.DeclaredWriters))
+		for _, w := range c.DeclaredWriters {
+			repoSet[w.RepositoryID] = true
+			if !slices.Contains(writers, w.RepositoryID) {
+				writers = append(writers, w.RepositoryID)
+			}
+		}
+		slices.Sort(writers)
+		readers := make([]string, 0, len(c.DeclaredReaders))
+		for _, r := range c.DeclaredReaders {
+			repoSet[r.RepositoryID] = true
+			if !slices.Contains(readers, r.RepositoryID) {
+				readers = append(readers, r.RepositoryID)
+			}
+		}
+		slices.Sort(readers)
+		cOwners := slices.Clone(c.Owners)
+		slices.Sort(cOwners)
+		for _, o := range c.Owners {
+			ownerSet[o] = true
+		}
+		for _, va := range c.VerifiedAgainst {
+			repoSet[va.RepositoryID] = true
+		}
+		for _, tbl := range c.Tables {
+			if _, exists := tablesByName[tbl.Name]; !exists {
+				tablesByName[tbl.Name] = summaryTable{
+					Name:            tbl.Name,
+					ContractID:      c.ID,
+					OwnerRepository: c.OwnerRepository,
+					Owners:          cOwners,
+					Writers:         writers,
+					Readers:         readers,
+				}
+			}
+		}
+	}
+
+	tables := make([]summaryTable, 0, len(tablesByName))
+	for _, name := range sortedKeys(tablesByName) {
+		tables = append(tables, tablesByName[name])
+	}
+	slices.SortFunc(tables, func(x, y summaryTable) int {
+		return cmp.Or(strings.Compare(x.Name, y.Name), strings.Compare(x.ContractID, y.ContractID))
+	})
+
+	for _, rec := range s.taskRecords {
+		if rec.Owner != nil && strings.TrimSpace(*rec.Owner) != "" {
+			ownerSet[*rec.Owner] = true
+		}
+		for _, tr := range rec.Repositories {
+			repoSet[tr.ID] = true
+		}
+	}
+	for _, r := range s.selectedRules {
+		for _, o := range r.Owners {
+			ownerSet[o] = true
+		}
+		for _, va := range r.VerifiedAgainst {
+			repoSet[va.RepositoryID] = true
+		}
+	}
+	for _, q := range s.selectedQuestions {
+		if q.Status == "open" || (q.Status == "answered" && len(q.WrittenBackTo) == 0) {
+			if strings.TrimSpace(q.Owner) != "" {
+				ownerSet[q.Owner] = true
+			}
+		}
+		for _, repoID := range q.ImpactRepositories {
+			repoSet[repoID] = true
+		}
+	}
+	if s.fixed != nil {
+		for _, capCfg := range s.fixed.cfg.Capabilities {
+			if capSet[capCfg.ID] {
+				for _, o := range capCfg.Owners {
+					ownerSet[o] = true
+				}
+			}
+		}
+		for _, ir := range s.fixed.cfg.ImpactRules {
+			matched := false
+			for _, capID := range ir.Capabilities {
+				if capSet[capID] {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				for _, cid := range ir.Contracts {
+					if contractSet[cid] {
+						matched = true
+						break
+					}
+				}
+			}
+			if matched {
+				repoSet[ir.Repository] = true
+			}
+		}
+	}
+
+	provCounts := map[string]int{
+		"written":       0,
+		"oral_recorded": 0,
+		"code_derived":  0,
+		"ai_draft":      0,
+	}
+	for _, item := range s.items {
+		if item.Provenance != "" {
+			provCounts[item.Provenance]++
+		}
+	}
+
+	omissionReasons := map[string]int{}
+	for _, om := range s.omitted {
+		omissionReasons[om.Reason]++
+	}
+
+	navHints := []string{}
+	if s.limited || s.code != 0 {
+		if len(s.taskCapabilities) == 0 && len(s.taskContracts) == 0 && len(s.directQuestions) == 0 {
+			navHints = append(navHints, fmt.Sprintf(
+				"Add related_capabilities, related_contracts, related_questions, or knowledge_refs to %s",
+				path.Join(s.taskDirForHints(), taskMetadata),
+			))
+		}
+		if s.fixed != nil {
+			if len(s.fixed.cfg.Knowledge.Entrypoints) > 0 {
+				navHints = append(navHints, "Entrypoints: "+strings.Join(s.fixed.cfg.Knowledge.Entrypoints, ", "))
+			}
+			if len(s.fixed.cfg.Capabilities) > 0 {
+				declared := make([]string, 0, len(s.fixed.cfg.Capabilities))
+				for _, c := range s.fixed.cfg.Capabilities {
+					declared = append(declared, fmt.Sprintf("%s (%s)", c.ID, strings.Join(c.Owners, ", ")))
+				}
+				slices.Sort(declared)
+				navHints = append(navHints, "Declared capabilities: "+strings.Join(declared, "; "))
+			}
+		}
+		if s.omittedCount > 0 {
+			navHints = append(navHints, "Use --json to inspect omitted_references and unresolved_references")
+		}
+	}
+
+	return contextSummary{
+		Capabilities:            sortedKeys(capSet),
+		OpenQuestionCount:       len(openQuestions),
+		OpenQuestions:           openQuestions,
+		DirectOpenQuestions:     directOpen,
+		DesignConverged:         designConverged,
+		DesignConvergencePrompt: convergencePrompt,
+		PendingWritebackCount:   len(pendingWritebacks),
+		PendingWritebacks:       pendingWritebacks,
+		RelatedTables:           tables,
+		RelatedRepositories:     sortedKeys(repoSet),
+		Owners:                  sortedKeys(ownerSet),
+		ProvenanceCounts:        provCounts,
+		OmissionReasons:         omissionReasons,
+		NavigationHints:         navHints,
+	}
+}
+
+func (s *contextSelection) taskDirForHints() string {
+	if s.fixed != nil {
+		return path.Join(s.fixed.cfg.Knowledge.Tasks, s.task)
+	}
+	if s.draft != nil {
+		return path.Join(s.draft.cfg.Knowledge.Tasks, s.task)
+	}
+	return path.Join("knowledge/iterations", s.task)
 }
