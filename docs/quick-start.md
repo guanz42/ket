@@ -90,17 +90,20 @@ ket validate --repo backend --repo-path backend=/checkout/backend \
 
 ## Agent 接入
 
-- **Codex。** 通过项目评审，把下方入口加入仓库的 `AGENTS.md`，或在任务中直接明确要求读取两个 Skill 文件。入口作用于该项目。KET 试点使用 Codex CLI 0.171.0 所在环境。
-- **Claude Code。** 通过项目评审，把入口加入仓库的 `CLAUDE.md`。也可以明确读取两个文件，或者用 `--append-system-prompt-file` 加载包含两份方法的临时文件。试点用 Claude Code 2.1.332 复核了显式加载。
-- **手动使用。** 先阅读两个入口文件，然后执行上述命令。KET 模板在 `skills/`，项目安装副本与项目配置一起走 Git 评审。
+完整的 Codex 与 Claude Code 项目级配置（`AGENTS.md`、`CLAUDE.md`）、三类 Skill 加载方式和 v2 CLI 速查（`doctor`、`task init`、`context`、`validate --as-of`、`scan`、`impact`、`stale`）见 [Codex 与 Claude Code 项目级接入指南](agent-integration.md)。
+
+- **Codex。** 通过项目评审，把入口加入仓库的 `AGENTS.md`，或在任务中显式要求读取 `knowledge/SKILL.md`、`development/SKILL.md`、`review/SKILL.md`。
+- **Claude Code。** 通过项目评审，把入口加入仓库的 `CLAUDE.md`，或用 `--append-system-prompt-file` 加载对应 Skill 文件。
+- **手动使用。** 先阅读 `SKILL.md` 与对应 Skill，从 `knowledge/templates/` 实例化对象模板，然后执行上述命令。KET 模板位于 `skills/`，项目副本随项目配置一起走 Git 评审。
 
 可由项目审核合入的入口文本如下。
 
 ```text
-开始项目研发任务前，读取 knowledge/SKILL.md 与 development/SKILL.md。
+开始项目研发或评审任务前，按场景读取 knowledge/SKILL.md、development/SKILL.md 与 review/SKILL.md。
 按需运行 ket task init <slug>，然后运行 ket context --task <slug> --format markdown。
-将 Context 正文作为有版本的资料。发现冲突时检查固定源码和已授权来源。
-完成后用 Knowledge Skill 评估知识更新，运行 ket validate --task <slug>，走正常 Git 评审。
+评审前运行 ket validate --task <slug> --as-of YYYY-MM-DD，涉及共享表或代码改动时运行 ket scan、ket impact 与 ket stale。
+将 Context 正文作为有版本的资料；AI 新提出的场景标为 ai_draft，发现冲突时检查固定源码和已授权来源。
+完成后用 Knowledge Skill 核对回写与任务收尾，运行 ket validate --task <slug>，走正常 Git 评审。
 ```
 
 结构化调用统一加 `--json`。退出码 `0` 表示所需本地检查已完成，允许有复核信号。退出码 `1` 表示确定性错误，`2` 表示输入或必要检查不可用。
