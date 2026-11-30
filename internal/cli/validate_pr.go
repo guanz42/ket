@@ -16,6 +16,7 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 
+	"ket/internal/gitlocal"
 	"ket/internal/snapshot"
 	"ket/schemas/v1"
 )
@@ -57,9 +58,17 @@ type reviewItem struct {
 	Message  string `json:"message"`
 }
 
+type prStaleResult struct {
+	KnowledgeRevision string        `json:"knowledge_revision"`
+	StalenessEnabled  bool          `json:"staleness_enabled"`
+	Objects           []staleObject `json:"objects"`
+	StaleCandidates   []staleObject `json:"stale_candidates"`
+}
+
 func (a *invocation) codePR() bool {
 	return a.repoID != "" || a.base != "" || a.compareHead != "" ||
-		a.governanceRev != "" || a.declarationPath != "" || len(a.repoPaths) > 0
+		a.governanceRev != "" || a.declarationPath != "" || len(a.repoPaths) > 0 ||
+		len(a.repoRevs) > 0 || len(a.searchRepos) > 0 || a.noTableImpact
 }
 
 func (v *validation) validatePR(result map[string]any) {
@@ -90,9 +99,12 @@ func (v *validation) validatePR(result map[string]any) {
 		}
 	})
 	var analysis impactAnalysis
+	var tableImpact *tableImpactResult
 	var complete bool
 	requiredPaths := []string{}
+	flagsOK := true
 	if tree != nil {
+		flagsOK = v.validateTableImpactFlags(cfg)
 		v.runCheck("pr_impact", func() {
 			analysis, complete = v.analyzeImpact(v.project, cfg, tree)
 			result["impact"] = analysis.result
@@ -103,6 +115,15 @@ func (v *validation) validatePR(result map[string]any) {
 				v.problem(2, "KET_IMPACT_INCOMPLETE", configFile, err)
 			}
 		})
+		if complete && flagsOK && !v.noTableImpact && cfg.hasTableSources() {
+			v.runCheck("pr_table_impact", func() {
+				tableImpact = v.analyzeTableImpact(v.project, cfg, tree, analysis)
+				if tableImpact != nil {
+					analysis.result["table_impact"] = tableImpact
+					v.emitPRTableImpactReviews(tableImpact)
+				}
+			})
+		}
 	}
 	result["declaration_required_paths"] = requiredPaths
 	required := len(requiredPaths) != 0
@@ -116,6 +137,9 @@ func (v *validation) validatePR(result map[string]any) {
 	} else if complete {
 		v.checks = append(v.checks, check{ID: "change_governance", Status: "NOT_RUN"})
 	}
+	if tree != nil && complete && flagsOK {
+		v.validatePRStaleness(tree, cfg, analysis, tableImpact, result)
+	}
 	reviews := v.reviewItems()
 	result["review_items"] = reviews
 	status := "NOT_RUN"
@@ -123,6 +147,153 @@ func (v *validation) validatePR(result map[string]any) {
 		status = "NEEDS_REVIEW"
 	}
 	v.checks = append(v.checks, check{ID: "external_approval", Status: status})
+}
+
+func (v *validation) emitPRTableImpactReviews(ti *tableImpactResult) {
+	for _, tbl := range ti.Tables {
+		if len(tbl.Repositories) == 0 && tbl.Declared {
+			continue
+		}
+		file := ""
+		if len(tbl.SourceFiles) > 0 {
+			file = tbl.SourceFiles[0].Path
+		}
+		var msg string
+		switch {
+		case tbl.Declared && len(tbl.Repositories) > 0:
+			contractID := ""
+			if tbl.ContractID != nil {
+				contractID = *tbl.ContractID
+			}
+			owners := "none"
+			if len(tbl.Owners) > 0 {
+				owners = strings.Join(tbl.Owners, ", ")
+			}
+			msg = fmt.Sprintf(
+				"table %q (contract %q, owners: %s) is referenced in %s (%d match(es)); review cross-repo table impact",
+				tbl.Name, contractID, owners, strings.Join(tbl.Repositories, ", "), tbl.MatchCount,
+			)
+		case !tbl.Declared && len(tbl.Repositories) > 0:
+			msg = fmt.Sprintf(
+				"undeclared table %q is referenced in %s (%d match(es)); review cross-repo table impact",
+				tbl.Name, strings.Join(tbl.Repositories, ", "), tbl.MatchCount,
+			)
+		default:
+			msg = fmt.Sprintf(
+				"changed table %q has no documented data contract; review table contract coverage",
+				tbl.Name,
+			)
+		}
+		v.review("KET_PR_TABLE_IMPACT", file, msg)
+	}
+}
+
+func (v *validation) validatePRStaleness(
+	tree *snapshot.GitTreeReader,
+	cfg configuration,
+	analysis impactAnalysis,
+	tableImpact *tableImpactResult,
+	result map[string]any,
+) {
+	if !cfg.stalenessEnabled() {
+		if cfg.Staleness != nil {
+			result["stale"] = prStaleResult{
+				KnowledgeRevision: tree.Identity().Revision,
+				StalenessEnabled:  false,
+				Objects:           []staleObject{},
+				StaleCandidates:   []staleObject{},
+			}
+			v.checks = append(v.checks, check{ID: "pr_staleness", Status: "NOT_RUN"})
+		}
+		return
+	}
+
+	capSet := map[string]bool{}
+	contractSet := map[string]bool{}
+	if rawCandidates, ok := analysis.result["candidate_impacts"].([]candidateImpact); ok {
+		for _, item := range rawCandidates {
+			switch item.Type {
+			case "capability":
+				capSet[item.ID] = true
+			case "contract":
+				contractSet[item.ID] = true
+			}
+		}
+	}
+	if tableImpact != nil {
+		for _, tbl := range tableImpact.Tables {
+			if tbl.ContractID != nil && *tbl.ContractID != "" {
+				contractSet[*tbl.ContractID] = true
+			}
+		}
+	}
+
+	impactedCaps := sortedKeys(capSet)
+	impactedContracts := sortedKeys(contractSet)
+	if len(impactedCaps) == 0 && len(impactedContracts) == 0 && len(v.repoRevs) == 0 {
+		return
+	}
+
+	// Use an isolated probe so unrelated v2 metadata errors on the governance baseline
+	// never flip a passing v1 PR gate into exit 1.
+	probe := &invocation{Context: v.Context, contracts: v.contracts}
+	rules := probe.loadCapabilityRules(tree, cfg, probe.readFile)
+	contracts, _ := probe.loadContracts(tree, cfg)
+
+	hasCheckpointed := false
+	for _, r := range rules {
+		if len(r.VerifiedAgainst) > 0 && capSet[r.Capability] {
+			hasCheckpointed = true
+			break
+		}
+	}
+	if !hasCheckpointed {
+		for _, c := range contracts {
+			if len(c.VerifiedAgainst) > 0 && contractSet[c.ID] {
+				hasCheckpointed = true
+				break
+			}
+		}
+	}
+	if !hasCheckpointed && (tableImpact != nil || len(v.repoRevs) == 0) {
+		return
+	}
+
+	pinnedRepos := map[string]*gitlocal.Repository{}
+	if analysis.repo != nil {
+		pinnedRepos[v.repoID] = analysis.repo
+	}
+	pinnedRevs := make(map[string]string, len(v.repoRevs)+1)
+	explicitRevs := make(map[string]bool, len(v.repoRevs))
+	for id, rev := range v.repoRevs {
+		pinnedRevs[id] = rev
+		explicitRevs[id] = true
+	}
+	if pinnedRevs[v.repoID] == "" && analysis.head != "" {
+		pinnedRevs[v.repoID] = analysis.head
+	}
+
+	v.runCheck("pr_staleness", func() {
+		eval := v.evaluateStaleness(v.project, cfg, tree, rules, contracts, staleOptions{
+			capabilities:      impactedCaps,
+			contracts:         impactedContracts,
+			defaultAll:        false,
+			pinnedRepos:       pinnedRepos,
+			pinnedRevs:        pinnedRevs,
+			explicitRevs:      explicitRevs,
+			resolveUnusedRevs: tableImpact == nil,
+			emitUnknownReview: false,
+			emitRepoDiag:      false,
+		})
+		if len(eval.Objects) > 0 {
+			result["stale"] = prStaleResult{
+				KnowledgeRevision: eval.KnowledgeRevision,
+				StalenessEnabled:  eval.StalenessEnabled,
+				Objects:           eval.Objects,
+				StaleCandidates:   eval.StaleCandidates,
+			}
+		}
+	})
 }
 
 func declarationPaths(cfg configuration, repo string, changed []string) ([]string, error) {

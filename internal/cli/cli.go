@@ -30,11 +30,14 @@ Usage: ket [--root DIR] <command> [options]
                     [--repo-path ID=ABS_PATH]
   scan [--knowledge-rev SHA] [--contract ID] [--table NAME] [--repo ID] [--discover]
        [--rev ID=SHA] [--repo-path ID=ABS_PATH]
+  stale [--knowledge-rev SHA] [--capability ID] [--contract ID]
+        [--rev ID=SHA] [--repo-path ID=ABS_PATH]
   task init SLUG [--title TEXT] [--source-type TYPE] [--source REF] [--owner ID]
                  [--stages ID,ID] [--knowledge-rev SHA]
   validate [--scope worktree|baseline] [--task SLUG] [--knowledge-rev SHA] [--as-of YYYY-MM-DD]
   validate --repo ID --base SHA --head SHA --governance-baseline SHA
-           [--change-declaration PATH|-] [--repo-path ID=ABS_PATH]
+           [--change-declaration PATH|-] [--search-repo ID] [--rev ID=SHA]
+           [--no-table-impact] [--repo-path ID=ABS_PATH]
   context --task SLUG [--knowledge-rev SHA] [--public-rev SHA] [--include-worktree]
                       [--format markdown [--include-candidates]]
 
@@ -52,6 +55,7 @@ type options struct {
 	repoPaths                                                 map[string]string
 	repoRevs                                                  map[string]string
 	scanContracts, scanTables, scanRepos                      []string
+	staleCapabilities, staleContracts                         []string
 	searchRepos                                               []string
 	replace, scanWorktree, scanDiscover, noTableImpact        bool
 }
@@ -219,6 +223,28 @@ func (a *invocation) command(args []string) {
 				return nil
 			},
 		}, "repo", "")
+	case "stale":
+		a.repoPathFlag(flags)
+		a.repoRevFlag(flags)
+		flags.StringVar(&a.revision, "knowledge-rev", "", "")
+		flags.Var(&stringSliceFlag{
+			values: &a.staleCapabilities,
+			validate: func(v string) error {
+				if !idPattern.MatchString(v) {
+					return fmt.Errorf("invalid capability ID %q", v)
+				}
+				return nil
+			},
+		}, "capability", "")
+		flags.Var(&stringSliceFlag{
+			values: &a.staleContracts,
+			validate: func(v string) error {
+				if !idPattern.MatchString(v) {
+					return fmt.Errorf("invalid contract ID %q", v)
+				}
+				return nil
+			},
+		}, "contract", "")
 	case "task init":
 		flags.StringVar(&a.title, "title", "", "")
 		flags.StringVar(&a.sourceType, "source-type", "unspecified", "")
@@ -228,6 +254,17 @@ func (a *invocation) command(args []string) {
 		flags.StringVar(&a.revision, "knowledge-rev", "", "")
 	case "validate":
 		a.diffFlags(flags)
+		a.repoRevFlag(flags)
+		flags.BoolVar(&a.noTableImpact, "no-table-impact", false, "")
+		flags.Var(&stringSliceFlag{
+			values: &a.searchRepos,
+			validate: func(v string) error {
+				if !validRepoID(v) {
+					return fmt.Errorf("invalid repository ID %q", v)
+				}
+				return nil
+			},
+		}, "search-repo", "")
 		flags.StringVar(&a.scope, "scope", "worktree", "")
 		flags.StringVar(&a.task, "task", "", "")
 		flags.StringVar(&a.revision, "knowledge-rev", "", "")
@@ -326,6 +363,8 @@ func (a *invocation) command(args []string) {
 		a.impact()
 	case "scan":
 		a.scan()
+	case "stale":
+		a.stale()
 	case "task init":
 		a.initTask()
 	case "validate":
