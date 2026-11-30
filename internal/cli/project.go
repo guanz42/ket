@@ -22,7 +22,12 @@ import (
 	"ket/schemas/v1"
 )
 
-const configFile = "ket.json"
+const (
+	configFile               = "ket.json"
+	defaultScanMaxFiles      = 100_000
+	defaultScanMaxFileBytes  = 1 << 20
+	defaultScanMaxTotalBytes = 256 << 20
+)
 
 var (
 	slugPattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
@@ -41,8 +46,11 @@ type configuration struct {
 		ID string `json:"id"`
 	} `json:"project"`
 	Knowledge    layout            `json:"knowledge"`
+	Capabilities []capability      `json:"capabilities,omitempty"`
 	Repositories []repository      `json:"repositories"`
 	ImpactRules  []impactRule      `json:"impact_rules"`
+	Scan         *scanConfig       `json:"scan,omitempty"`
+	Staleness    *stalenessConfig  `json:"staleness,omitempty"`
 	Stages       map[string]string `json:"stages,omitempty"`
 	Policy       policy            `json:"policy"`
 }
@@ -51,10 +59,114 @@ type layout struct {
 	Tasks        string   `json:"task_directory"`
 	References   string   `json:"references_directory"`
 	Decisions    string   `json:"decisions_directory"`
+	Questions    string   `json:"questions_directory,omitempty"`
+	Contracts    string   `json:"contracts_directory,omitempty"`
 	Integrations string   `json:"integrations_directory"`
 	Releases     string   `json:"releases_directory"`
 	Archive      string   `json:"archive_directory,omitempty"`
 	Entrypoints  []string `json:"entrypoints,omitempty"`
+}
+
+type capability struct {
+	ID          string   `json:"id"`
+	Owners      []string `json:"owners"`
+	Description string   `json:"description,omitempty"`
+}
+
+type scanConfig struct {
+	TableSources  []tableSource  `json:"table_sources,omitempty"`
+	ExtraPatterns []extraPattern `json:"extra_patterns,omitempty"`
+	IgnoreGlobs   []string       `json:"ignore_globs,omitempty"`
+	Limits        *scanLimits    `json:"limits,omitempty"`
+}
+
+type tableSource struct {
+	Repository string   `json:"repository"`
+	Globs      []string `json:"globs"`
+}
+
+type extraPattern struct {
+	ID    string       `json:"id"`
+	Regex string       `json:"regex"`
+	Group captureGroup `json:"group"`
+}
+
+type captureGroup struct {
+	index int
+	name  string
+}
+
+func (g *captureGroup) UnmarshalJSON(data []byte) error {
+	var idx int
+	if err := json.Unmarshal(data, &idx); err == nil {
+		g.index, g.name = idx, ""
+		return nil
+	}
+	var name string
+	if err := json.Unmarshal(data, &name); err == nil {
+		g.index, g.name = 0, name
+		return nil
+	}
+	return errors.New("capture group must be an integer >= 1 or a nonempty group name")
+}
+
+func (g captureGroup) MarshalJSON() ([]byte, error) {
+	if g.name != "" {
+		return json.Marshal(g.name)
+	}
+	return json.Marshal(g.index)
+}
+
+func (g captureGroup) resolve(re *regexp.Regexp) (int, error) {
+	if g.name != "" {
+		idx := re.SubexpIndex(g.name)
+		if idx < 1 {
+			return 0, fmt.Errorf("capture group %q does not exist in regex", g.name)
+		}
+		return idx, nil
+	}
+	if g.index < 1 || g.index > re.NumSubexp() {
+		return 0, fmt.Errorf("capture group %d out of range (regex has %d groups)", g.index, re.NumSubexp())
+	}
+	return g.index, nil
+}
+
+type scanLimits struct {
+	MaxFiles      int   `json:"max_files,omitempty"`
+	MaxFileBytes  int64 `json:"max_file_bytes,omitempty"`
+	MaxTotalBytes int64 `json:"max_total_bytes,omitempty"`
+}
+
+type stalenessConfig struct {
+	Enabled *bool `json:"enabled,omitempty"`
+}
+
+func (cfg configuration) scanLimits() scanLimits {
+	limits := scanLimits{
+		MaxFiles:      defaultScanMaxFiles,
+		MaxFileBytes:  defaultScanMaxFileBytes,
+		MaxTotalBytes: defaultScanMaxTotalBytes,
+	}
+	if cfg.Scan == nil || cfg.Scan.Limits == nil {
+		return limits
+	}
+	if cfg.Scan.Limits.MaxFiles > 0 {
+		limits.MaxFiles = cfg.Scan.Limits.MaxFiles
+	}
+	if cfg.Scan.Limits.MaxFileBytes > 0 {
+		limits.MaxFileBytes = cfg.Scan.Limits.MaxFileBytes
+	}
+	if cfg.Scan.Limits.MaxTotalBytes > 0 {
+		limits.MaxTotalBytes = cfg.Scan.Limits.MaxTotalBytes
+	}
+	return limits
+}
+
+func (cfg configuration) stalenessEnabled() bool {
+	if cfg.Staleness == nil || cfg.Staleness.Enabled == nil {
+		return true
+	}
+	return *cfg.Staleness.Enabled
 }
 
 type repository struct {
@@ -105,6 +217,12 @@ func defaultConfig(id string) configuration {
 }
 
 func (l *layout) defaults() {
+	if l.Questions == "" {
+		l.Questions = "knowledge/questions"
+	}
+	if l.Contracts == "" {
+		l.Contracts = "knowledge/contracts/data"
+	}
 	if l.Archive == "" {
 		l.Archive = "knowledge/archive"
 	}
@@ -114,7 +232,7 @@ func (l *layout) defaults() {
 }
 
 func (l layout) directories() []string {
-	return []string{l.Tasks, l.References, l.Decisions, l.Integrations, l.Releases, l.Archive}
+	return []string{l.Tasks, l.References, l.Decisions, l.Questions, l.Contracts, l.Integrations, l.Releases, l.Archive}
 }
 
 func (a *invocation) project() (*project, error) {
@@ -281,6 +399,24 @@ func (cfg configuration) check() error {
 		}
 		repos[repo.ID] = true
 	}
+	capabilities := map[string]bool{}
+	for _, cap := range cfg.Capabilities {
+		if capabilities[cap.ID] {
+			return fmt.Errorf("duplicate capability ID %q", cap.ID)
+		}
+		if len(cap.Owners) == 0 {
+			return fmt.Errorf("capability %q must declare at least one owner", cap.ID)
+		}
+		for _, owner := range cap.Owners {
+			if strings.TrimSpace(owner) == "" {
+				return fmt.Errorf("capability %q has empty owner", cap.ID)
+			}
+		}
+		if cap.Description != "" && strings.TrimSpace(cap.Description) == "" {
+			return fmt.Errorf("capability %q has blank description", cap.ID)
+		}
+		capabilities[cap.ID] = true
+	}
 	rules := map[string]bool{}
 	for _, rule := range cfg.ImpactRules {
 		if rules[rule.ID] || !repos[rule.Repository] {
@@ -290,6 +426,40 @@ func (cfg configuration) check() error {
 			return fmt.Errorf("invalid impact glob or reason for rule %q", rule.ID)
 		}
 		rules[rule.ID] = true
+	}
+	if cfg.Scan != nil {
+		for i, source := range cfg.Scan.TableSources {
+			if !repos[source.Repository] {
+				return fmt.Errorf("unknown repository %q in scan.table_sources[%d]", source.Repository, i)
+			}
+			if len(source.Globs) == 0 {
+				return fmt.Errorf("scan.table_sources[%d] for %q must declare at least one glob", i, source.Repository)
+			}
+			for _, pattern := range source.Globs {
+				if !validImpactGlob(pattern) {
+					return fmt.Errorf("invalid glob %q in scan.table_sources[%d]", pattern, i)
+				}
+			}
+		}
+		patterns := map[string]bool{}
+		for _, p := range cfg.Scan.ExtraPatterns {
+			if patterns[p.ID] {
+				return fmt.Errorf("duplicate extra pattern ID %q in scan.extra_patterns", p.ID)
+			}
+			re, err := regexp.Compile(p.Regex)
+			if err != nil {
+				return fmt.Errorf("invalid RE2 regex for scan.extra_patterns %q: %w", p.ID, err)
+			}
+			if _, err := p.Group.resolve(re); err != nil {
+				return fmt.Errorf("invalid capture group for scan.extra_patterns %q: %w", p.ID, err)
+			}
+			patterns[p.ID] = true
+		}
+		for _, pattern := range cfg.Scan.IgnoreGlobs {
+			if !validImpactGlob(pattern) {
+				return fmt.Errorf("invalid glob %q in scan.ignore_globs", pattern)
+			}
+		}
 	}
 	if cfg.Policy.CI != nil {
 		for _, rule := range cfg.Policy.CI.Declarations {

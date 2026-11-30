@@ -22,12 +22,15 @@
         "task_directory": {"$ref": "common.schema.json#/$defs/path"},
         "references_directory": {"$ref": "common.schema.json#/$defs/path"},
         "decisions_directory": {"$ref": "common.schema.json#/$defs/path"},
+        "questions_directory": {"$ref": "common.schema.json#/$defs/path"},
+        "contracts_directory": {"$ref": "common.schema.json#/$defs/path"},
         "integrations_directory": {"$ref": "common.schema.json#/$defs/path"},
         "releases_directory": {"$ref": "common.schema.json#/$defs/path"},
         "archive_directory": {"$ref": "common.schema.json#/$defs/path"},
         "entrypoints": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/path"}, "uniqueItems": true}
       }
     },
+    "capabilities": {"type": "array", "items": {"$ref": "#/$defs/capability"}},
     "repositories": {
       "type": "array",
       "items": {
@@ -43,6 +46,8 @@
       }
     },
     "impact_rules": {"type": "array", "items": {"$ref": "#/$defs/impactRule"}},
+    "scan": {"$ref": "#/$defs/scan"},
+    "staleness": {"$ref": "#/$defs/staleness"},
     "stages": {
       "type": "object",
       "propertyNames": {"$ref": "common.schema.json#/$defs/id"},
@@ -51,6 +56,80 @@
     "policy": {"$ref": "#/$defs/policy"}
   },
   "$defs": {
+    "capability": {
+      "type": "object",
+      "required": ["id", "owners"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "common.schema.json#/$defs/id"},
+        "owners": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "common.schema.json#/$defs/text"},
+          "uniqueItems": true
+        },
+        "description": {"$ref": "common.schema.json#/$defs/text"}
+      }
+    },
+    "scan": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "table_sources": {"type": "array", "items": {"$ref": "#/$defs/tableSource"}},
+        "extra_patterns": {"type": "array", "items": {"$ref": "#/$defs/extraPattern"}},
+        "ignore_globs": {
+          "type": "array",
+          "items": {"$ref": "common.schema.json#/$defs/path"},
+          "uniqueItems": true
+        },
+        "limits": {"$ref": "#/$defs/scanLimits"}
+      }
+    },
+    "tableSource": {
+      "type": "object",
+      "required": ["repository", "globs"],
+      "additionalProperties": false,
+      "properties": {
+        "repository": {"$ref": "common.schema.json#/$defs/id"},
+        "globs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "common.schema.json#/$defs/path"},
+          "uniqueItems": true
+        }
+      }
+    },
+    "extraPattern": {
+      "type": "object",
+      "required": ["id", "regex", "group"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "common.schema.json#/$defs/id"},
+        "regex": {"$ref": "common.schema.json#/$defs/text"},
+        "group": {
+          "oneOf": [
+            {"type": "integer", "minimum": 1},
+            {"type": "string", "minLength": 1}
+          ]
+        }
+      }
+    },
+    "scanLimits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_files": {"type": "integer", "minimum": 1},
+        "max_file_bytes": {"type": "integer", "minimum": 1},
+        "max_total_bytes": {"type": "integer", "minimum": 1}
+      }
+    },
+    "staleness": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"}
+      }
+    },
     "impactRule": {
       "type": "object",
       "required": ["id", "repository", "glob", "capabilities", "contracts", "reason"],
