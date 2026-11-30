@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ket.invalid/schemas/v1/envelope.schema.json",
+  "type": "object",
+  "required": ["schema_version", "command", "status", "result", "diagnostics"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"$ref": "common.schema.json#/$defs/version"},
+    "command": {"type": "string", "pattern": "^[a-z]+(?: [a-z]+)*$"},
+    "status": {"enum": ["completed", "completed_with_issues", "incomplete", "failed"]},
+    "result": {"type": ["object", "null"]},
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["code", "severity", "message"],
+        "additionalProperties": false,
+        "properties": {
+          "code": {"type": "string", "pattern": "^KET_[A-Z][A-Z0-9_]*$"},
+          "severity": {"enum": ["ERROR", "WARNING", "REVIEW_REQUIRED"]},
+          "message": {"$ref": "common.schema.json#/$defs/text"},
+          "file": {"$ref": "common.schema.json#/$defs/path"},
+          "location": {"type": "string", "pattern": "^(?:/(?:[^~/]|~[01])*)*$"},
+          "evidence": {"type": "object"},
+          "suggestion": {"$ref": "common.schema.json#/$defs/text"}
+        }
+      }
+    }
+  }
+}

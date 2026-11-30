@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ket.invalid/schemas/v1/config.schema.json",
+  "type": "object",
+  "required": ["schema_version", "project", "knowledge", "repositories", "impact_rules", "policy"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"$ref": "common.schema.json#/$defs/version"},
+    "project": {
+      "type": "object",
+      "required": ["id"],
+      "additionalProperties": false,
+      "properties": {"id": {"$ref": "common.schema.json#/$defs/id"}}
+    },
+    "knowledge": {
+      "type": "object",
+      "required": [
+        "task_directory", "references_directory", "decisions_directory", "integrations_directory", "releases_directory"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "task_directory": {"$ref": "common.schema.json#/$defs/path"},
+        "references_directory": {"$ref": "common.schema.json#/$defs/path"},
+        "decisions_directory": {"$ref": "common.schema.json#/$defs/path"},
+        "integrations_directory": {"$ref": "common.schema.json#/$defs/path"},
+        "releases_directory": {"$ref": "common.schema.json#/$defs/path"},
+        "archive_directory": {"$ref": "common.schema.json#/$defs/path"},
+        "entrypoints": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/path"}, "uniqueItems": true}
+      }
+    },
+    "repositories": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "role", "location", "delivery"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"$ref": "common.schema.json#/$defs/id", "not": {"const": "knowledge"}},
+          "role": {"$ref": "common.schema.json#/$defs/id"},
+          "location": {"enum": ["self", "external"]},
+          "delivery": {"type": "boolean"}
+        }
+      }
+    },
+    "impact_rules": {"type": "array", "items": {"$ref": "#/$defs/impactRule"}},
+    "stages": {
+      "type": "object",
+      "propertyNames": {"$ref": "common.schema.json#/$defs/id"},
+      "additionalProperties": {"$ref": "common.schema.json#/$defs/path", "pattern": "^[^/]+$"}
+    },
+    "policy": {"$ref": "#/$defs/policy"}
+  },
+  "$defs": {
+    "impactRule": {
+      "type": "object",
+      "required": ["id", "repository", "glob", "capabilities", "contracts", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"$ref": "common.schema.json#/$defs/id"},
+        "repository": {"$ref": "common.schema.json#/$defs/id"},
+        "glob": {"$ref": "common.schema.json#/$defs/path"},
+        "capabilities": {"$ref": "common.schema.json#/$defs/idList"},
+        "contracts": {"$ref": "common.schema.json#/$defs/idList"},
+        "reason": {"$ref": "common.schema.json#/$defs/text"}
+      },
+      "anyOf": [{"properties": {"capabilities": {"minItems": 1}}}, {"properties": {"contracts": {"minItems": 1}}}]
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "require_git_isolation": {"type": "boolean"},
+        "public_ref": {
+          "type": ["string", "null"],
+          "if": {"type": "string"},
+          "then": {
+            "pattern": "^refs/(heads|remotes)/[^~^:?*\\[\\\\\u0000- \u007f]+$",
+            "not": {"pattern": "[.][.]|@[{]|//|/[.]|[.]lock(/|$)|[/.]$"}
+          }
+        },
+        "legacy_paths": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/path"}, "uniqueItems": true},
+        "protected_branches": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/text"}, "uniqueItems": true},
+        "required_task_fields": {
+          "type": "array",
+          "items": {"enum": ["source_type", "source", "owner"]},
+          "uniqueItems": true
+        },
+        "ci": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "declaration_required_paths": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["repository", "glob"],
+                "additionalProperties": false,
+                "properties": {
+                  "repository": {"$ref": "common.schema.json#/$defs/id"},
+                  "glob": {"$ref": "common.schema.json#/$defs/path"}
+                }
+              }
+            }
+          }
+        }
+      },
+      "if": {"required": ["require_git_isolation"], "properties": {"require_git_isolation": {"const": true}}},
+      "then": {"required": ["protected_branches"], "properties": {"protected_branches": {"minItems": 1}}}
+    }
+  }
+}

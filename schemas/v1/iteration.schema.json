@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ket.invalid/schemas/v1/iteration.schema.json",
+  "type": "object",
+  "required": [
+    "schema_version", "task_slug", "title", "source_type", "source", "owner",
+    "status", "stages", "knowledge_base_sha", "repositories"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"$ref": "common.schema.json#/$defs/version"},
+    "task_slug": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "not": {"pattern": "^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$"}
+    },
+    "title": {"$ref": "common.schema.json#/$defs/text"},
+    "source_type": {"enum": ["unspecified", "product", "self_driven"]},
+    "source": {"type": ["string", "null"], "minLength": 1},
+    "owner": {"type": ["string", "null"], "minLength": 1},
+    "status": {"enum": ["in_progress", "closed"]},
+    "stages": {"$ref": "common.schema.json#/$defs/idList"},
+    "knowledge_base_sha": {"anyOf": [{"type": "null"}, {"$ref": "common.schema.json#/$defs/oid"}]},
+    "repositories": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "additionalProperties": false,
+        "properties": {"id": {"$ref": "common.schema.json#/$defs/id"}}
+      }
+    },
+    "related_capabilities": {"$ref": "common.schema.json#/$defs/idList"},
+    "related_contracts": {"$ref": "common.schema.json#/$defs/idList"},
+    "knowledge_refs": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/path"}, "uniqueItems": true},
+    "closure": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/closure"}]}
+  },
+  "if": {"properties": {"status": {"const": "closed"}}},
+  "then": {"required": ["closure"], "properties": {"closure": {"type": "object"}}},
+  "$defs": {
+    "closure": {
+      "type": "object",
+      "required": ["disposition", "summary"],
+      "additionalProperties": false,
+      "properties": {
+        "disposition": {"enum": ["no_update_needed", "updated", "deferred"]},
+        "summary": {"$ref": "common.schema.json#/$defs/text"},
+        "knowledge_refs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["knowledge_revision", "path"],
+            "additionalProperties": false,
+            "properties": {
+              "knowledge_revision": {"$ref": "common.schema.json#/$defs/oid"},
+              "path": {"$ref": "common.schema.json#/$defs/path"}
+            }
+          },
+          "uniqueItems": true
+        },
+        "deferred": {
+          "type": "object",
+          "required": ["issue_ref", "owner", "target"],
+          "additionalProperties": false,
+          "properties": {
+            "issue_ref": {"$ref": "common.schema.json#/$defs/text"},
+            "owner": {"$ref": "common.schema.json#/$defs/text"},
+            "target": {
+              "type": "object",
+              "required": ["type", "value"],
+              "additionalProperties": false,
+              "properties": {
+                "type": {"$ref": "common.schema.json#/$defs/text"},
+                "value": {"$ref": "common.schema.json#/$defs/text"}
+              }
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"disposition": {"const": "updated"}}},
+          "then": {"required": ["knowledge_refs"], "properties": {"knowledge_refs": {"minItems": 1}}},
+          "else": {"properties": {"knowledge_refs": {"maxItems": 0}}}
+        },
+        {
+          "if": {"properties": {"disposition": {"const": "deferred"}}},
+          "then": {"required": ["deferred"]},
+          "else": {"not": {"required": ["deferred"]}}
+        }
+      ]
+    }
+  }
+}

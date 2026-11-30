@@ -1,0 +1,161 @@
+//go:build darwin || linux
+
+package atomicfs
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"strings"
+
+	"golang.org/x/sys/unix"
+
+	"ket/internal/pathguard"
+)
+
+const (
+	stagePrefix = ".ket-stage-"
+	lockPrefix  = ".ket-lock-"
+	maxBytes    = 4 << 20
+)
+
+var (
+	ErrUnsupported = errors.New("filesystem lacks required atomic operation")
+	ErrUnsafe      = errors.New("unsafe filesystem entry")
+)
+
+type Directory struct {
+	dir *os.File
+}
+
+func Open(parent string) (*Directory, error) {
+	dir, err := pathguard.OpenRoot(parent)
+	if err != nil {
+		return nil, err
+	}
+	var stat unix.Stat_t
+	err = unix.Fstat(int(dir.Fd()), &stat)
+	if err == nil && (stat.Uid != uint32(os.Geteuid()) || stat.Mode&0o022 != 0) {
+		err = fmt.Errorf("%w: publication directory must be owned by the user and not writable by others", ErrUnsafe)
+	}
+	if err != nil {
+		dir.Close()
+		return nil, err
+	}
+	return &Directory{dir: dir}, nil
+}
+
+func (d *Directory) Close() error { return d.dir.Close() }
+
+func (d *Directory) PublishFile(name string, data []byte) error {
+	if !validLeaf(name) {
+		return fs.ErrInvalid
+	}
+	return d.save(name, data, false)
+}
+
+func (d *Directory) PublishDirectory(name string, files map[string][]byte) error {
+	if !validLeaf(name) || len(files) == 0 {
+		return fs.ErrInvalid
+	}
+	for leaf := range files {
+		if !validLeaf(leaf) {
+			return fs.ErrInvalid
+		}
+	}
+	parent := int(d.dir.Fd())
+	stage := tempName()
+	if err := unix.Mkdirat(parent, stage, 0o700); err != nil {
+		return err
+	}
+	defer unix.Unlinkat(parent, stage, unix.AT_REMOVEDIR)
+	fd, err := unix.Openat(parent, stage, unix.O_DIRECTORY|unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return err
+	}
+	dir := os.NewFile(uintptr(fd), stage)
+	defer dir.Close()
+	published := false
+	defer func() {
+		if !published {
+			for leaf := range files {
+				_ = unix.Unlinkat(fd, leaf, 0)
+			}
+		}
+	}()
+	for leaf, data := range files {
+		if err := writeNew(fd, leaf, data); err != nil {
+			return err
+		}
+	}
+	if err := dir.Sync(); err != nil {
+		return err
+	}
+	if err := publishExclusive(parent, stage, name); err != nil {
+		return err
+	}
+	published = true
+	return nil
+}
+
+func (d *Directory) save(name string, data []byte, replace bool) error {
+	fd := int(d.dir.Fd())
+	stage := tempName()
+	err := writeNew(fd, stage, data)
+	if errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	defer unix.Unlinkat(fd, stage, 0)
+	if err != nil {
+		return err
+	}
+	if replace {
+		return unix.Renameat(fd, stage, fd, name)
+	}
+	return publishExclusive(fd, stage, name)
+}
+
+func writeNew(parent int, name string, data []byte) error {
+	if len(data) > maxBytes {
+		return fmt.Errorf("publication file exceeds %d bytes", maxBytes)
+	}
+	flags := unix.O_WRONLY | unix.O_CREAT | unix.O_EXCL | unix.O_NOFOLLOW | unix.O_CLOEXEC
+	fd, err := unix.Openat(parent, name, flags, 0o600)
+	if err != nil {
+		return err
+	}
+	file := os.NewFile(uintptr(fd), name)
+	_, writeErr := file.Write(data)
+	var syncErr error
+	if writeErr == nil {
+		syncErr = file.Sync()
+	}
+	return errors.Join(writeErr, syncErr, file.Close())
+}
+
+func validLeaf(name string) bool {
+	folded := strings.ToLower(name)
+	reserved := strings.HasPrefix(folded, stagePrefix) || strings.HasPrefix(folded, lockPrefix)
+	return !reserved && name != "." && !strings.Contains(name, "/") && pathguard.Valid(name)
+}
+
+func tempName() string {
+	var nonce [16]byte
+	rand.Read(nonce[:])
+	return stagePrefix + hex.EncodeToString(nonce[:])
+}
+
+func publishExclusive(parent int, source, target string) error {
+	err := renameExclusive(parent, source, target)
+	if errors.Is(err, unix.ENOTEMPTY) {
+		return fs.ErrExist
+	}
+	if errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.ENOTSUP) ||
+		errors.Is(err, unix.EINVAL) || errors.Is(err, unix.EXDEV) {
+		return fmt.Errorf("%w: %w", ErrUnsupported, err)
+	}
+	return err
+}

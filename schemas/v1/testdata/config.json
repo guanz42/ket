@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "project": {"id": "example-project"},
+  "knowledge": {
+    "task_directory": "knowledge/iterations",
+    "references_directory": "knowledge/references",
+    "decisions_directory": "knowledge/decisions",
+    "integrations_directory": "knowledge/versions/integrations",
+    "releases_directory": "knowledge/versions/releases"
+  },
+  "repositories": [
+    {"id": "main", "role": "unclassified", "location": "self", "delivery": false}
+  ],
+  "impact_rules": [],
+  "policy": {
+    "require_git_isolation": false,
+    "public_ref": null,
+    "legacy_paths": ["knowledge/archive/**"],
+    "ci": {
+      "declaration_required_paths": [
+        {"repository": "main", "glob": "api/public/**"}
+      ]
+    }
+  }
+}

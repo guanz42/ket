@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ket.invalid/schemas/v1/repo-bindings.schema.json",
+  "type": "object",
+  "required": ["schema_version", "project_id", "knowledge_root", "repository_paths"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"$ref": "common.schema.json#/$defs/version"},
+    "project_id": {"$ref": "common.schema.json#/$defs/id"},
+    "knowledge_root": {"$ref": "common.schema.json#/$defs/absolutePath"},
+    "repository_paths": {
+      "type": "object",
+      "propertyNames": {"$ref": "common.schema.json#/$defs/id", "not": {"const": "knowledge"}},
+      "additionalProperties": {"$ref": "common.schema.json#/$defs/absolutePath"}
+    }
+  }
+}

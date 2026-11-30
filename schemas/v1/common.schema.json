@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ket.invalid/schemas/v1/common.schema.json",
+  "$defs": {
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?$"
+    },
+    "idList": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/id"
+      },
+      "uniqueItems": true
+    },
+    "path": {
+      "type": "string",
+      "pattern": "^[^/\\\\\u0000]+(/[^/\\\\\u0000]+)*$",
+      "not": {
+        "pattern": "(^|/)([.]{1,2}|[.][gG][iI][tT])(/|$)"
+      }
+    },
+    "absolutePath": {
+      "type": "string",
+      "pattern": "^/[^\u0000]*$"
+    },
+    "oid": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+    }
+  }
+}

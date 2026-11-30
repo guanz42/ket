@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "command": "validate",
+  "status": "incomplete",
+  "result": null,
+  "diagnostics": [
+    {
+      "code": "KET_OBJECT_UNAVAILABLE",
+      "severity": "ERROR",
+      "message": "The required object is missing locally",
+      "file": "knowledge/iterations/fix-points/iteration.json",
+      "location": "/knowledge_base_sha"
+    }
+  ]
+}
