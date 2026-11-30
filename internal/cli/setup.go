@@ -26,10 +26,29 @@ type operation struct {
 const rootSkill = "SKILL.md"
 
 var setupNextSteps = []string{
-	"Read knowledge/SKILL.md and development/SKILL.md",
-	"Build initial evidence-backed knowledge, then run ket validate",
+	"Read knowledge/SKILL.md, development/SKILL.md and review/SKILL.md",
+	"Instantiate templates from knowledge/templates/ to build initial evidence-backed knowledge, then run ket validate",
 	"Review and commit the configuration and knowledge through the project's Git workflow",
 	"Run ket doctor and ket context --task SLUG --format markdown",
+}
+
+type setupTemplateFile struct {
+	source string
+	target string
+}
+
+var setupTemplateFiles = []setupTemplateFile{
+	{source: "templates/rules/rules.md", target: "knowledge/templates/rules/rules.md"},
+	{source: "templates/rules/rules.meta.json", target: "knowledge/templates/rules/rules.meta.json"},
+	{source: "templates/question/Q-000.md", target: "knowledge/templates/question/Q-000.md"},
+	{source: "templates/question/Q-000.meta.json", target: "knowledge/templates/question/Q-000.meta.json"},
+	{source: "templates/decision/ADR-001.md", target: "knowledge/templates/decision/ADR-001.md"},
+	{source: "templates/decision/ADR-001.meta.json", target: "knowledge/templates/decision/ADR-001.meta.json"},
+	{source: "templates/contract/contract-id.md", target: "knowledge/templates/contract/contract-id.md"},
+	{source: "templates/contract/contract-id.meta.json", target: "knowledge/templates/contract/contract-id.meta.json"},
+	{source: "templates/task/00-index.md", target: "knowledge/templates/task/00-index.md"},
+	{source: "templates/task/00-knowledge-changes.md", target: "knowledge/templates/task/00-knowledge-changes.md"},
+	{source: "templates/task/iteration.json", target: "knowledge/templates/task/iteration.json"},
 }
 
 func (a *invocation) setup() {
@@ -83,7 +102,7 @@ func (a *invocation) setup() {
 	}
 
 	result["detected_layout"] = current.Knowledge
-	ops := make([]operation, 0, len(current.Knowledge.directories())+len(current.Knowledge.Entrypoints)+1)
+	ops := make([]operation, 0, len(current.Knowledge.directories())+len(current.Knowledge.Entrypoints)+len(setupTemplateFiles)+1)
 	for _, dir := range current.Knowledge.directories() {
 		ops = append(ops, a.planEntry(w, dir, snapshot.Directory))
 	}
@@ -96,6 +115,11 @@ func (a *invocation) setup() {
 			}
 		}
 		ops = append(ops, op)
+	}
+	if !configured {
+		for _, tpl := range setupTemplateFiles {
+			ops = append(ops, a.planEntry(w, tpl.target, snapshot.File))
+		}
 	}
 	configAction := "create"
 	if configured {
@@ -262,7 +286,14 @@ func (a *invocation) publishSetup(
 }
 
 func setupTemplate(name, projectID string) ([]byte, error) {
-	data, err := skills.Files.ReadFile(name)
+	source := name
+	for _, tpl := range setupTemplateFiles {
+		if tpl.target == name {
+			source = tpl.source
+			break
+		}
+	}
+	data, err := skills.Files.ReadFile(source)
 	if err != nil {
 		return nil, err
 	}
