@@ -33,6 +33,7 @@
     },
     "related_capabilities": {"$ref": "common.schema.json#/$defs/idList"},
     "related_contracts": {"$ref": "common.schema.json#/$defs/idList"},
+    "related_questions": {"$ref": "common.schema.json#/$defs/questionIdList"},
     "knowledge_refs": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/path"}, "uniqueItems": true},
     "closure": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/closure"}]}
   },
@@ -74,7 +75,8 @@
                 "type": {"$ref": "common.schema.json#/$defs/text"},
                 "value": {"$ref": "common.schema.json#/$defs/text"}
               }
-            }
+            },
+            "question_ids": {"$ref": "common.schema.json#/$defs/questionIdList"}
           }
         }
       },

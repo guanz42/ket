@@ -13,18 +13,28 @@ import (
 )
 
 type decision struct {
-	ID           string   `json:"decision_id"`
-	Document     string   `json:"document"`
-	Status       string   `json:"status"`
-	Capabilities []string `json:"capabilities"`
-	Contracts    []string `json:"contracts"`
-	Evidence     []struct {
+	ID              string   `json:"decision_id"`
+	Document        string   `json:"document"`
+	Status          string   `json:"status"`
+	DecisionKind    string   `json:"decision_kind,omitempty"`
+	Provenance      string   `json:"provenance,omitempty"`
+	SourceQuestions []string `json:"source_questions,omitempty"`
+	Capabilities    []string `json:"capabilities"`
+	Contracts       []string `json:"contracts"`
+	Evidence        []struct {
 		System    string `json:"system"`
 		Reference string `json:"reference"`
 	} `json:"review_evidence"`
 	Supersedes []string `json:"supersedes"`
 	Path       string   `json:"-"`
 	Metadata   string   `json:"-"`
+}
+
+func (d decision) kind() string {
+	if d.DecisionKind == "" {
+		return "technical"
+	}
+	return d.DecisionKind
 }
 
 func (a *invocation) decisions(

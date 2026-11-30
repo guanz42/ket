@@ -20,13 +20,14 @@ type check struct {
 
 type validation struct {
 	*invocation
-	project  *project
-	reader   snapshot.SnapshotReader
-	cfg      configuration
-	checks   []check
-	present  map[string]bool
-	graph    map[string][]string
-	evidence map[string]closureSnapshot
+	project   *project
+	reader    snapshot.SnapshotReader
+	cfg       configuration
+	checks    []check
+	present   map[string]bool
+	graph     map[string][]string
+	evidence  map[string]closureSnapshot
+	questions map[string]questionRecord
 }
 
 type closureSnapshot struct {
@@ -61,6 +62,9 @@ func (a *invocation) validate() {
 		graph: map[string][]string{}, evidence: map[string]closureSnapshot{},
 	}
 	result := map[string]any{"scope": a.scope, "knowledge_revision": optional(reader.Identity().Revision)}
+	if a.asOf != "" {
+		result["as_of"] = a.asOf
+	}
 	a.response.Result = result
 	v.runCheck("config", func() {
 		var err error
@@ -75,6 +79,7 @@ func (a *invocation) validate() {
 		})
 		v.runCheck("entrypoints", v.entrypoints)
 		v.runCheck("references", v.references)
+		v.validateQuestions()
 		v.validateCapabilityRules()
 		v.runCheck("tasks", v.tasks)
 		v.runCheck("decisions", v.validateDecisions)
@@ -238,6 +243,11 @@ func (v *validation) taskRecord(dir, slug string) {
 			v.checkFile(v.reader, index, "KET_LINK_BROKEN")
 		}
 	}
+	for _, qid := range record.Questions {
+		if _, ok := v.questions[qid]; !ok {
+			v.problem(1, "KET_QUESTION_NOT_FOUND", name, fmt.Errorf("related question %q does not exist", qid))
+		}
+	}
 	for _, ref := range record.Knowledge {
 		if !safeDocument(ref) || v.cfg.knowledgeCategory(ref) == "" {
 			v.problem(1, "KET_CONTEXT_SCOPE", name, fmt.Errorf("knowledge reference is outside the managed scope: %q", ref))
@@ -248,10 +258,11 @@ func (v *validation) taskRecord(dir, slug string) {
 	if base := record.KnowledgeBaseSHA; base != nil && !v.project.repo.ValidOID(*base) {
 		v.problem(1, "KET_TASK_METADATA_INVALID", name, errors.New("knowledge_base_sha does not match the repository object format"))
 	}
-	v.closure(name, record.Closure)
+	v.closure(name, record)
 }
 
-func (v *validation) closure(name string, closure *taskClosure) {
+func (v *validation) closure(name string, record taskRecord) {
+	closure := record.Closure
 	if closure == nil {
 		return
 	}
@@ -271,7 +282,14 @@ func (v *validation) closure(name string, closure *taskClosure) {
 		default:
 			v.problem(1, "KET_TASK_CLOSURE_INVALID", name, errors.New("deferred target type must be date, iteration or milestone"))
 		}
+		for _, qid := range d.QuestionIDs {
+			if _, ok := v.questions[qid]; !ok {
+				v.problem(1, "KET_QUESTION_NOT_FOUND", name, fmt.Errorf("deferred closure references missing question %q", qid))
+			}
+		}
 	}
+	validWritebackRefs := map[string]bool{}
+	unreachableRefs := map[string]bool{}
 	for _, ref := range closure.Refs {
 		snap, exists := v.evidence[ref.Revision]
 		if !exists {
@@ -282,6 +300,7 @@ func (v *validation) closure(name string, closure *taskClosure) {
 			v.evidence[ref.Revision] = snap
 		}
 		if snap.err != nil {
+			unreachableRefs[ref.Path] = true
 			v.problem(2, "KET_GIT_REV_UNAVAILABLE", name, fmt.Errorf("closure reference at %s: %w", ref.Revision, snap.err))
 			continue
 		}
@@ -291,11 +310,57 @@ func (v *validation) closure(name string, closure *taskClosure) {
 			v.problem(1, "KET_TASK_CLOSURE_INVALID", name, fmt.Errorf("closure reference outside this project's long-term knowledge: %q", ref.Path))
 			continue
 		}
-		if _, err := snap.reader.ReadFile(v, ref.Path); err != nil {
+		data, err := snap.reader.ReadFile(v, ref.Path)
+		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) || pathIssue(err) {
 				v.problem(1, "KET_TASK_CLOSURE_INVALID", name, err)
 			} else {
 				v.readProblem(ref.Path, err)
+			}
+			continue
+		}
+		if !validText(data.Bytes) {
+			v.problem(1, "KET_PATH_UNSAFE", ref.Path, errors.New("expected a UTF-8 Markdown document"))
+			continue
+		}
+		if isManagedRuleOrADRPath(snap.cfg, ref.Path) {
+			validWritebackRefs[ref.Path] = true
+		}
+	}
+	switch closure.Disposition {
+	case "updated":
+		for _, qid := range record.Questions {
+			q, ok := v.questions[qid]
+			if !ok {
+				continue
+			}
+			switch q.Status {
+			case "open":
+				v.problem(1, "KET_TASK_CLOSURE_INVALID", name,
+					fmt.Errorf("updated closure requires related question %q to be answered or dropped", qid))
+			case "answered":
+				if len(q.WrittenBackTo) == 0 {
+					v.problem(1, "KET_TASK_CLOSURE_INVALID", name,
+						fmt.Errorf("updated closure requires answered related question %q to record written_back_to targets", qid))
+					continue
+				}
+				for _, wb := range q.WrittenBackTo {
+					if !validWritebackRefs[wb.Path] && !unreachableRefs[wb.Path] {
+						v.problem(1, "KET_TASK_CLOSURE_INVALID", name,
+							fmt.Errorf("updated closure knowledge_refs must cover readable writeback target %q for question %q", wb.Path, qid))
+					}
+				}
+			}
+		}
+	case "no_update_needed":
+		for _, qid := range record.Questions {
+			q, ok := v.questions[qid]
+			if !ok {
+				continue
+			}
+			if q.Status == "answered" && (len(q.WrittenBackTo) == 0 || !q.WritebackValid) {
+				v.problem(1, "KET_TASK_CLOSURE_INVALID", name,
+					fmt.Errorf("no_update_needed closure requires answered related question %q to be written back to a valid target", qid))
 			}
 		}
 	}
@@ -313,6 +378,28 @@ func (v *validation) validateDecisions() {
 		item, found := decisions[e.Path]
 		if !found && !v.cfg.historical(e.Path) {
 			v.review("KET_EVIDENCE_INCOMPLETE", e.Path, "Markdown decision has no valid machine metadata")
+		}
+		if found {
+			hasAnsweredSource := false
+			for _, qid := range item.SourceQuestions {
+				q, ok := v.questions[qid]
+				if !ok {
+					v.problem(1, "KET_QUESTION_NOT_FOUND", item.Metadata,
+						fmt.Errorf("decision %q references missing source question %q", item.ID, qid))
+					continue
+				}
+				if q.Status == "answered" {
+					hasAnsweredSource = true
+				}
+			}
+			if item.kind() == "product" && item.Provenance == "oral_recorded" && len(item.Evidence) == 0 && !hasAnsweredSource {
+				v.problem(1, "KET_DECISION_EVIDENCE_MISSING", item.Metadata,
+					fmt.Errorf("oral product decision %q with empty review_evidence must link at least one answered question in source_questions", item.ID))
+			}
+			if item.kind() == "product" && item.Status == "accepted" && (item.Provenance == "code_derived" || item.Provenance == "ai_draft") {
+				v.problem(1, "KET_DECISION_EVIDENCE_MISSING", item.Metadata,
+					fmt.Errorf("accepted product decision %q must have written or oral_recorded provenance, got %q", item.ID, item.Provenance))
+			}
 		}
 		if item.Status == "accepted" {
 			v.review("KET_GOVERNANCE_UNVERIFIED", item.Metadata, "use the Git hosting platform to verify decision approval")

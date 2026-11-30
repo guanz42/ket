@@ -29,7 +29,7 @@ Usage: ket [--root DIR] <command> [options]
                     [--repo-path ID=ABS_PATH]
   task init SLUG [--title TEXT] [--source-type TYPE] [--source REF] [--owner ID]
                  [--stages ID,ID] [--knowledge-rev SHA]
-  validate [--scope worktree|baseline] [--task SLUG] [--knowledge-rev SHA]
+  validate [--scope worktree|baseline] [--task SLUG] [--knowledge-rev SHA] [--as-of YYYY-MM-DD]
   validate --repo ID --base SHA --head SHA --governance-baseline SHA
            [--change-declaration PATH|-] [--repo-path ID=ABS_PATH]
   context --task SLUG [--knowledge-rev SHA] [--public-rev SHA] [--include-worktree]
@@ -41,7 +41,7 @@ Run ket validate to check the current knowledge worktree.
 
 type options struct {
 	root, projectID, title, sourceType, source, owner, stages string
-	task, revision, publicRev, target, scope, format          string
+	task, revision, publicRev, target, scope, format, asOf    string
 	json, yes, dryRun, includeWorktree, candidates, help      bool
 	repoID, repoPath                                          string
 	base, compareHead, governanceRev                          string
@@ -190,6 +190,7 @@ func (a *invocation) command(args []string) {
 		flags.StringVar(&a.scope, "scope", "worktree", "")
 		flags.StringVar(&a.task, "task", "", "")
 		flags.StringVar(&a.revision, "knowledge-rev", "", "")
+		flags.StringVar(&a.asOf, "as-of", "", "")
 		flags.StringVar(&a.governanceRev, "governance-baseline", "", "")
 		flags.StringVar(&a.declarationPath, "change-declaration", "", "")
 	case "context":
@@ -302,6 +303,12 @@ func (a *invocation) validOptions(cmd string) bool {
 			why = "--head and --worktree are mutually exclusive"
 		}
 	case "validate":
+		if a.asOf != "" {
+			if _, err := parseStrictDate(a.asOf); err != nil {
+				why = "--as-of must be a valid YYYY-MM-DD date"
+				break
+			}
+		}
 		switch {
 		case a.scope != "baseline" && (a.scope != "worktree" || a.revision != ""):
 			why = "use --scope worktree or baseline; --knowledge-rev requires baseline"

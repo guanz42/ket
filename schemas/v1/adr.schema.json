@@ -9,6 +9,9 @@
     "decision_id": {"$ref": "common.schema.json#/$defs/id"},
     "document": {"$ref": "common.schema.json#/$defs/path", "pattern": "^[^/]+[.]md$"},
     "status": {"enum": ["proposed", "accepted", "superseded"]},
+    "decision_kind": {"enum": ["technical", "product"]},
+    "provenance": {"$ref": "common.schema.json#/$defs/provenance"},
+    "source_questions": {"$ref": "common.schema.json#/$defs/questionIdList"},
     "capabilities": {"$ref": "common.schema.json#/$defs/idList"},
     "contracts": {"$ref": "common.schema.json#/$defs/idList"},
     "review_evidence": {

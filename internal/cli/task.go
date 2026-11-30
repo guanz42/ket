@@ -24,6 +24,7 @@ type taskRecord struct {
 	v1.TaskInitRecord
 	Capabilities []string     `json:"related_capabilities,omitempty"`
 	Contracts    []string     `json:"related_contracts,omitempty"`
+	Questions    []string     `json:"related_questions,omitempty"`
 	Knowledge    []string     `json:"knowledge_refs,omitempty"`
 	Closure      *taskClosure `json:"closure,omitempty"`
 }
@@ -42,6 +43,7 @@ type taskClosure struct {
 			Type  string `json:"type"`
 			Value string `json:"value"`
 		} `json:"target"`
+		QuestionIDs []string `json:"question_ids,omitempty"`
 	} `json:"deferred"`
 }
 
