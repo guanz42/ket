@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"io/fs"
 	"path"
 	"slices"
 	"strings"
@@ -234,4 +236,65 @@ func (v *validation) validateContractAccess(file, field string, entries []contra
 			}
 		}
 	}
+}
+
+// loadContracts reads all data_table contracts from a fixed snapshot reader.
+// Missing contracts directory is treated as an empty set for v1 compatibility.
+func (a *invocation) loadContracts(r snapshot.SnapshotReader, cfg configuration) ([]dataContract, bool) {
+	dir := cfg.Knowledge.Contracts
+	root, err := r.Stat(a, dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return []dataContract{}, true
+	}
+	if err != nil {
+		a.readProblem(dir, err)
+		return nil, false
+	}
+	if root.Kind != snapshot.Directory {
+		a.problem(1, "KET_PATH_UNSAFE", dir, fmt.Errorf("expected contracts directory, found %s", root.Kind))
+		return nil, false
+	}
+	contracts := []dataContract{}
+	seenID := map[string]string{}
+	seenTable := map[string]string{}
+	ok := true
+	a.walk(r, dir, func(entry snapshot.Entry) error {
+		if entry.Kind != snapshot.File || !strings.HasSuffix(entry.Path, ".meta.json") {
+			return nil
+		}
+		data, err := r.ReadFile(a, entry.Path)
+		if err != nil {
+			a.readProblem(entry.Path, err)
+			ok = false
+			return nil
+		}
+		var item dataContract
+		if err := a.decode(v1.Contract, data.Bytes, &item); err != nil {
+			a.schemaError(1, "KET_SCHEMA_INVALID", entry.Path, err)
+			ok = false
+			return nil
+		}
+		item.Metadata = entry.Path
+		item.Path = path.Join(path.Dir(entry.Path), item.Document)
+		if prev, dup := seenID[item.ID]; dup {
+			a.problem(1, "KET_CONTRACT_INVALID", entry.Path, fmt.Errorf("duplicate contract_id %q (already declared in %s)", item.ID, prev))
+			ok = false
+			return nil
+		}
+		seenID[item.ID] = entry.Path
+		for _, tbl := range item.Tables {
+			if prev, dup := seenTable[tbl.Name]; dup {
+				a.problem(1, "KET_CONTRACT_INVALID", entry.Path, fmt.Errorf("duplicate table %q (already declared in %s)", tbl.Name, prev))
+				ok = false
+			} else {
+				seenTable[tbl.Name] = entry.Path
+			}
+		}
+		contracts = append(contracts, item)
+		return nil
+	})
+	slices.SortFunc(contracts, func(x, y dataContract) int {
+		return cmp.Or(strings.Compare(x.ID, y.ID), strings.Compare(x.Metadata, y.Metadata))
+	})
+	return contracts, ok
 }
