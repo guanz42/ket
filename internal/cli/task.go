@@ -1,0 +1,203 @@
+package cli
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path"
+	"slices"
+	"strings"
+
+	"ket/internal/snapshot"
+	"ket/schemas/v1"
+)
+
+const (
+	taskMetadata = "iteration.json"
+	taskIndex    = "00-index.md"
+	taskChanges  = "00-knowledge-changes.md"
+)
+
+type taskRecord struct {
+	v1.TaskInitRecord
+	Capabilities []string     `json:"related_capabilities,omitempty"`
+	Contracts    []string     `json:"related_contracts,omitempty"`
+	Knowledge    []string     `json:"knowledge_refs,omitempty"`
+	Closure      *taskClosure `json:"closure,omitempty"`
+}
+
+type taskClosure struct {
+	Disposition string `json:"disposition"`
+	Summary     string `json:"summary"`
+	Refs        []struct {
+		Revision string `json:"knowledge_revision"`
+		Path     string `json:"path"`
+	} `json:"knowledge_refs"`
+	Deferred *struct {
+		Issue  string `json:"issue_ref"`
+		Owner  string `json:"owner"`
+		Target struct {
+			Type  string `json:"type"`
+			Value string `json:"value"`
+		} `json:"target"`
+	} `json:"deferred"`
+}
+
+func (a *invocation) initTask() {
+	p := a.discover()
+	if p == nil {
+		return
+	}
+	w := a.worktree(p)
+	if w == nil {
+		return
+	}
+	defer w.Close()
+	cfg, err := a.loadConfig(w)
+	if err != nil {
+		a.schemaError(2, "KET_CONFIG_INVALID", configFile, err)
+		return
+	}
+	dir := path.Join(cfg.Knowledge.Tasks, a.task)
+	entry, err := w.Stat(a, dir)
+	if err == nil {
+		code := "KET_TASK_EXISTS"
+		if entry.Kind != snapshot.Directory {
+			code = "KET_PATH_UNSAFE"
+		}
+		a.problem(1, code, dir, fs.ErrExist)
+		return
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		a.problem(1, "KET_PATH_UNSAFE", dir, err)
+		return
+	}
+	record, files := a.taskFiles(cfg)
+	if a.code != 0 {
+		return
+	}
+	branch, err := p.repo.Branch(a)
+	if err != nil {
+		a.problem(2, "KET_GIT_REV_UNAVAILABLE", "", err)
+		return
+	}
+	protected := slices.Contains(cfg.Policy.Protected, branch) ||
+		slices.Contains(cfg.Policy.Protected, "refs/heads/"+branch)
+	if branch == "" || protected {
+		message := "current branch is detached or listed as protected; use an isolated task branch"
+		if cfg.Policy.Isolation {
+			a.problem(1, "KET_GIT_ISOLATION_REQUIRED", "", errors.New(message))
+			return
+		}
+		a.diagnose("KET_GIT_ISOLATION_RECOMMENDED", "WARNING", "", message)
+	}
+	head, err := a.head(p, "")
+	if err != nil {
+		a.problem(2, "KET_GIT_REV_UNAVAILABLE", "", err)
+		return
+	}
+	base := head
+	if a.revision != "" {
+		base, err = a.head(p, a.revision)
+		if err != nil {
+			a.problem(2, "KET_GIT_REV_UNAVAILABLE", "", err)
+			return
+		}
+	}
+	status, err := p.repo.WorktreeStatus(a)
+	if err != nil {
+		a.problem(2, "KET_GIT_STATUS_UNAVAILABLE", "", err)
+		return
+	}
+	if len(status) > 0 {
+		a.diagnose("KET_GIT_DIRTY", "WARNING", "", "Git worktree is dirty")
+	}
+	record.KnowledgeBaseSHA = optional(base)
+	raw, err := json.MarshalIndent(record, "", "  ")
+	if err == nil {
+		err = a.contracts.Validate(v1.Iteration, raw)
+	}
+	if err != nil {
+		a.schemaError(1, "KET_TASK_METADATA_INVALID", path.Join(dir, taskMetadata), err)
+		return
+	}
+	files[taskMetadata] = append(raw, '\n')
+	if err := a.Err(); err != nil {
+		a.problem(2, "KET_ROOT_UNAVAILABLE", dir, err)
+		return
+	}
+	root, err := publicationRoot(p)
+	if err != nil {
+		a.problem(2, "KET_PATH_UNSAFE", dir, err)
+		return
+	}
+	defer root.Close()
+	parent, err := root.Subdirectory(cfg.Knowledge.Tasks, true)
+	if err != nil {
+		a.problem(2, "KET_PATH_UNSAFE", dir, err)
+		return
+	}
+	defer parent.Close()
+	if err := parent.PublishDirectory(a.task, files); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			a.problem(1, "KET_TASK_EXISTS", dir, err)
+			return
+		}
+		a.problem(2, "KET_TASK_PUBLISH_FAILED", dir, err)
+		return
+	}
+	a.response.Result = map[string]any{
+		"task_slug": a.task, "task_directory": dir, "files": sortedKeys(files),
+		"iteration": record, "head_revision": optional(head), "branch": optional(branch),
+		"worktree_dirty": len(status) != 0, "isolation_verified": false,
+	}
+	a.body = fmt.Sprintf("Created task %s\nContext: ket context --task %s --format markdown\n", dir, a.task)
+}
+
+func (a *invocation) taskFiles(cfg configuration) (v1.TaskInitRecord, map[string][]byte) {
+	reader := bufio.NewReader(a.in)
+	for _, field := range cfg.Policy.Required {
+		value := map[string]*string{"source": &a.source, "owner": &a.owner, "source_type": &a.sourceType}[field]
+		if *value != "" && !(field == "source_type" && *value == "unspecified") {
+			continue
+		}
+		if a.terminal && !a.json {
+			fmt.Fprintf(a.out, "%s: ", field)
+			line, _ := reader.ReadString('\n')
+			*value = strings.TrimSpace(line)
+		}
+		if *value == "" || field == "source_type" && *value == "unspecified" {
+			a.problem(2, "KET_INPUT_REQUIRED", "", fmt.Errorf("project policy requires --%s", strings.ReplaceAll(field, "_", "-")))
+			location := "/" + field
+			a.response.Diagnostics[len(a.response.Diagnostics)-1].Location = &location
+		}
+	}
+	title := a.title
+	if title == "" {
+		title = a.task
+	}
+	record := v1.TaskInitRecord{
+		SchemaVersion: 1, TaskSlug: a.task, Title: title, SourceType: a.sourceType,
+		Source: optional(a.source), Owner: optional(a.owner), Status: "in_progress",
+		Stages: []string{}, Repositories: []v1.TaskRepository{},
+	}
+	files := map[string][]byte{
+		taskIndex:   []byte("# " + a.task + "\n\n[Knowledge changes](00-knowledge-changes.md)\n"),
+		taskChanges: []byte("# Knowledge changes\n\nRecord reusable findings, sources and the closure assessment.\n"),
+	}
+	if a.stages == "" {
+		return record, files
+	}
+	for id := range strings.SplitSeq(a.stages, ",") {
+		name, ok := cfg.Stages[id]
+		if !ok || slices.Contains(record.Stages, id) {
+			a.problem(1, "KET_TASK_METADATA_INVALID", "", fmt.Errorf("unknown or duplicate stage %q", id))
+			continue
+		}
+		record.Stages = append(record.Stages, id)
+		files[name] = []byte("# " + id + "\n")
+	}
+	return record, files
+}

@@ -71,6 +71,11 @@ func (r *WorktreeReader) Close() error { return r.root.Close() }
 func (r *WorktreeReader) Identity() Identity { return r.identity }
 
 func (r *WorktreeReader) ReadFile(ctx context.Context, name string) (Content, error) {
+	return r.ReadFileLimit(ctx, name, maxFileBytes)
+}
+
+func (r *WorktreeReader) ReadFileLimit(ctx context.Context, name string, limit int) (Content, error) {
+	limit = min(limit, maxFileBytes)
 	if err := checkPath(ctx, "read", name); err != nil {
 		return Content{}, err
 	}
@@ -102,14 +107,14 @@ func (r *WorktreeReader) ReadFile(ctx context.Context, name string) (Content, er
 	if !info.Mode().IsRegular() {
 		return Content{}, &fs.PathError{Op: "read", Path: name, Err: ErrNotFile}
 	}
-	if info.Size() > maxFileBytes {
+	if info.Size() > int64(limit) {
 		return Content{}, ErrLimit
 	}
-	data, err := io.ReadAll(io.LimitReader(file, maxFileBytes+1))
+	data, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
 	if err != nil {
 		return Content{}, err
 	}
-	if len(data) > maxFileBytes {
+	if len(data) > limit {
 		return Content{}, ErrLimit
 	}
 	if err := ctx.Err(); err != nil {

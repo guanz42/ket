@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"slices"
 	"strings"
+	"sync"
 
 	"ket/internal/gitlocal"
 )
@@ -19,6 +20,13 @@ type GitTreeReader struct {
 	repo     *gitlocal.Repository
 	identity Identity
 	root     Entry
+	cache    *treeCache
+}
+
+type treeCache struct {
+	mu      sync.Mutex
+	entries int
+	lists   map[Entry][]Entry
 }
 
 func OpenGitTree(ctx context.Context, repo *gitlocal.Repository, repoID, rev, prefix string) (*GitTreeReader, error) {
@@ -32,24 +40,44 @@ func OpenGitTree(ctx context.Context, repo *gitlocal.Repository, repoID, rev, pr
 	reader := &GitTreeReader{
 		repo: repo,
 		identity: Identity{
-			Repository: repoID, Source: "git_tree", Revision: commit, Prefix: prefix, ObjectFormat: repo.Format,
+			Repository: repoID, Source: "git_tree", Revision: commit, Prefix: ".", ObjectFormat: repo.Format,
 		},
-		root: Entry{Path: ".", Kind: Directory, OID: tree},
+		root:  Entry{Path: ".", Kind: Directory, OID: tree},
+		cache: &treeCache{lists: map[Entry][]Entry{}},
 	}
-	root, err := reader.Stat(ctx, prefix)
+	if prefix == "." {
+		return reader, nil
+	}
+	return reader.Subtree(ctx, prefix)
+}
+
+func (r *GitTreeReader) Subtree(ctx context.Context, prefix string) (*GitTreeReader, error) {
+	root, err := r.Stat(ctx, prefix)
 	if err != nil {
 		return nil, err
 	}
 	if root.Kind != Directory {
 		return nil, &fs.PathError{Op: "open Git prefix", Path: prefix, Err: ErrBoundary}
 	}
-	reader.root = Entry{Path: ".", Kind: Directory, OID: root.OID}
-	return reader, nil
+	child := *r
+	if prefix != "." {
+		if child.identity.Prefix == "." {
+			child.identity.Prefix = prefix
+		} else {
+			child.identity.Prefix += "/" + prefix
+		}
+	}
+	child.root = Entry{Path: ".", Kind: Directory, OID: root.OID}
+	return &child, nil
 }
 
 func (r *GitTreeReader) Identity() Identity { return r.identity }
 
 func (r *GitTreeReader) ReadFile(ctx context.Context, name string) (Content, error) {
+	return r.ReadFileLimit(ctx, name, maxFileBytes)
+}
+
+func (r *GitTreeReader) ReadFileLimit(ctx context.Context, name string, limit int) (Content, error) {
 	entry, err := r.Stat(ctx, name)
 	if err != nil {
 		return Content{}, err
@@ -57,7 +85,7 @@ func (r *GitTreeReader) ReadFile(ctx context.Context, name string) (Content, err
 	if entry.Kind != File {
 		return Content{}, &fs.PathError{Op: "read", Path: name, Err: ErrNotFile}
 	}
-	data, err := r.repo.Blob(ctx, entry.OID, maxFileBytes)
+	data, err := r.repo.Blob(ctx, entry.OID, min(limit, maxFileBytes))
 	if errors.Is(err, gitlocal.ErrLimit) {
 		err = ErrLimit
 	}
@@ -110,6 +138,27 @@ func (r *GitTreeReader) Walk(ctx context.Context, root string, visit func(Entry)
 }
 
 func (r *GitTreeReader) list(ctx context.Context, parent Entry) ([]Entry, error) {
+	r.cache.mu.Lock()
+	cached, ok := r.cache.lists[parent]
+	r.cache.mu.Unlock()
+	if ok {
+		return cached, nil
+	}
+	entries, err := r.loadTree(ctx, parent)
+	if err != nil {
+		return nil, err
+	}
+	r.cache.mu.Lock()
+	defer r.cache.mu.Unlock()
+	// Bound memory even when callers ask for many independent subtrees.
+	if _, exists := r.cache.lists[parent]; !exists && r.cache.entries+len(entries)+1 <= maxEntries {
+		r.cache.entries += len(entries) + 1
+		r.cache.lists[parent] = entries
+	}
+	return entries, nil
+}
+
+func (r *GitTreeReader) loadTree(ctx context.Context, parent Entry) ([]Entry, error) {
 	data, err := r.repo.Tree(ctx, parent.OID, maxTreeBytes)
 	if errors.Is(err, gitlocal.ErrLimit) {
 		err = ErrLimit

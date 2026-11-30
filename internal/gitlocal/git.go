@@ -23,8 +23,8 @@ var (
 )
 
 type Repository struct {
-	git, root, gitDir string
-	Format, Version   string
+	git, root, gitDir, commonDir string
+	Format, Version              string
 }
 
 func Open(ctx context.Context, trustedGit, root string) (*Repository, error) {
@@ -36,6 +36,9 @@ func Open(ctx context.Context, trustedGit, root string) (*Repository, error) {
 		return nil, err
 	}
 	repo := &Repository{git: trustedGit, root: root, gitDir: filepath.Join(root, ".git")}
+	if err := repo.locateMetadata(); err != nil {
+		return nil, err
+	}
 	version, err := repo.run(ctx, 1024, "--version")
 	if err != nil {
 		return nil, err
@@ -65,16 +68,90 @@ func Open(ctx context.Context, trustedGit, root string) (*Repository, error) {
 	return repo, nil
 }
 
+// Discover stops at the nearest worktree, even when its metadata is unusable.
+func Discover(ctx context.Context, trustedGit, dir string) (*Repository, error) {
+	for part := range strings.SplitSeq(dir, string(filepath.Separator)) {
+		if strings.EqualFold(part, ".git") {
+			return nil, fmt.Errorf("%w: inside Git metadata", ErrUnsafe)
+		}
+	}
+	for current := dir; ; current = filepath.Dir(current) {
+		_, err := os.Lstat(filepath.Join(current, ".git"))
+		if !errors.Is(err, fs.ErrNotExist) {
+			return Open(ctx, trustedGit, current)
+		}
+		if _, err := os.Lstat(filepath.Join(current, "HEAD")); err == nil {
+			if info, err := os.Lstat(filepath.Join(current, "objects")); err == nil && info.IsDir() {
+				break
+			}
+		}
+		if filepath.Dir(current) == current {
+			break
+		}
+	}
+	return nil, fmt.Errorf("%w: no enclosing Git worktree", ErrUnavailable)
+}
+
+func (r *Repository) locateMetadata() error {
+	info, err := os.Lstat(r.gitDir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		r.gitDir, err = metadataPath(r.gitDir, "gitdir: ")
+		if err != nil {
+			return err
+		}
+	}
+	r.commonDir = r.gitDir
+	common := filepath.Join(r.gitDir, "commondir")
+	if _, err := os.Lstat(common); !errors.Is(err, fs.ErrNotExist) {
+		r.commonDir, err = metadataPath(common, "")
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func metadataPath(file, prefix string) (string, error) {
+	info, err := os.Lstat(file)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() || info.Size() > 4096 {
+		return "", fmt.Errorf("%w: invalid Git pointer %q", ErrUnsafe, file)
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return "", err
+	}
+	target, ok := strings.CutPrefix(strings.TrimRight(string(data), "\r\n"), prefix)
+	if !ok || target == "" || strings.ContainsAny(target, "\r\n\x00") {
+		return "", fmt.Errorf("%w: invalid Git pointer %q", ErrUnsafe, file)
+	}
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(filepath.Dir(file), target)
+	}
+	if resolved, err := filepath.EvalSymlinks(target); err != nil || resolved != target {
+		return "", fmt.Errorf("%w: noncanonical Git metadata path %q", ErrUnsafe, target)
+	}
+	return target, nil
+}
+
 func (r *Repository) checkLayout() error {
 	for _, group := range []struct {
+		base  string
 		names []string
 		mode  fs.FileMode
 	}{
-		{names: []string{".", "objects", "objects/info", "objects/pack", "refs"}, mode: fs.ModeDir},
-		{names: []string{"config", "HEAD"}, mode: 0},
+		{base: r.commonDir, names: []string{".", "objects", "objects/info", "objects/pack", "refs"}, mode: fs.ModeDir},
+		{base: r.commonDir, names: []string{"config"}, mode: 0},
+		{base: r.gitDir, names: []string{"."}, mode: fs.ModeDir},
+		{base: r.gitDir, names: []string{"HEAD"}, mode: 0},
 	} {
 		for _, name := range group.names {
-			info, err := os.Lstat(filepath.Join(r.gitDir, name))
+			info, err := os.Lstat(filepath.Join(group.base, name))
 			if err != nil {
 				return fmt.Errorf("%w: Git metadata %s: %v", ErrUnsafe, name, err)
 			}
@@ -83,8 +160,8 @@ func (r *Repository) checkLayout() error {
 			}
 		}
 	}
-	for _, name := range []string{"commondir", "objects/info/alternates", "info/grafts"} {
-		_, err := os.Lstat(filepath.Join(r.gitDir, name))
+	for _, name := range []string{"objects/info/alternates", "info/grafts"} {
+		_, err := os.Lstat(filepath.Join(r.commonDir, name))
 		if !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("%w: unexpected Git metadata at %s", ErrUnsafe, name)
 		}
@@ -93,23 +170,50 @@ func (r *Repository) checkLayout() error {
 }
 
 func (r *Repository) checkConfig(ctx context.Context, worktree bool) error {
-	args := []string{"config", "--file", filepath.Join(r.gitDir, "config"), "--no-includes", "--null", "--list"}
+	args := []string{"config", "--file", filepath.Join(r.commonDir, "config"), "--no-includes", "--null", "--list"}
 	out, err := r.run(ctx, 1<<20, args...)
 	if err != nil {
 		return err
 	}
+	var bare bool
 	for config := range strings.SplitSeq(string(out), "\x00") {
-		key, _, _ := strings.Cut(config, "\n")
+		key, value, hasValue := strings.Cut(config, "\n")
 		key = strings.ToLower(key)
 		switch {
-		case key == "include.path", strings.HasPrefix(key, "includeif."),
-			key == "core.worktree", key == "extensions.worktreeconfig":
+		case key == "core.bare":
+			switch strings.ToLower(value) {
+			case "true", "yes", "on", "1":
+				bare = true
+			case "", "false", "no", "off", "0":
+				bare = !hasValue
+			default:
+				return fmt.Errorf("%w: invalid core.bare value", ErrUnsafe)
+			}
+		case key == "core.worktree":
+			if !hasValue || !r.matchesWorktree(value) {
+				return fmt.Errorf("%w: core.worktree does not match the selected worktree", ErrUnsafe)
+			}
+		case key == "include.path", strings.HasPrefix(key, "includeif."), key == "extensions.worktreeconfig":
 			return fmt.Errorf("%w: %s", ErrUnsafe, key)
 		case worktree && strings.HasPrefix(key, "filter."):
 			return fmt.Errorf("%w: external filter configuration (%s)", ErrUnsafe, key)
 		}
 	}
+	if bare && r.gitDir == r.commonDir {
+		return fmt.Errorf("%w: bare repository", ErrUnsafe)
+	}
 	return nil
+}
+
+func (r *Repository) matchesWorktree(value string) bool {
+	if value == "" || r.gitDir == filepath.Join(r.root, ".git") {
+		return false
+	}
+	if !filepath.IsAbs(value) {
+		value = filepath.Join(r.gitDir, value)
+	}
+	resolved, err := filepath.EvalSymlinks(value)
+	return err == nil && resolved == r.root
 }
 
 func (r *Repository) Resolve(ctx context.Context, revision string) (string, string, error) {
@@ -119,6 +223,59 @@ func (r *Repository) Resolve(ctx context.Context, revision string) (string, stri
 	} else if !r.ValidOID(ref) {
 		return "", "", fmt.Errorf("%w: expected a full %s commit ID", ErrUnavailable, r.Format)
 	}
+	return r.resolve(ctx, ref, revision)
+}
+
+func (r *Repository) ResolveRef(ctx context.Context, ref string) (string, error) {
+	if !strings.HasPrefix(ref, "refs/heads/") && !strings.HasPrefix(ref, "refs/remotes/") {
+		return "", fmt.Errorf("%w: expected a full local branch reference", ErrUnsafe)
+	}
+	if _, err := r.run(ctx, 1024, "check-ref-format", ref); err != nil {
+		return "", err
+	}
+	out, err := r.inRepo(ctx, 256, "show-ref", "--verify", "--hash", "--", ref)
+	if err != nil {
+		return "", err
+	}
+	id := strings.TrimSpace(string(out))
+	commit, _, err := r.Resolve(ctx, id)
+	return commit, err
+}
+
+// Branch returns an empty name for detached HEAD.
+func (r *Repository) Branch(ctx context.Context) (string, error) {
+	out, err := r.inRepo(ctx, 4096, "symbolic-ref", "--quiet", "--no-recurse", "HEAD")
+	if exitStatus(err, 1) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	ref, ok := strings.CutPrefix(strings.TrimSpace(string(out)), "refs/heads/")
+	if !ok || ref == "" {
+		return "", fmt.Errorf("%w: HEAD points outside refs/heads", ErrUnsafe)
+	}
+	return ref, nil
+}
+
+func (r *Repository) Unborn(ctx context.Context) (bool, error) {
+	branch, err := r.Branch(ctx)
+	if err != nil || branch == "" {
+		return false, err
+	}
+	_, err = r.inRepo(ctx, 1024, "show-ref", "--exists", "refs/heads/"+branch)
+	if exitStatus(err, 2) {
+		return true, nil
+	}
+	return false, err
+}
+
+func exitStatus(err error, code int) bool {
+	var exit *exec.ExitError
+	return errors.As(err, &exit) && exit.ExitCode() == code
+}
+
+func (r *Repository) resolve(ctx context.Context, ref, revision string) (string, string, error) {
 	out, err := r.inRepo(ctx, 256, "rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
 	if err != nil {
 		return "", "", err
@@ -161,6 +318,16 @@ func (r *Repository) Blob(ctx context.Context, oid string, limit int) ([]byte, e
 }
 
 func (r *Repository) Root() string { return r.root }
+
+func (r *Repository) IsMetadata(dir string) bool {
+	for _, base := range []string{r.gitDir, r.commonDir} {
+		rel, err := filepath.Rel(base, dir)
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, "../") {
+			return true
+		}
+	}
+	return false
+}
 
 func (r *Repository) IndexGitlinks(ctx context.Context) (map[string]string, error) {
 	data, err := r.inRepo(ctx, 8<<20, "ls-files", "--cached", "--stage", "-z", "--")
@@ -237,7 +404,7 @@ func (r *Repository) run(ctx context.Context, limit int, args ...string) ([]byte
 	case stdout.exceeded || stderr.exceeded:
 		return nil, ErrLimit
 	case err != nil:
-		return nil, fmt.Errorf("%w: %v: %s", ErrUnavailable, err, strings.TrimSpace(stderr.buf.String()))
+		return nil, fmt.Errorf("%w: %w: %s", ErrUnavailable, err, strings.TrimSpace(stderr.buf.String()))
 	default:
 		return stdout.buf.Bytes(), nil
 	}

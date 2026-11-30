@@ -53,6 +53,7 @@ type Identity struct {
 
 type SnapshotReader interface {
 	ReadFile(ctx context.Context, name string) (Content, error)
+	ReadFileLimit(ctx context.Context, name string, limit int) (Content, error)
 	Stat(ctx context.Context, name string) (Entry, error)
 	Walk(ctx context.Context, root string, visit func(Entry) error) error
 	Identity() Identity
@@ -90,6 +91,9 @@ func walk(
 			return ErrLimit
 		}
 		if err := visit(entry); err != nil {
+			if err == fs.SkipDir && entry.Kind == Directory {
+				return nil
+			}
 			return err
 		}
 		if entry.Kind != Directory {

@@ -2,21 +2,18 @@
 
 KET 是面向开发者、编码 Agent 和 CI 的知识工程工具包。它用 Git 管理项目知识，让研发任务能按固定版本读取上下文、校验知识记录并追溯来源。
 
-当前处于阶段 0，已有 Go 原型和可重复测试，覆盖以下能力。
+MVP-A 提供 `setup`、`doctor`、`task init`、基础 `validate` 和任务 `context`。Knowledge Skill 与 Development Skill 随 CLI 分发，覆盖初始知识建设、能力索引、研发取证和任务收尾。
 
-- 固定 Git 提交与工作树的独立读取
-- Git 离线读取和外部程序执行控制
-- 文件与目录的原子发布，以及并发配置更新
-- 基于 JSON Schema Draft 2020-12 的数据校验
-
-首批 CLI 命令和 Agent Skills 计划在 MVP-A 交付。
-
-## 运行测试
+## 构建与验证
 
 需要 macOS 或 Linux、Go 1.27.4 或更新版本，以及支持 `--no-lazy-fetch` 的 Git。
 
 ```sh
+go build -o /path/on/PATH/ket ./cmd/ket
+ket --help
 go test -count=1 ./...
 ```
 
-测试覆盖范围、Linux 容器复跑步骤和性能基线见[阶段 0 验证报告](docs/stage-0.md)。
+在已有 Git 项目中使用，参见[快速开始](docs/quick-start.md)。底层离线读取、文件安全和 Schema 验证见[阶段 0 报告](docs/stage-0.md)。
+
+已执行的回归、性能数据和真实仓库试点见 [MVP-A 验证记录](docs/mvp-a.md)。

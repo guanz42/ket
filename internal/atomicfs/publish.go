@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -36,8 +37,34 @@ func Open(parent string) (*Directory, error) {
 	if err != nil {
 		return nil, err
 	}
+	return ownedDirectory(dir)
+}
+
+func OpenCanonical(parent string) (*Directory, error) {
+	if !filepath.IsAbs(parent) {
+		return nil, fs.ErrInvalid
+	}
+	dir, err := os.Open("/")
+	if err != nil {
+		return nil, err
+	}
+	for part := range strings.SplitSeq(strings.TrimPrefix(filepath.Clean(parent), "/"), "/") {
+		if part == "" {
+			continue
+		}
+		next, err := openDirectory(dir, part)
+		dir.Close()
+		if err != nil {
+			return nil, err
+		}
+		dir = next
+	}
+	return ownedDirectory(dir)
+}
+
+func ownedDirectory(dir *os.File) (*Directory, error) {
 	var stat unix.Stat_t
-	err = unix.Fstat(int(dir.Fd()), &stat)
+	err := unix.Fstat(int(dir.Fd()), &stat)
 	if err == nil && (stat.Uid != uint32(os.Geteuid()) || stat.Mode&0o022 != 0) {
 		err = fmt.Errorf("%w: publication directory must be owned by the user and not writable by others", ErrUnsafe)
 	}
@@ -46,6 +73,59 @@ func Open(parent string) (*Directory, error) {
 		return nil, err
 	}
 	return &Directory{dir: dir}, nil
+}
+
+func openDirectory(parent *os.File, name string) (*os.File, error) {
+	flags := unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC
+	fd, err := unix.Openat(int(parent.Fd()), name, flags, 0)
+	if errors.Is(err, unix.ENOTDIR) || errors.Is(err, unix.ELOOP) {
+		err = ErrUnsafe
+	}
+	if err != nil {
+		return nil, &fs.PathError{Op: "open publication directory", Path: name, Err: err}
+	}
+	return os.NewFile(uintptr(fd), name), nil
+}
+
+// Subdirectory traverses one component at a time and keeps publication relative to open descriptors.
+func (d *Directory) Subdirectory(name string, create bool) (*Directory, error) {
+	if !pathguard.Valid(name) {
+		return nil, fs.ErrInvalid
+	}
+	if name == "." {
+		dir, err := openDirectory(d.dir, ".")
+		if err != nil {
+			return nil, err
+		}
+		return ownedDirectory(dir)
+	}
+	current := d
+	for part := range strings.SplitSeq(name, "/") {
+		dir, err := openDirectory(current.dir, part)
+		if create && errors.Is(err, fs.ErrNotExist) {
+			err = unix.Mkdirat(int(current.dir.Fd()), part, 0o755)
+			if err == nil || errors.Is(err, fs.ErrExist) {
+				dir, err = openDirectory(current.dir, part)
+			}
+		}
+		if current != d {
+			current.Close()
+		}
+		if err != nil {
+			return nil, err
+		}
+		var stat unix.Stat_t
+		err = unix.Fstatat(int(dir.Fd()), ".git", &stat, unix.AT_SYMLINK_NOFOLLOW)
+		if !errors.Is(err, fs.ErrNotExist) {
+			dir.Close()
+			return nil, fmt.Errorf("%w: cannot publish through a Git boundary at %q", ErrUnsafe, name)
+		}
+		current, err = ownedDirectory(dir)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return current, nil
 }
 
 func (d *Directory) Close() error { return d.dir.Close() }
