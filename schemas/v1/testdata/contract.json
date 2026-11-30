@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "contract_id": "points_ledger",
+  "document": "points_ledger.md",
+  "kind": "data_table",
+  "status": "recorded",
+  "provenance": "written",
+  "tables": [
+    {
+      "name": "points_ledger",
+      "description": "Immutable accrual and redemption ledger for subscription points"
+    },
+    {
+      "name": "points_balance"
+    }
+  ],
+  "owner_repository": "main",
+  "owners": ["@alice", "@bob"],
+  "declared_writers": [
+    {
+      "repository_id": "main",
+      "paths": ["internal/points/store.go", "db/migrations/**"]
+    }
+  ],
+  "declared_readers": [
+    {
+      "repository_id": "reporting"
+    },
+    {
+      "repository_id": "main",
+      "paths": []
+    }
+  ],
+  "capabilities": ["subscription-points"],
+  "change_rules": "Additive columns only; breaking changes require 2-release deprecation and reporting owner sign-off.",
+  "verified_against": [
+    {
+      "repository_id": "main",
+      "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "verified_on": "2026-11-30"
+    }
+  ]
+}
