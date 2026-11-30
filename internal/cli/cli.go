@@ -26,6 +26,7 @@ Usage: ket [--root DIR] <command> [options]
   repo list [--repo-path ID=ABS_PATH]
   repo unbind ID
   impact --base REV [--repo ID] [--head REV | --worktree] [--knowledge-rev SHA]
+                    [--search-repo ID] [--rev ID=SHA] [--no-table-impact]
                     [--repo-path ID=ABS_PATH]
   scan [--knowledge-rev SHA] [--contract ID] [--table NAME] [--repo ID] [--discover]
        [--rev ID=SHA] [--repo-path ID=ABS_PATH]
@@ -51,7 +52,8 @@ type options struct {
 	repoPaths                                                 map[string]string
 	repoRevs                                                  map[string]string
 	scanContracts, scanTables, scanRepos                      []string
-	replace, scanWorktree, scanDiscover                       bool
+	searchRepos                                               []string
+	replace, scanWorktree, scanDiscover, noTableImpact        bool
 }
 
 type invocation struct {
@@ -180,8 +182,19 @@ func (a *invocation) command(args []string) {
 	case "repo unbind":
 	case "impact":
 		a.diffFlags(flags)
+		a.repoRevFlag(flags)
 		flags.StringVar(&a.revision, "knowledge-rev", "", "")
 		flags.BoolVar(&a.scanWorktree, "worktree", false, "")
+		flags.BoolVar(&a.noTableImpact, "no-table-impact", false, "")
+		flags.Var(&stringSliceFlag{
+			values: &a.searchRepos,
+			validate: func(v string) error {
+				if !validRepoID(v) {
+					return fmt.Errorf("invalid repository ID %q", v)
+				}
+				return nil
+			},
+		}, "search-repo", "")
 	case "scan":
 		a.repoPathFlag(flags)
 		a.repoRevFlag(flags)

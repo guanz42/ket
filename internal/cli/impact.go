@@ -55,10 +55,13 @@ type impactUnknown struct {
 }
 
 type impactAnalysis struct {
-	result map[string]any
-	base   string
-	head   string
-	paths  []string
+	result  map[string]any
+	repoID  string
+	base    string
+	head    string
+	paths   []string
+	repo    *gitlocal.Repository
+	changes []gitlocal.Change
 }
 
 func (a *invocation) diffFlags(flags *flag.FlagSet) {
@@ -100,7 +103,17 @@ func (a *invocation) impact() {
 		}
 		a.repoID = cfg.Repositories[0].ID
 	}
-	analysis, _ := a.analyzeImpact(p, cfg, tree)
+	if !a.noTableImpact && !a.validateTableImpactFlags(cfg) {
+		return
+	}
+	analysis, complete := a.analyzeImpact(p, cfg, tree)
+	var tableImpact *tableImpactResult
+	if complete && !a.noTableImpact && cfg.hasTableSources() {
+		tableImpact = a.analyzeTableImpact(p, cfg, tree, analysis)
+		if tableImpact != nil {
+			analysis.result["table_impact"] = tableImpact
+		}
+	}
 	a.response.Result = analysis.result
 	if analysis.result != nil {
 		coverage, complete := analysis.result["mapping_coverage"].(string)
@@ -112,6 +125,9 @@ func (a *invocation) impact() {
 			a.repoID, len(analysis.paths), coverage)
 		for _, item := range analysis.result["candidate_impacts"].([]candidateImpact) {
 			fmt.Fprintf(&body, "%s\t%s\n", item.Type, item.ID)
+		}
+		if tableText := formatTableImpactText(tableImpact); tableText != "" {
+			body.WriteString(tableText)
 		}
 		a.body = body.String()
 	}
@@ -172,7 +188,7 @@ func (a *invocation) analyzeImpact(
 	}
 
 	changes, diffErr := repo.Changes(ctx, base, head, a.scanWorktree)
-	analysis := impactAnalysis{result: result, base: base, head: head}
+	analysis := impactAnalysis{result: result, repoID: entry.ID, base: base, head: head, repo: repo, changes: changes}
 	complete := a.mapChanges(&analysis, cfg, changes)
 	if diffErr != nil {
 		a.problem(2, "KET_IMPACT_INCOMPLETE", "", fmt.Errorf("repository %q: %w", entry.ID, diffErr))
