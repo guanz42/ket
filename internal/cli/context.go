@@ -15,11 +15,13 @@ import (
 )
 
 const (
-	contextFiles    = 256
-	contextDepth    = 8
-	contextFileSize = 256 << 10
-	contextReadSize = 2 << 20
-	contextBodySize = 256 << 10
+	contextFiles        = 256
+	contextDepth        = 8
+	contextFileSize     = 256 << 10
+	contextReadSize     = 2 << 20
+	contextBodySize     = 256 << 10
+	contextMetaFiles    = 4096
+	contextMetaReadSize = 16 << 20
 )
 
 var errContextLimit = errors.New("context resource limit")
@@ -132,6 +134,8 @@ type contextSelection struct {
 	omittedCount             int
 	readBytes                int
 	documentCount            int
+	metaReadBytes            int
+	metaFileCount            int
 	limited                  bool
 }
 
@@ -546,7 +550,7 @@ func (s *contextSelection) loadDecisions() {
 		return
 	}
 	start, count := len(s.response.Diagnostics), s.omittedCount
-	s.decisionsByPath = s.decisions(s.fixed.reader, s.fixed.cfg, s.read)
+	s.decisionsByPath = s.decisions(s.fixed.reader, s.fixed.cfg, s.readMeta)
 	s.currentDecisionsComplete = count == s.omittedCount && len(s.response.Diagnostics) == start
 	if s.anchor == nil {
 		return
@@ -556,7 +560,7 @@ func (s *contextSelection) loadDecisions() {
 	} else {
 		probe := &invocation{Context: s.Context, contracts: s.contracts}
 		count := s.omittedCount
-		s.anchorDecisions = probe.decisions(s.anchor, s.anchorCfg, s.read)
+		s.anchorDecisions = probe.decisions(s.anchor, s.anchorCfg, s.readMeta)
 		if probe.code != 0 || s.omittedCount != count {
 			s.anchorDecisions = nil
 			s.review("KET_PUBLIC_ANCHOR_UNAVAILABLE", "", "could not verify decision lifecycles at the public commit")
@@ -583,7 +587,7 @@ func (s *contextSelection) loadContextRules() {
 		if len(parts) != 2 || !idPattern.MatchString(parts[0]) || !ruleMetaPattern.MatchString(parts[1]) {
 			return nil
 		}
-		data, err := s.read(s.fixed.reader, entry.Path)
+		data, err := s.readMeta(s.fixed.reader, entry.Path)
 		if err != nil {
 			if !errors.Is(err, errContextLimit) {
 				s.readProblem(entry.Path, err)
@@ -628,7 +632,7 @@ func (s *contextSelection) loadContextContracts() {
 		if entry.Kind != snapshot.File || s.fixed.cfg.historical(entry.Path) || !strings.HasSuffix(entry.Path, ".meta.json") {
 			return nil
 		}
-		data, err := s.read(s.fixed.reader, entry.Path)
+		data, err := s.readMeta(s.fixed.reader, entry.Path)
 		if err != nil {
 			if !errors.Is(err, errContextLimit) {
 				s.readProblem(entry.Path, err)
@@ -668,7 +672,7 @@ func (s *contextSelection) loadContextQuestions() {
 		if entry.Kind != snapshot.File || s.fixed.cfg.historical(entry.Path) || !strings.HasSuffix(entry.Path, ".meta.json") {
 			return nil
 		}
-		data, err := s.read(s.fixed.reader, entry.Path)
+		data, err := s.readMeta(s.fixed.reader, entry.Path)
 		if err != nil {
 			if !errors.Is(err, errContextLimit) {
 				s.readProblem(entry.Path, err)
@@ -970,6 +974,19 @@ func isAuthoritativeContract(c dataContract) bool {
 		len(c.Owners) > 0
 }
 
+func isAuthoritativeDecision(dec decision) bool {
+	if dec.Status != "accepted" {
+		return false
+	}
+	if dec.Provenance == "code_derived" || dec.Provenance == "ai_draft" {
+		return false
+	}
+	if dec.kind() == "product" && dec.Provenance != "written" && dec.Provenance != "oral_recorded" {
+		return false
+	}
+	return true
+}
+
 func (s *contextSelection) classifyDirect(item *contextItem) {
 	switch item.Category {
 	case "capability_rule":
@@ -995,7 +1012,7 @@ func (s *contextSelection) classifyDirect(item *contextItem) {
 	case "decision":
 		dec, ok := s.decisionsByPath[item.Path]
 		if ok && dec.Status == "accepted" {
-			if dec.Provenance == "code_derived" || dec.Provenance == "ai_draft" {
+			if !isAuthoritativeDecision(dec) {
 				item.EligibilityWhy = candidateReason(dec.Status, dec.Provenance, "decision")
 			} else {
 				item.Eligibility = "PUBLIC_ELIGIBLE"
@@ -1048,6 +1065,11 @@ func (s *contextSelection) classifyWithAnchor(item *contextItem) {
 				return
 			}
 			item.Eligibility, item.EligibilityWhy = "PUBLIC_ELIGIBLE", "same_content_in_public_anchor"
+			return
+		}
+	case "decision":
+		if dec, ok := s.decisionsByPath[item.Path]; ok && !isAuthoritativeDecision(dec) {
+			item.EligibilityWhy = candidateReason(dec.Status, dec.Provenance, "decision")
 			return
 		}
 	case "question":
@@ -1230,6 +1252,21 @@ func (s *contextSelection) matchesIndexes(name string) bool {
 }
 
 func (s *contextSelection) read(r snapshot.SnapshotReader, name string) (snapshot.Content, error) {
+	return s.readBudgeted(r, name, contextFiles, contextReadSize, &s.documentCount, &s.readBytes)
+}
+
+func (s *contextSelection) readMeta(r snapshot.SnapshotReader, name string) (snapshot.Content, error) {
+	return s.readBudgeted(r, name, contextMetaFiles, contextMetaReadSize, &s.metaFileCount, &s.metaReadBytes)
+}
+
+func (s *contextSelection) readBudgeted(
+	r snapshot.SnapshotReader,
+	name string,
+	maxFiles int,
+	maxTotalBytes int,
+	fileCount *int,
+	readBytes *int,
+) (snapshot.Content, error) {
 	cache := s.reads[r]
 	if cache == nil {
 		cache = map[string]contextRead{}
@@ -1238,21 +1275,21 @@ func (s *contextSelection) read(r snapshot.SnapshotReader, name string) (snapsho
 	if old, ok := cache[name]; ok {
 		return old.content, old.err
 	}
-	limit := min(contextFileSize, contextReadSize-s.readBytes)
-	if limit <= 0 || s.documentCount >= contextFiles {
+	limit := min(contextFileSize, maxTotalBytes-*readBytes)
+	if limit <= 0 || *fileCount >= maxFiles {
 		s.omit(name, "read_budget")
 		return snapshot.Content{}, errContextLimit
 	}
 	content, err := r.ReadFileLimit(s, name, limit)
 	if errors.Is(err, snapshot.ErrLimit) {
-		s.documentCount++
-		s.readBytes += limit
+		*fileCount++
+		*readBytes += limit
 		s.omit(name, "file_size_or_total_read_budget")
 		err = errContextLimit
 	}
 	if err == nil {
-		s.documentCount++
-		s.readBytes += len(content.Bytes)
+		*fileCount++
+		*readBytes += len(content.Bytes)
 	}
 	cache[name] = contextRead{content: content, err: err}
 	return content, err

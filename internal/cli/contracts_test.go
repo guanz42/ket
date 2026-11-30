@@ -533,3 +533,48 @@ func TestValidateCustomContractsDirectory(t *testing.T) {
 		t.Fatalf("custom dir baseline contracts check = %s, want PASS (%+v)", got, r.Diagnostics)
 	}
 }
+
+func TestContractsIgnoreLegacyPathsForMetadata(t *testing.T) {
+	root := setupContractProject(t, "sha1")
+	const dir = "knowledge/contracts/data"
+	sha40 := strings.Repeat("a", 40)
+
+	editJSON(t, root, configFile, func(c map[string]any) {
+		c["policy"].(map[string]any)["legacy_paths"] = []string{dir + "/legacy/**"}
+	})
+	writeContract(t, root, dir, "points_ledger", validContractMeta("points_ledger", "points_ledger", sha40), "# Points Ledger\n")
+	// Legacy contract metadata with invalid JSON and legacy markdown: must be ignored by Pass 1 and loadContracts.
+	testgit.Write(t, root, dir+"/legacy/old_contract.meta.json", "{not valid json")
+	testgit.Write(t, root, dir+"/legacy/old_contract.md", "# Legacy Contract\n")
+	commit(t, root, "contracts with legacy path")
+
+	r, _ := run(t, root, 0, "validate", "--json")
+	if got := contractCheckStatus(t, r, "contracts"); got != "WARN" {
+		t.Fatalf("contracts check = %s, want WARN for legacy markdown only (diagnostics: %+v)", got, r.Diagnostics)
+	}
+	if !contractHasDiagnostic(r, "KET_LEGACY_UNVERIFIED", "WARNING") {
+		t.Fatalf("expected WARNING KET_LEGACY_UNVERIFIED, got %+v", r.Diagnostics)
+	}
+	if contractHasDiagnostic(r, "KET_SCHEMA_INVALID", "") {
+		t.Fatalf("legacy .meta.json should have been ignored, got %+v", r.Diagnostics)
+	}
+
+	// ket scan uses loadContracts and must also ignore legacy .meta.json files.
+	rScan, _ := run(t, root, 0, "scan", "--repo", "main", "--json")
+	if contractHasDiagnostic(rScan, "KET_SCHEMA_INVALID", "") {
+		t.Fatalf("loadContracts should ignore legacy .meta.json, got %+v", rScan.Diagnostics)
+	}
+}
+
+func TestValidateContractsCaseInsensitiveDuplicateTable(t *testing.T) {
+	root := setupContractProject(t, "sha1")
+	const dir = "knowledge/contracts/data"
+	sha40 := strings.Repeat("a", 40)
+
+	writeContract(t, root, dir, "points_ledger", validContractMeta("points_ledger", "points_ledger", sha40), "# Points Ledger\n")
+	writeContract(t, root, dir, "points_upper", validContractMeta("points_upper", "POINTS_LEDGER", sha40), "# Points Upper\n")
+
+	r, _ := run(t, root, 1, "validate", "--json")
+	expectDiagnostic(t, r, "KET_CONTRACT_INVALID")
+}
+

@@ -230,11 +230,15 @@ func (e *tableExtractor) extractTables(data []byte) []string {
 	if !isTextContent(data) {
 		return nil
 	}
-	seen := map[string]bool{}
+	seen := map[string]string{}
 	add := func(raw string) {
 		name := normalizeExtractedTable(raw)
-		if name != "" && !sqlKeywords[strings.ToLower(name)] {
-			seen[name] = true
+		lower := strings.ToLower(name)
+		if name == "" || sqlKeywords[lower] {
+			return
+		}
+		if prev, exists := seen[lower]; !exists || name < prev {
+			seen[lower] = name
 		}
 	}
 
@@ -263,7 +267,30 @@ func (e *tableExtractor) extractTables(data []byte) []string {
 			}
 		}
 	}
-	return sortedKeys(seen)
+	out := make([]string, 0, len(seen))
+	for _, name := range seen {
+		out = append(out, name)
+	}
+	slices.Sort(out)
+	return out
+}
+
+type contractTableEntry struct {
+	contract      dataContract
+	canonicalName string
+}
+
+func indexContractsByTable(contracts []dataContract) map[string]contractTableEntry {
+	index := make(map[string]contractTableEntry, len(contracts))
+	for _, c := range contracts {
+		for _, tbl := range c.Tables {
+			key := strings.ToLower(tbl.Name)
+			if _, exists := index[key]; !exists {
+				index[key] = contractTableEntry{contract: c, canonicalName: tbl.Name}
+			}
+		}
+	}
+	return index
 }
 
 func (e *tableExtractor) lineMatchesExtra(line, table string) bool {
@@ -614,13 +641,10 @@ func (a *invocation) scan() {
 		return
 	}
 	contractsByID := make(map[string]dataContract, len(contracts))
-	contractByTable := map[string]dataContract{}
 	for _, c := range contracts {
 		contractsByID[c.ID] = c
-		for _, tbl := range c.Tables {
-			contractByTable[tbl.Name] = c
-		}
 	}
+	contractByTable := indexContractsByTable(contracts)
 	for _, cid := range a.scanContracts {
 		if _, exists := contractsByID[cid]; !exists {
 			a.problem(1, "KET_CONTRACT_UNKNOWN", configFile, fmt.Errorf("unknown contract %q", cid))
@@ -644,22 +668,32 @@ func (a *invocation) scan() {
 	states, omitted := a.planScanRepositories(ctx, cfg, res, targetRepos, limits)
 
 	// Phase 2: build target table set (contracts, --contract, --table, --discover).
-	targetTableSet := map[string]bool{}
+	targetTablesByLower := map[string]string{}
+	addTargetTable := func(name string) {
+		lower := strings.ToLower(name)
+		if ce, declared := contractByTable[lower]; declared {
+			targetTablesByLower[lower] = ce.canonicalName
+			return
+		}
+		if _, exists := targetTablesByLower[lower]; !exists {
+			targetTablesByLower[lower] = name
+		}
+	}
 	explicitSelection := len(a.scanContracts) > 0 || len(a.scanTables) > 0
 	if !explicitSelection {
 		for _, c := range contracts {
 			for _, tbl := range c.Tables {
-				targetTableSet[tbl.Name] = true
+				addTargetTable(tbl.Name)
 			}
 		}
 	}
 	for _, cid := range a.scanContracts {
 		for _, tbl := range contractsByID[cid].Tables {
-			targetTableSet[tbl.Name] = true
+			addTargetTable(tbl.Name)
 		}
 	}
 	for _, name := range a.scanTables {
-		targetTableSet[name] = true
+		addTargetTable(name)
 	}
 
 	if a.scanDiscover {
@@ -682,7 +716,7 @@ func (a *invocation) scan() {
 				}
 				err := st.repo.ReadBlobs(ctx, sourceBlobs, limits.MaxFileBytes, func(_ gitlocal.TreeBlob, data []byte) error {
 					for _, tbl := range extractor.extractTables(data) {
-						targetTableSet[tbl] = true
+						addTargetTable(tbl)
 					}
 					return nil
 				})
@@ -699,7 +733,11 @@ func (a *invocation) scan() {
 		}
 	}
 
-	targetTables := sortedKeys(targetTableSet)
+	targetTables := make([]string, 0, len(targetTablesByLower))
+	for _, name := range targetTablesByLower {
+		targetTables = append(targetTables, name)
+	}
+	slices.Sort(targetTables)
 
 	// Phase 3: scan planned blobs across all readable target repos for all target tables.
 	matchesByTable := a.scanPlannedRepositories(ctx, cfg, extractor, states, targetTables, limits, &omitted)
@@ -719,16 +757,9 @@ func (a *invocation) scan() {
 		if matches == nil {
 			matches = []scanTableMatch{}
 		}
-		slices.SortFunc(matches, func(x, y scanTableMatch) int {
-			return cmp.Or(
-				strings.Compare(x.RepositoryID, y.RepositoryID),
-				strings.Compare(x.Path, y.Path),
-				strings.Compare(x.Classification, y.Classification),
-				cmp.Compare(x.Line, y.Line),
-			)
-		})
+		sortScanTableMatches(matches)
 
-		contract, declared := contractByTable[name]
+		ce, declared := contractByTable[strings.ToLower(name)]
 		tblRes := scanTableResult{
 			Name:            name,
 			Declared:        declared,
@@ -738,6 +769,7 @@ func (a *invocation) scan() {
 			Discrepancies:   []scanDiscrepancy{},
 		}
 		if declared {
+			contract := ce.contract
 			cid := contract.ID
 			tblRes.ContractID = &cid
 			tblRes.DeclaredWriters = normalizeDeclaredAccess(contract.DeclaredWriters)
@@ -749,14 +781,7 @@ func (a *invocation) scan() {
 		tableResults = append(tableResults, tblRes)
 	}
 
-	slices.SortFunc(omitted, func(x, y scanOmission) int {
-		return cmp.Or(
-			strings.Compare(x.RepositoryID, y.RepositoryID),
-			strings.Compare(x.Scope, y.Scope),
-			strings.Compare(x.Reason, y.Reason),
-			strings.Compare(x.Path, y.Path),
-		)
-	})
+	sortScanOmissions(omitted)
 
 	knowledgeRev := tree.Identity().Revision
 	a.response.Result = map[string]any{
@@ -869,6 +894,7 @@ func (a *invocation) planScanRepositories(
 
 		state.summary.Scanned = true
 		complete := true
+		repoBudgetHit := false
 		if unsafeCount > 0 {
 			complete = false
 			omitted = append(omitted, scanOmission{
@@ -883,6 +909,7 @@ func (a *invocation) planScanRepositories(
 			if b.Size > limits.MaxFileBytes {
 				complete = false
 				budgetHit = true
+				repoBudgetHit = true
 				omitted = append(omitted, scanOmission{
 					RepositoryID: decl.ID, Scope: "file", Path: b.Path, Reason: "max_file_bytes",
 					Detail: fmt.Sprintf("file size %d exceeds max_file_bytes %d", b.Size, limits.MaxFileBytes),
@@ -892,6 +919,7 @@ func (a *invocation) planScanRepositories(
 			if remainingFiles <= 0 {
 				complete = false
 				budgetHit = true
+				repoBudgetHit = true
 				omitted = append(omitted, scanOmission{
 					RepositoryID: decl.ID, Scope: "files", Count: len(candidates) - i, Reason: "max_files",
 					Detail: fmt.Sprintf("reached max_files limit %d", limits.MaxFiles),
@@ -901,6 +929,7 @@ func (a *invocation) planScanRepositories(
 			if b.Size > remainingBytes {
 				complete = false
 				budgetHit = true
+				repoBudgetHit = true
 				omitted = append(omitted, scanOmission{
 					RepositoryID: decl.ID, Scope: "files", Count: len(candidates) - i, Reason: "max_total_bytes",
 					Detail: fmt.Sprintf("reached max_total_bytes limit %d", limits.MaxTotalBytes),
@@ -918,7 +947,11 @@ func (a *invocation) planScanRepositories(
 		state.summary.FilesScanned = len(planned)
 		state.summary.BytesScanned = repoBytes
 		if !complete && state.summary.Reason == "" {
-			state.summary.Reason = "budget_exceeded"
+			if repoBudgetHit {
+				state.summary.Reason = "budget_exceeded"
+			} else if unsafeCount > 0 {
+				state.summary.Reason = "unsafe_path"
+			}
 		}
 		states = append(states, state)
 	}

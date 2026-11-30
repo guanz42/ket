@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"path"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -281,9 +280,7 @@ func (v *validation) validateQuestionDueDates() {
 		return
 	}
 	v.runCheck("question_due_dates", func() {
-		ids := sortedKeys(v.questions)
-		slices.Sort(ids)
-		for _, id := range ids {
+		for _, id := range sortedKeys(v.questions) {
 			q := v.questions[id]
 			if q.Status != "open" || q.Due == "" {
 				continue

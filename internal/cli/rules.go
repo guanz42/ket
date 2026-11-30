@@ -31,12 +31,6 @@ type ruleSourceRef struct {
 	Note string `json:"note,omitempty"`
 }
 
-type ruleVerifiedAgainst struct {
-	RepositoryID string `json:"repository_id"`
-	Revision     string `json:"revision"`
-	VerifiedOn   string `json:"verified_on"`
-}
-
 type ruleScenario struct {
 	ID         string            `json:"id"`
 	Status     string            `json:"status"`
@@ -47,21 +41,21 @@ type ruleScenario struct {
 }
 
 type capabilityRule struct {
-	SchemaVersion           int                   `json:"schema_version"`
-	Document                string                `json:"document"`
-	Capability              string                `json:"capability"`
-	Owners                  []string              `json:"owners"`
-	Status                  string                `json:"status"`
-	Provenance              string                `json:"provenance"`
-	Sources                 []ruleSourceRef       `json:"sources,omitempty"`
-	InteractingCapabilities []string              `json:"interacting_capabilities,omitempty"`
-	Contracts               []string              `json:"contracts,omitempty"`
-	VerifiedAgainst         []ruleVerifiedAgainst `json:"verified_against,omitempty"`
-	CoverageCheck           bool                  `json:"coverage_check,omitempty"`
-	Dimensions              map[string][]string   `json:"dimensions,omitempty"`
-	Scenarios               []ruleScenario        `json:"scenarios,omitempty"`
-	Path                    string                `json:"-"`
-	Metadata                string                `json:"-"`
+	SchemaVersion           int                 `json:"schema_version"`
+	Document                string              `json:"document"`
+	Capability              string              `json:"capability"`
+	Owners                  []string            `json:"owners"`
+	Status                  string              `json:"status"`
+	Provenance              string              `json:"provenance"`
+	Sources                 []ruleSourceRef     `json:"sources,omitempty"`
+	InteractingCapabilities []string            `json:"interacting_capabilities,omitempty"`
+	Contracts               []string            `json:"contracts,omitempty"`
+	VerifiedAgainst         []verifiedAgainst   `json:"verified_against,omitempty"`
+	CoverageCheck           bool                `json:"coverage_check,omitempty"`
+	Dimensions              map[string][]string `json:"dimensions,omitempty"`
+	Scenarios               []ruleScenario      `json:"scenarios,omitempty"`
+	Path                    string              `json:"-"`
+	Metadata                string              `json:"-"`
 }
 
 func ruleHasCapability(cfg configuration, id string) bool {

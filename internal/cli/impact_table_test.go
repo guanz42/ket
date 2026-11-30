@@ -620,3 +620,147 @@ func TestImpactTableEdgeCasesNonMatchingBinaryAlterRenameAndPinnedKnowledge(t *t
 	expectDiagnostic(t, rEdge, "KET_IMPACT_TABLE_UNKNOWN")
 }
 
+func TestImpactAndPRValidateInvalidRevWithoutExtractedTables(t *testing.T) {
+	fx := setupImpactTableFixture(t)
+	badSHA := strings.Repeat("d", 40)
+
+	testgit.Write(t, fx.backendDir, "README.md", "v1\n")
+	base := commit(t, fx.backendDir, "base")
+
+	// 1. Non-table-source diff (no sourceChanges) with invalid --rev -> exit 2, KET_GIT_REV_UNAVAILABLE, partial results kept.
+	testgit.Write(t, fx.backendDir, "README.md", "v2\n")
+	headReadme := commit(t, fx.backendDir, "readme only")
+
+	r1, _ := run(t, fx.root, 2, "impact", "--repo", "backend", "--base", base, "--head", headReadme,
+		"--rev", "worker="+badSHA, "--json")
+	expectDiagnostic(t, r1, "KET_GIT_REV_UNAVAILABLE")
+	if len(r1.Result["changed_files"].([]any)) != 1 {
+		t.Fatalf("expected partial changed_files preserved, got %+v", r1.Result)
+	}
+
+	// 2. Comment-only migration (no extracted tables) with invalid --rev -> exit 2, KET_GIT_REV_UNAVAILABLE, unknown_tables kept.
+	testgit.Write(t, fx.backendDir, "db/migrations/099_comment.sql", "-- no DDL here\nSELECT 1;\n")
+	headEmptyMig := commit(t, fx.backendDir, "empty migration")
+
+	r2, _ := run(t, fx.root, 2, "impact", "--repo", "backend", "--base", headReadme, "--head", headEmptyMig,
+		"--rev", "worker="+badSHA, "--json")
+	expectDiagnostic(t, r2, "KET_GIT_REV_UNAVAILABLE")
+	ti2 := getTableImpact(t, r2)
+	if len(ti2["unknown_tables"].([]any)) != 1 {
+		t.Fatalf("expected partial unknown_tables preserved, got %+v", ti2)
+	}
+
+	// 3. Extracted table with --search-repo worker, plus invalid --rev analytics=<bad> (unsearched repo) -> exit 2, partial worker scan kept.
+	testgit.Write(t, fx.backendDir, "db/migrations/100_points.sql", "CREATE TABLE points_ledger (id BIGINT);\n")
+	headPts := commit(t, fx.backendDir, "add points_ledger")
+
+	r3, _ := run(t, fx.root, 2, "impact", "--repo", "backend", "--base", headEmptyMig, "--head", headPts,
+		"--search-repo", "worker", "--rev", "analytics="+badSHA, "--json")
+	expectDiagnostic(t, r3, "KET_GIT_REV_UNAVAILABLE")
+	ti3 := getTableImpact(t, r3)
+	pts3 := findImpactTable(t, ti3, "points_ledger")
+	if pts3["match_count"].(float64) != 2 {
+		t.Fatalf("expected partial worker matches preserved, got %+v", pts3)
+	}
+
+	// 4. PR validate with staleness disabled and non-table-source diff + invalid --rev -> exit 2, KET_GIT_REV_UNAVAILABLE.
+	editJSON(t, fx.root, configFile, func(c map[string]any) {
+		c["staleness"] = map[string]any{"enabled": false}
+	})
+	govDisabled := commit(t, fx.root, "staleness disabled")
+
+	r4, _ := run(t, fx.root, 2, "validate", "--repo", "backend", "--base", base, "--head", headReadme,
+		"--governance-baseline", govDisabled, "--rev", "worker="+badSHA, "--json")
+	expectDiagnostic(t, r4, "KET_GIT_REV_UNAVAILABLE")
+	if r4.Result["impact"] == nil {
+		t.Fatalf("expected partial PR impact result preserved, got %+v", r4.Result)
+	}
+
+	// 5. PR validate with --no-table-impact and staleness disabled + invalid --rev -> exit 2, KET_GIT_REV_UNAVAILABLE.
+	r5, _ := run(t, fx.root, 2, "validate", "--repo", "backend", "--base", base, "--head", headReadme,
+		"--governance-baseline", govDisabled, "--no-table-impact", "--rev", "worker="+badSHA, "--json")
+	expectDiagnostic(t, r5, "KET_GIT_REV_UNAVAILABLE")
+	if r5.Result["impact"] == nil {
+		t.Fatalf("expected partial PR impact result preserved, got %+v", r5.Result)
+	}
+
+	// 6. PR validate with staleness enabled, no checkpointed rules/contracts, non-table-source diff + invalid --rev -> exit 2.
+	editJSON(t, fx.root, configFile, func(c map[string]any) {
+		c["staleness"] = map[string]any{"enabled": true}
+	})
+	govEnabled := commit(t, fx.root, "staleness enabled")
+
+	r6, _ := run(t, fx.root, 2, "validate", "--repo", "backend", "--base", base, "--head", headReadme,
+		"--governance-baseline", govEnabled, "--rev", "worker="+badSHA, "--json")
+	expectDiagnostic(t, r6, "KET_GIT_REV_UNAVAILABLE")
+	if r6.Result["impact"] == nil {
+		t.Fatalf("expected partial PR impact result preserved, got %+v", r6.Result)
+	}
+}
+
+func TestImpactTableOneSidedReadFailureEmitsUnknownAndStillScans(t *testing.T) {
+	fx := setupImpactTableFixture(t)
+	testgit.Write(t, fx.backendDir, "db/migrations/001_mod.sql", "CREATE TABLE points_ledger (id BIGINT);\n")
+	base := commit(t, fx.backendDir, "base with valid sql")
+
+	// Modify migration so head side becomes binary (unreadable as text), while base side still has points_ledger.
+	testgit.Write(t, fx.backendDir, "db/migrations/001_mod.sql", "\x00\x01binary-payload\x00\xff")
+	head := commit(t, fx.backendDir, "head binary migration")
+
+	r, _ := run(t, fx.root, 0, "impact", "--repo", "backend", "--base", base, "--head", head,
+		"--search-repo", "worker", "--json")
+	if r.Status != "completed_with_issues" {
+		t.Fatalf("expected completed_with_issues on one-sided read failure, got %q diagnostics=%+v", r.Status, r.Diagnostics)
+	}
+	expectDiagnostic(t, r, "KET_IMPACT_TABLE_UNKNOWN")
+	foundReview := false
+	for _, d := range r.Diagnostics {
+		if d.Code == "KET_IMPACT_TABLE_UNKNOWN" && d.Severity == "REVIEW_REQUIRED" && d.File == "db/migrations/001_mod.sql" {
+			foundReview = true
+		}
+	}
+	if !foundReview {
+		t.Fatalf("expected REVIEW_REQUIRED KET_IMPACT_TABLE_UNKNOWN on db/migrations/001_mod.sql, got %+v", r.Diagnostics)
+	}
+
+	ti := getTableImpact(t, r)
+	unknowns := ti["unknown_tables"].([]any)
+	if len(unknowns) != 1 {
+		t.Fatalf("expected 1 unknown_tables entry for one-sided failure, got %+v", unknowns)
+	}
+	u := unknowns[0].(map[string]any)
+	if u["path"] != "db/migrations/001_mod.sql" || u["reason"] != "binary_file" {
+		t.Fatalf("unexpected unknown_tables entry: %+v", u)
+	}
+
+	// Base side table must STILL be extracted and scanned in worker.
+	pts := findImpactTable(t, ti, "points_ledger")
+	if pts["declared"] != true || pts["contract_id"] != "points_ledger" || pts["match_count"].(float64) != 2 {
+		t.Fatalf("expected base-side points_ledger to still be scanned, got %+v", pts)
+	}
+}
+
+func TestImpactTableCaseInsensitiveContractCanonicalization(t *testing.T) {
+	fx := setupImpactTableFixture(t)
+	testgit.Write(t, fx.backendDir, "db/migrations/001_upper.sql", "CREATE TABLE POINTS_LEDGER (id BIGINT);\n")
+	base := commit(t, fx.backendDir, "base upper")
+	testgit.Write(t, fx.backendDir, "db/migrations/001_upper.sql", "ALTER TABLE Points_Ledger ADD COLUMN note TEXT;\n")
+	head := commit(t, fx.backendDir, "head mixed")
+
+	r, _ := run(t, fx.root, 0, "impact", "--repo", "backend", "--base", base, "--head", head,
+		"--search-repo", "worker", "--json")
+	ti := getTableImpact(t, r)
+	tables := ti["tables"].([]any)
+	if len(tables) != 1 {
+		t.Fatalf("expected 1 deduplicated canonical table entry, got %+v", tables)
+	}
+	pts := findImpactTable(t, ti, "points_ledger")
+	if pts["declared"] != true || pts["contract_id"] != "points_ledger" || !slices.Equal(pts["owners"].([]any), []any{"@alice"}) {
+		t.Fatalf("expected uppercase/mixed DDL table to match declared contract points_ledger, got %+v", pts)
+	}
+	if pts["match_count"].(float64) != 2 {
+		t.Fatalf("expected worker matches for canonicalized points_ledger, got %+v", pts)
+	}
+}
+
+

@@ -710,3 +710,66 @@ func TestScanValidationErrors(t *testing.T) {
 		t.Fatalf("unexpected default limits: %s", limitsRaw)
 	}
 }
+
+func TestScanUnsafePathOnlyReportsUnsafePathReason(t *testing.T) {
+	root, backendDir, _, _, _, _ := setupScanFixture(t)
+
+	// Commit a file with a backslash in its path (unsafe per pathguard.Valid) while staying well under scan.limits.
+	blobOID := strings.TrimSpace(testgit.Run(t, backendDir, "hash-object", "-w", "db/migrations/001_init.sql"))
+	if blobOID == "" {
+		t.Fatal("failed to hash blob")
+	}
+	testgit.Run(t, backendDir, "update-index", "--add", "--cacheinfo", "100644,"+blobOID+`,unsafe\path.sql`)
+	testgit.Run(t, backendDir, "commit", "-m", "add unsafe path")
+
+	r, _ := run(t, root, 0, "scan", "--repo", "backend", "--json")
+	be := findScanRepo(t, r, "backend")
+	if be["scanned"] != true || be["complete"] != false {
+		t.Fatalf("expected backend scanned=true complete=false, got %+v", be)
+	}
+	if be["reason"] != "unsafe_path" {
+		t.Fatalf("expected backend reason=unsafe_path (not budget_exceeded), got %+v", be)
+	}
+	for _, d := range r.Diagnostics {
+		if d.Code == "KET_SCAN_BUDGET_EXCEEDED" {
+			t.Fatalf("unexpected KET_SCAN_BUDGET_EXCEEDED when only unsafe paths were skipped: %+v", d)
+		}
+	}
+}
+
+func TestScanCaseInsensitiveContractCanonicalization(t *testing.T) {
+	root, backendDir, _, _, _, _ := setupScanFixture(t)
+
+	// Add migration using uppercase & mixed-case variants of declared contract table "points_ledger".
+	testgit.Write(t, backendDir, "db/migrations/003_case.sql", `
+CREATE TABLE POINTS_LEDGER (id BIGINT);
+ALTER TABLE Points_Ledger ADD COLUMN note TEXT;
+`)
+	commit(t, backendDir, "uppercase ddl")
+
+	r, _ := run(t, root, 0, "scan", "--discover", "--repo", "backend", "--repo", "worker", "--json")
+	tables := r.Result["tables"].([]any)
+	foundCanonical := 0
+	for _, raw := range tables {
+		tbl := raw.(map[string]any)
+		name := tbl["name"].(string)
+		if strings.EqualFold(name, "points_ledger") {
+			if name != "points_ledger" {
+				t.Fatalf("expected canonical declared table name points_ledger, got %q in %+v", name, tbl)
+			}
+			if tbl["declared"] != true || tbl["contract_id"] != "points_ledger" {
+				t.Fatalf("expected declared contract points_ledger, got %+v", tbl)
+			}
+			foundCanonical++
+		}
+	}
+	if foundCanonical != 1 {
+		t.Fatalf("expected exactly 1 points_ledger entry, found %d in %+v", foundCanonical, tables)
+	}
+	for _, d := range r.Diagnostics {
+		if d.Code == "KET_SCAN_UNDECLARED_TABLE" && strings.Contains(strings.ToLower(d.Message), "points_ledger") {
+			t.Fatalf("unexpected KET_SCAN_UNDECLARED_TABLE for points_ledger variant: %+v", d)
+		}
+	}
+}
+
