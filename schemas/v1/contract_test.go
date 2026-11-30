@@ -373,6 +373,104 @@ func TestCommonV2Definitions(t *testing.T) {
 	}
 }
 
+func TestRulesSchemaValidation(t *testing.T) {
+	contracts := mustCompile(t)
+	rulesData := fixture(t, "rules")
+	if err := contracts.Validate(Rules, rulesData); err != nil {
+		t.Fatalf("valid rules fixture rejected: %v", err)
+	}
+
+	validVariants := []struct {
+		name, before, after string
+	}{
+		{
+			name:   "topic rule with oral_recorded",
+			before: `"document": "rules.md"`,
+			after:  `"document": "rules-short-month.md"`,
+		},
+		{
+			name:   "oral_recorded recorded rule",
+			before: `"provenance": "written"`,
+			after:  `"provenance": "oral_recorded"`,
+		},
+	}
+	for _, tc := range validVariants {
+		t.Run("valid/"+tc.name, func(t *testing.T) {
+			data := change(t, "rules", tc.before, tc.after)
+			if err := contracts.Validate(Rules, data); err != nil {
+				t.Fatalf("expected valid rules variant %s, got: %v", tc.name, err)
+			}
+		})
+	}
+
+	minimalDrafts := []string{
+		`{"schema_version":1,"document":"rules.md","capability":"points","owners":[],"status":"draft","provenance":"code_derived"}`,
+		`{"schema_version":1,"document":"rules-edge_1.md","capability":"points","owners":[],"status":"draft","provenance":"ai_draft"}`,
+		`{"schema_version":1,"document":"rules.md","capability":"points","owners":["@alice"],"status":"draft","provenance":"written"}`,
+	}
+	for i, raw := range minimalDrafts {
+		if err := contracts.Validate(Rules, []byte(raw)); err != nil {
+			t.Fatalf("minimal draft %d rejected: %v", i, err)
+		}
+	}
+
+	invalidCases := []struct {
+		name, before, after string
+	}{
+		{name: "unknown schema_version", before: `"schema_version": 1`, after: `"schema_version": 2`},
+		{name: "unknown top-level field", before: `"coverage_check": true`, after: `"coverage_check": true, "extra": 1`},
+		{name: "non-rule document filename", before: `"document": "rules.md"`, after: `"document": "guide.md"`},
+		{name: "dangling hyphen topic filename", before: `"document": "rules.md"`, after: `"document": "rules-.md"`},
+		{name: "recorded empty owners", before: `"owners": ["@alice", "@bob"]`, after: `"owners": []`},
+		{name: "recorded duplicate owners", before: `"owners": ["@alice", "@bob"]`, after: `"owners": ["@alice", "@alice"]`},
+		{name: "recorded with code_derived", before: `"provenance": "written"`, after: `"provenance": "code_derived"`},
+		{name: "recorded with ai_draft", before: `"provenance": "written"`, after: `"provenance": "ai_draft"`},
+		{name: "dimension wildcard value", before: `"channel": ["app", "web"]`, after: `"channel": ["app", "*"]`},
+		{name: "dimension empty values", before: `"channel": ["app", "web"]`, after: `"channel": []`},
+		{name: "dimension duplicate values", before: `"channel": ["app", "web"]`, after: `"channel": ["app", "app"]`},
+		{name: "scenario invalid status", before: `"status": "undefined"`, after: `"status": "pending"`},
+		{name: "defined scenario empty sources", before: `"sources": [{"type": "doc", "ref": "docs/prd-points.md#normal"}]`, after: `"sources": []`},
+		{name: "open scenario bad question_id", before: `"question_id": "Q-002"`, after: `"question_id": "Q-12"`},
+		{name: "scenario unknown field", before: `"summary": "Deferred until web subscription launch"`, after: `"summary": "Deferred", "extra": true`},
+		{name: "verified_against short oid", before: `"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"`, after: `"abcd"`},
+		{name: "verified_against bad date", before: `"2026-11-30"`, after: `"2026/11/30"`},
+	}
+	for _, tc := range invalidCases {
+		t.Run("invalid/"+tc.name, func(t *testing.T) {
+			data := change(t, "rules", tc.before, tc.after)
+			var invalid *jsonschema.ValidationError
+			if err := contracts.Validate(Rules, data); !errors.As(err, &invalid) {
+				t.Fatalf("expected schema error for %s, got %v", tc.name, err)
+			}
+		})
+	}
+
+	// Recorded without sources key, defined scenario without sources key, open scenario without question_id key.
+	missingRequired := []string{
+		`{"schema_version":1,"document":"rules.md","capability":"points","owners":["@alice"],"status":"recorded","provenance":"written"}`,
+		`{"schema_version":1,"document":"rules.md","capability":"points","owners":["@alice"],"status":"recorded","provenance":"written","sources":[]}`,
+		`{"schema_version":1,"document":"rules.md","capability":"points","owners":[],"status":"draft","provenance":"written","dimensions":{"c":["a"]},"scenarios":[{"id":"s1","status":"defined","when":{"c":"a"}}]}`,
+		`{"schema_version":1,"document":"rules.md","capability":"points","owners":[],"status":"draft","provenance":"written","dimensions":{"c":["a"]},"scenarios":[{"id":"s1","status":"open","when":{"c":"a"}}]}`,
+	}
+	for i, raw := range missingRequired {
+		var invalid *jsonschema.ValidationError
+		if err := contracts.Validate(Rules, []byte(raw)); !errors.As(err, &invalid) {
+			t.Fatalf("missing required case %d: expected schema error, got %v", i, err)
+		}
+	}
+
+	// Strict JSON parsing checks on rules schema.
+	dupKey := change(t, "rules", `"status": "recorded"`, `"status": "recorded", "status": "draft"`)
+	var parseErr *ParseError
+	if err := contracts.Validate(Rules, dupKey); !errors.As(err, &parseErr) || parseErr.Location != "/status" {
+		t.Fatalf("expected duplicate key error at /status, got %v", err)
+	}
+	trailing := append(bytes.Clone(rulesData), []byte("{}")...)
+	if err := contracts.Validate(Rules, trailing); !errors.As(err, &parseErr) {
+		t.Fatalf("expected trailing data parse error, got %v", err)
+	}
+}
+
 func ptr(s string) *string { return &s }
 
 func mustCompile(t *testing.T) *Contracts {
