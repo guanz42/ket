@@ -77,6 +77,7 @@ func (a *invocation) validate() {
 		v.runCheck("references", v.references)
 		v.runCheck("tasks", v.tasks)
 		v.runCheck("decisions", v.validateDecisions)
+		v.runCheck("contracts", v.validateContracts)
 		v.runCheck("legacy", v.legacy)
 		v.runCheck("markdown_cycles", func() {
 			findCycles(v.graph, func(name string) {
@@ -281,7 +282,7 @@ func (v *validation) closure(name string, closure *taskClosure) {
 			continue
 		}
 		k := snap.cfg.Knowledge
-		inScope := inside(ref.Path, k.References) || inside(ref.Path, k.Decisions) || slices.Contains(k.Entrypoints, ref.Path)
+		inScope := inside(ref.Path, k.References) || inside(ref.Path, k.Decisions) || inside(ref.Path, k.Contracts) || slices.Contains(k.Entrypoints, ref.Path)
 		if !inScope || !safeDocument(ref.Path) || snap.cfg.Project.ID != v.cfg.Project.ID || snap.cfg.historical(ref.Path) {
 			v.problem(1, "KET_TASK_CLOSURE_INVALID", name, fmt.Errorf("closure reference outside this project's long-term knowledge: %q", ref.Path))
 			continue
