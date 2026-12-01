@@ -19,7 +19,7 @@ import (
 	"ket/internal/atomicfs"
 	"ket/internal/gitlocal"
 	"ket/internal/testgit"
-	v1 "ket/schemas/v1"
+	"ket/schemas/v2"
 )
 
 func TestSnapshotSources(t *testing.T) {
@@ -214,19 +214,19 @@ func TestStagedTaskAndSnapshotContracts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	contracts, err := v1.Compile()
+	contracts, err := v2.Compile()
 	if err != nil {
 		t.Fatal(err)
 	}
-	record := v1.TaskInitRecord{
-		SchemaVersion: 1, TaskSlug: "fix-points", Title: "fix-points", SourceType: "unspecified",
-		Status: "in_progress", Stages: []string{}, Repositories: []v1.TaskRepository{},
+	record := v2.TaskInitRecord{
+		SchemaVersion: v2.Version, TaskSlug: "fix-points", Title: "fix-points", SourceType: "unspecified",
+		Status: "in_progress", Stages: []string{}, Repositories: []v2.TaskRepository{},
 	}
 	data, err := json.Marshal(record)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := contracts.Validate(v1.Iteration, data); err != nil {
+	if err := contracts.Validate(v2.Iteration, data); err != nil {
 		t.Fatal(err)
 	}
 	parent, err := atomicfs.Open(root)
@@ -255,19 +255,19 @@ func TestStagedTaskAndSnapshotContracts(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer working.Close()
-	testgit.Write(t, root, name, strings.Replace(string(data), `"schema_version":1`, `"schema_version":2`, 1))
+	testgit.Write(t, root, name, strings.Replace(string(data), `"schema_version":2`, `"schema_version":3`, 1))
 	valid, err := committed.ReadFile(ctx, name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := contracts.Validate(v1.Iteration, valid.Bytes); err != nil {
+	if err := contracts.Validate(v2.Iteration, valid.Bytes); err != nil {
 		t.Fatalf("committed snapshot task schema: %v", err)
 	}
 	dirty, err := working.ReadFile(ctx, name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := contracts.Validate(v1.Iteration, dirty.Bytes); err == nil {
+	if err := contracts.Validate(v2.Iteration, dirty.Bytes); err == nil {
 		t.Fatal("worktree validation accepted a future schema version")
 	}
 }

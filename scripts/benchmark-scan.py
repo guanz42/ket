@@ -111,7 +111,7 @@ def build_knowledge_repo(root, ket, git, env, max_files, max_file_bytes, max_tot
     cfg = json.loads(config_path.read_text())
     cfg["capabilities"] = [{"id": "points", "owners": ["@bench"]}]
     cfg["repositories"] = [
-        {"id": "code", "role": "service", "location": "external", "delivery": True},
+        {"id": "code", "role": "service", "location": "external"},
     ]
     limits = {}
     if max_files is not None:
@@ -132,7 +132,7 @@ def build_knowledge_repo(root, ket, git, env, max_files, max_file_bytes, max_tot
     contracts_dir = root / "knowledge/contracts/data"
     contracts_dir.mkdir(parents=True, exist_ok=True)
     meta = {
-        "schema_version": 1,
+        "schema_version": 2,
         "contract_id": "points_ledger",
         "document": "points_ledger.md",
         "kind": "data_table",

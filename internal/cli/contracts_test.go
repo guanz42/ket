@@ -9,10 +9,10 @@ import (
 	"testing"
 
 	"ket/internal/testgit"
-	"ket/schemas/v1"
+	"ket/schemas/v2"
 )
 
-func contractCheckStatus(t *testing.T, r v1.Response, id string) string {
+func contractCheckStatus(t *testing.T, r v2.Response, id string) string {
 	t.Helper()
 	checks, ok := r.Result["checks"].([]any)
 	if !ok {
@@ -28,8 +28,8 @@ func contractCheckStatus(t *testing.T, r v1.Response, id string) string {
 	return ""
 }
 
-func contractHasDiagnostic(r v1.Response, code, severity string) bool {
-	return slices.ContainsFunc(r.Diagnostics, func(d v1.Diagnostic) bool {
+func contractHasDiagnostic(r v2.Response, code, severity string) bool {
+	return slices.ContainsFunc(r.Diagnostics, func(d v2.Diagnostic) bool {
 		return d.Code == code && (severity == "" || d.Severity == severity)
 	})
 }
@@ -44,8 +44,8 @@ func setupContractProject(t *testing.T, hash string) string {
 			{"id": "billing", "owners": []string{"@bob"}},
 		}
 		c["repositories"] = []map[string]any{
-			{"id": "main", "role": "service", "location": "self", "delivery": true},
-			{"id": "reporting", "role": "analytics", "location": "external", "delivery": false},
+			{"id": "main", "role": "service", "location": "self"},
+			{"id": "reporting", "role": "analytics", "location": "external"},
 		}
 		c["impact_rules"] = []map[string]any{
 			{
@@ -73,7 +73,7 @@ func writeContract(t *testing.T, root, dir, id string, meta map[string]any, body
 
 func validContractMeta(id, table, sha string) map[string]any {
 	return map[string]any{
-		"schema_version":   1,
+		"schema_version":   2,
 		"contract_id":      id,
 		"document":         id + ".md",
 		"kind":             "data_table",
@@ -109,7 +109,7 @@ func TestValidateDataContractsHappyPathAndScopes(t *testing.T) {
 
 	// 2. Draft ai_draft contract with empty owners, empty writers/readers, external sha256 verified_against, oral/draft coverage.
 	draftMeta := map[string]any{
-		"schema_version":   1,
+		"schema_version":   2,
 		"contract_id":      "billing_draft",
 		"document":         "billing_draft.md",
 		"kind":             "data_table",
@@ -440,7 +440,7 @@ func TestValidateDataContractsStrictErrors(t *testing.T) {
 			name: "strict json duplicate key in contract metadata",
 			hash: "sha1",
 			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, dir+"/points_ledger.meta.json", `{"schema_version":1,"schema_version":1}`)
+				testgit.Write(t, root, dir+"/points_ledger.meta.json", `{"schema_version":2,"schema_version":2}`)
 				testgit.Write(t, root, dir+"/points_ledger.md", "# Points Ledger\n")
 			},
 			wantCode: "KET_SCHEMA_INVALID",
@@ -577,4 +577,3 @@ func TestValidateContractsCaseInsensitiveDuplicateTable(t *testing.T) {
 	r, _ := run(t, root, 1, "validate", "--json")
 	expectDiagnostic(t, r, "KET_CONTRACT_INVALID")
 }
-

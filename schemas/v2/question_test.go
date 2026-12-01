@@ -1,4 +1,4 @@
-package v1
+package v2
 
 import (
 	"bytes"
@@ -22,7 +22,7 @@ func TestQuestionSchemaValidation(t *testing.T) {
 		{
 			name: "minimal open question",
 			data: `{
-				"schema_version": 1,
+				"schema_version": 2,
 				"question_id": "Q-001",
 				"document": "Q-001.md",
 				"capability": "points",
@@ -35,7 +35,7 @@ func TestQuestionSchemaValidation(t *testing.T) {
 		{
 			name: "open question with optional fields",
 			data: `{
-				"schema_version": 1,
+				"schema_version": 2,
 				"question_id": "Q-1234",
 				"document": "Q-1234.md",
 				"capability": "points",
@@ -53,7 +53,7 @@ func TestQuestionSchemaValidation(t *testing.T) {
 		{
 			name: "answered question without trace_ref and without written_back_to",
 			data: `{
-				"schema_version": 1,
+				"schema_version": 2,
 				"question_id": "Q-002",
 				"document": "Q-002.md",
 				"capability": "points",
@@ -73,7 +73,7 @@ func TestQuestionSchemaValidation(t *testing.T) {
 		{
 			name: "answered question chat channel with writeback without anchor",
 			data: `{
-				"schema_version": 1,
+				"schema_version": 2,
 				"question_id": "Q-003",
 				"document": "Q-003.md",
 				"capability": "points",
@@ -97,7 +97,7 @@ func TestQuestionSchemaValidation(t *testing.T) {
 		{
 			name: "answered question other channel",
 			data: `{
-				"schema_version": 1,
+				"schema_version": 2,
 				"question_id": "Q-004",
 				"document": "Q-004.md",
 				"capability": "points",
@@ -117,7 +117,7 @@ func TestQuestionSchemaValidation(t *testing.T) {
 		{
 			name: "dropped question with reason",
 			data: `{
-				"schema_version": 1,
+				"schema_version": 2,
 				"question_id": "Q-005",
 				"document": "Q-005.md",
 				"capability": "points",
@@ -144,7 +144,7 @@ func TestQuestionSchemaValidation(t *testing.T) {
 	}{
 		{
 			name: "unknown schema_version",
-			data: string(change(t, Question, `"schema_version": 1`, `"schema_version": 2`)),
+			data: string(change(t, Question, `"schema_version": 2`, `"schema_version": 3`)),
 		},
 		{
 			name: "unknown top-level field",
@@ -193,7 +193,7 @@ func TestQuestionSchemaValidation(t *testing.T) {
 		{
 			name: "open with answer forbidden",
 			data: `{
-				"schema_version": 1,
+				"schema_version": 2,
 				"question_id": "Q-001",
 				"document": "Q-001.md",
 				"capability": "points",
@@ -213,7 +213,7 @@ func TestQuestionSchemaValidation(t *testing.T) {
 		{
 			name: "answered without answer",
 			data: `{
-				"schema_version": 1,
+				"schema_version": 2,
 				"question_id": "Q-001",
 				"document": "Q-001.md",
 				"capability": "points",
@@ -226,7 +226,7 @@ func TestQuestionSchemaValidation(t *testing.T) {
 		{
 			name: "dropped without dropped_reason",
 			data: `{
-				"schema_version": 1,
+				"schema_version": 2,
 				"question_id": "Q-001",
 				"document": "Q-001.md",
 				"capability": "points",
@@ -247,7 +247,7 @@ func TestQuestionSchemaValidation(t *testing.T) {
 		{
 			name: "missing answer recorded_by",
 			data: `{
-				"schema_version": 1,
+				"schema_version": 2,
 				"question_id": "Q-001",
 				"document": "Q-001.md",
 				"capability": "points",
@@ -278,7 +278,7 @@ func TestQuestionSchemaValidation(t *testing.T) {
 		{
 			name: "duplicate written_back_to entry",
 			data: `{
-				"schema_version": 1,
+				"schema_version": 2,
 				"question_id": "Q-001",
 				"document": "Q-001.md",
 				"capability": "points",
@@ -334,22 +334,9 @@ func TestADRV2SchemaValidation(t *testing.T) {
 		data string
 	}{
 		{
-			name: "v1 compatibility with non-numeric historical ID",
-			data: `{
-				"schema_version": 1,
-				"decision_id": "legacy-auth-flow",
-				"document": "legacy-auth-flow.md",
-				"status": "accepted",
-				"capabilities": ["auth"],
-				"contracts": [],
-				"review_evidence": [],
-				"supersedes": []
-			}`,
-		},
-		{
 			name: "v2 technical decision",
 			data: `{
-				"schema_version": 1,
+				"schema_version": 2,
 				"decision_id": "ADR-001",
 				"document": "ADR-001.md",
 				"status": "accepted",
@@ -364,7 +351,7 @@ func TestADRV2SchemaValidation(t *testing.T) {
 		{
 			name: "v2 oral product decision with source_questions",
 			data: `{
-				"schema_version": 1,
+				"schema_version": 2,
 				"decision_id": "ADR-002",
 				"document": "ADR-002.md",
 				"status": "accepted",
@@ -394,40 +381,40 @@ func TestADRV2SchemaValidation(t *testing.T) {
 		{
 			name: "invalid decision_kind",
 			data: `{
-				"schema_version": 1, "decision_id": "ADR-001", "document": "ADR-001.md",
-				"status": "accepted", "decision_kind": "business",
+				"schema_version": 2, "decision_id": "ADR-001", "document": "ADR-001.md",
+				"status": "accepted", "decision_kind": "business", "provenance": "written",
 				"capabilities": [], "contracts": [], "review_evidence": [], "supersedes": []
 			}`,
 		},
 		{
 			name: "invalid provenance",
 			data: `{
-				"schema_version": 1, "decision_id": "ADR-001", "document": "ADR-001.md",
-				"status": "accepted", "provenance": "rumor",
+				"schema_version": 2, "decision_id": "ADR-001", "document": "ADR-001.md",
+				"status": "accepted", "decision_kind": "technical", "provenance": "rumor",
 				"capabilities": [], "contracts": [], "review_evidence": [], "supersedes": []
 			}`,
 		},
 		{
 			name: "bad question ID in source_questions",
 			data: `{
-				"schema_version": 1, "decision_id": "ADR-001", "document": "ADR-001.md",
-				"status": "accepted", "source_questions": ["Q-12"],
+				"schema_version": 2, "decision_id": "ADR-001", "document": "ADR-001.md",
+				"status": "accepted", "decision_kind": "technical", "provenance": "written", "source_questions": ["Q-12"],
 				"capabilities": [], "contracts": [], "review_evidence": [], "supersedes": []
 			}`,
 		},
 		{
 			name: "duplicate source_questions",
 			data: `{
-				"schema_version": 1, "decision_id": "ADR-001", "document": "ADR-001.md",
-				"status": "accepted", "source_questions": ["Q-001", "Q-001"],
+				"schema_version": 2, "decision_id": "ADR-001", "document": "ADR-001.md",
+				"status": "accepted", "decision_kind": "technical", "provenance": "written", "source_questions": ["Q-001", "Q-001"],
 				"capabilities": [], "contracts": [], "review_evidence": [], "supersedes": []
 			}`,
 		},
 		{
 			name: "unknown ADR field",
 			data: `{
-				"schema_version": 1, "decision_id": "ADR-001", "document": "ADR-001.md",
-				"status": "accepted", "extra": true,
+				"schema_version": 2, "decision_id": "ADR-001", "document": "ADR-001.md",
+				"status": "accepted", "decision_kind": "technical", "provenance": "written", "extra": true,
 				"capabilities": [], "contracts": [], "review_evidence": [], "supersedes": []
 			}`,
 		},

@@ -14,7 +14,7 @@ func (s *contextSelection) emit() {
 	} else if !s.json {
 		summary := s.buildSummary()
 		var b strings.Builder
-		fmt.Fprintf(&b, "Task %s | content %s | public %s | %s\n", s.task, unavailable(s.pinned), unavailable(s.anchorID), s.discovery())
+		fmt.Fprintf(&b, "Task %s | content %s | %s\n", s.task, unavailable(s.pinned), s.discovery())
 		if len(summary.Capabilities) > 0 || summary.OpenQuestionCount > 0 || summary.PendingWritebackCount > 0 {
 			fmt.Fprintf(&b, "Capabilities: %s | Open questions: %d | Pending writebacks: %d\n",
 				orNone(summary.Capabilities), summary.OpenQuestionCount, summary.PendingWritebackCount)
@@ -40,12 +40,9 @@ func (s *contextSelection) emit() {
 		commits["knowledge"] = s.pinned
 	}
 	s.response.Result = map[string]any{
-		"target": "task", "task_slug": s.task, "requested_revision": requested, "revision_source": source,
-		"resolved_revision": optional(s.pinned), "manifest_revision": optional(s.pinned),
-		"content_revision": optional(s.pinned), "public_revision": optional(s.anchorID),
-		"public_revision_source": s.anchorSource, "snapshot_consistency": s.consistent,
+		"task_slug": s.task, "requested_revision": requested, "revision_source": source,
+		"resolved_revision": optional(s.pinned), "snapshot_consistency": s.consistent,
 		"discovery_status": s.discovery(), "repository_revisions": commits,
-		"integration_status": "UNKNOWN", "release_status": nil,
 		"summary": summary,
 		"items":   s.items, "unresolved_references": s.unresolved, "omitted_references": s.omitted,
 		"external_references": s.external,
@@ -128,7 +125,7 @@ func (s *contextSelection) formatMarkdownItem(item *contextItem) string {
 		label += " | closed task"
 	}
 	block := fenced(label+" | "+item.EligibilityWhy) + "\n"
-	showBody := item.Eligibility == "PUBLIC_ELIGIBLE" || item.Eligibility == "TASK_ONLY" ||
+	showBody := item.Eligibility == "AUTHORITATIVE" || item.Eligibility == "TASK_ONLY" ||
 		(item.Eligibility == "CANDIDATE" && s.candidates)
 	if showBody && item.body != nil {
 		block += fenced(string(item.body)) + "\n"
@@ -152,10 +149,8 @@ func (s *contextSelection) markdownHeader() string {
 	summary := s.buildSummary()
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Task context — %s\n\n", s.task)
-	fmt.Fprintf(&b, "- Content commit: %s\n- Public commit: %s (%s)\n- Snapshot: %s\n- Discovery: %s\n- Known omissions: %d\n",
+	fmt.Fprintf(&b, "- Content commit: %s\n- Snapshot: %s\n- Discovery: %s\n- Known omissions: %d\n",
 		unavailable(s.pinned),
-		unavailable(s.anchorID),
-		s.anchorSource,
 		s.consistent,
 		s.discovery(),
 		s.omittedCount,
@@ -235,7 +230,7 @@ func (s *contextSelection) markdownHeader() string {
 
 func (s *contextSelection) assembleMarkdown(header string, rendered []renderedBlock) string {
 	partitions := map[string][]string{
-		"PUBLIC_ELIGIBLE": {}, "TASK_ONLY": {}, "CANDIDATE": {}, "HISTORICAL": {},
+		"AUTHORITATIVE": {}, "TASK_ONLY": {}, "CANDIDATE": {}, "HISTORICAL": {},
 	}
 	for _, blk := range rendered {
 		partitions[blk.group] = append(partitions[blk.group], blk.text)
@@ -243,7 +238,7 @@ func (s *contextSelection) assembleMarkdown(header string, rendered []renderedBl
 	var b strings.Builder
 	b.WriteString(header)
 	for _, group := range []struct{ id, title string }{
-		{id: "PUBLIC_ELIGIBLE", title: "Eligible project knowledge"},
+		{id: "AUTHORITATIVE", title: "Eligible project knowledge"},
 		{id: "TASK_ONLY", title: "Selected task"},
 		{id: "CANDIDATE", title: "Candidate references"},
 		{id: "HISTORICAL", title: "Historical references"},

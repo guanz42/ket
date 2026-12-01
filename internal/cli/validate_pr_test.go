@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"ket/internal/testgit"
-	"ket/schemas/v1"
+	"ket/schemas/v2"
 )
 
 func TestProtectedPRUsesPinnedPolicyAndADR(t *testing.T) {
@@ -39,7 +39,8 @@ func TestProtectedPRUsesPinnedPolicyAndADR(t *testing.T) {
 	adrPath := "knowledge/decisions/ADR-001.md"
 	testgit.Write(t, root, adrPath, "# Public interface\n")
 	testgit.Write(t, root, "knowledge/decisions/ADR-001.meta.json", `{
-		"schema_version": 1, "decision_id": "ADR-001", "status": "accepted", "document": "ADR-001.md",
+		"schema_version": 2, "decision_id": "ADR-001", "status": "accepted", "document": "ADR-001.md",
+		"decision_kind": "technical", "provenance": "written",
 		"capabilities": ["points"], "contracts": ["points-api"], "review_evidence": [], "supersedes": []
 	}`)
 
@@ -56,12 +57,12 @@ func TestProtectedPRUsesPinnedPolicyAndADR(t *testing.T) {
 	}
 
 	declaration := map[string]any{
-		"schema_version": 1, "repository_id": "backend", "base_revision": base,
+		"schema_version": 2, "repository_id": "backend", "base_revision": base,
 		"head_revision": head, "governance_revision": governance, "change_kind": "breaking_contract",
 		"impact_assessment": "confirmed", "adr_id": "ADR-001",
 	}
 	declPath := filepath.Join(t.TempDir(), "declaration.json")
-	validate := func(exit int, diagnostic string) v1.Response {
+	validate := func(exit int, diagnostic string) v2.Response {
 		t.Helper()
 		data, err := json.Marshal(declaration)
 		if err != nil {
@@ -140,7 +141,7 @@ func TestProtectedPRMissingInputsAndNormalValidate(t *testing.T) {
 	}
 	run(t, root, 0, "validate", "--json")
 	bad := filepath.Join(t.TempDir(), "invalid.json")
-	if err := os.WriteFile(bad, []byte(`{"schema_version":1,"schema_version":"keep-this-out-of-logs"}`), 0o600); err != nil {
+	if err := os.WriteFile(bad, []byte(`{"schema_version":2,"schema_version":"keep-this-out-of-logs"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	r, raw := run(t, root, 2, "validate", "--repo", "main", "--repo-path", "main="+root,

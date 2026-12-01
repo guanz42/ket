@@ -33,7 +33,7 @@ ket doctor
   - 数据契约：`knowledge/templates/contract/contract-id.md` + `contract-id.meta.json`
   - 任务：`knowledge/templates/task/00-index.md`、`00-knowledge-changes.md`、`iteration.json`
 
-对已配置的 v1 或 v2 项目重复执行 `ket setup` 会返回 `already_configured`，不会修改任何已有文件。
+对已配置的项目重复执行 `ket setup` 会返回 `already_configured`，不会修改任何已有文件。
 
 若项目涉及多个代码仓，在 `ket.json` 的 `repositories` 中声明逻辑仓库 ID，并由每位开发者在本机绑定路径：
 
@@ -121,11 +121,11 @@ claude --append-system-prompt-file /tmp/ket-review-prompt.md
 
 ## 4. 标准 CLI 命令速查
 
-结构化调用统一追加 `--json`（符合 `schemas/v1/envelope.schema.json`）。
+结构化调用统一追加 `--json`。输出使用 `schema_version: 2`，符合 `schemas/v2/envelope.schema.json`。Context 的固定提交见 `resolved_revision`，知识条目的 `eligibility` 为 `AUTHORITATIVE`、`CANDIDATE`、`TASK_ONLY` 或 `HISTORICAL`。
 
 | 阶段 | 命令示例 | 说明 |
 | --- | --- | --- |
-| 环境与就绪检查 | `ket doctor --json` | 分别报告 `environment_state` 与 `knowledge_readiness`。无 `policy.public_ref` 的 v2 项目存在至少一份已提交 `recorded`（`written`/`oral_recorded`）能力规则即达 `USABLE`。 |
+| 环境与就绪检查 | `ket doctor --json` | 分别报告 `environment_state` 与 `knowledge_readiness`。项目存在至少一份已提交 `recorded`（`written`/`oral_recorded`）能力规则即达 `USABLE`。 |
 | 初始化任务 | `ket task init <slug>` | 创建 `knowledge/iterations/<slug>/` 及 `iteration.json`、`00-index.md`、`00-knowledge-changes.md`。 |
 | 读取任务上下文 | `ket context --task <slug> --format markdown` | 默认固定知识仓 `HEAD` + 当前任务工作树草案（隔离其他任务）。回放加 `--knowledge-rev <SHA>`；查看候选加 `--include-candidates`；历史提交同时查看工作树草案加 `--include-worktree`。 |
 | 确定性校验与到期检查 | `ket validate --task <slug> --as-of YYYY-MM-DD --json` | 校验配置、对象配对与 Schema、覆盖缺口、待回写项及超期 open 问题（`due < as-of` 标 `REVIEW_REQUIRED`）。校验固定提交用 `--scope baseline --knowledge-rev <SHA>`。 |

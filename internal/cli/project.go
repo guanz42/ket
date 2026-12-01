@@ -19,7 +19,7 @@ import (
 	"ket/internal/gitlocal"
 	"ket/internal/pathguard"
 	"ket/internal/snapshot"
-	"ket/schemas/v1"
+	"ket/schemas/v2"
 )
 
 const (
@@ -56,15 +56,13 @@ type configuration struct {
 }
 
 type layout struct {
-	Tasks        string   `json:"task_directory"`
-	References   string   `json:"references_directory"`
-	Decisions    string   `json:"decisions_directory"`
-	Questions    string   `json:"questions_directory,omitempty"`
-	Contracts    string   `json:"contracts_directory,omitempty"`
-	Integrations string   `json:"integrations_directory"`
-	Releases     string   `json:"releases_directory"`
-	Archive      string   `json:"archive_directory,omitempty"`
-	Entrypoints  []string `json:"entrypoints,omitempty"`
+	Tasks       string   `json:"task_directory"`
+	References  string   `json:"references_directory"`
+	Decisions   string   `json:"decisions_directory"`
+	Questions   string   `json:"questions_directory,omitempty"`
+	Contracts   string   `json:"contracts_directory,omitempty"`
+	Archive     string   `json:"archive_directory,omitempty"`
+	Entrypoints []string `json:"entrypoints,omitempty"`
 }
 
 type capability struct {
@@ -173,7 +171,6 @@ type repository struct {
 	ID       string `json:"id"`
 	Role     string `json:"role"`
 	Location string `json:"location"`
-	Delivery bool   `json:"delivery"`
 }
 
 type impactRule struct {
@@ -187,7 +184,6 @@ type impactRule struct {
 
 type policy struct {
 	Isolation bool     `json:"require_git_isolation"`
-	PublicRef *string  `json:"public_ref"`
 	Legacy    []string `json:"legacy_paths,omitempty"`
 	Protected []string `json:"protected_branches,omitempty"`
 	Required  []string `json:"required_task_fields,omitempty"`
@@ -201,17 +197,10 @@ type policy struct {
 
 func defaultConfig(id string) configuration {
 	cfg := configuration{
-		Version: 1,
+		Version: v2.Version,
 		Knowledge: layout{
 			Tasks: "knowledge/iterations", References: "knowledge/references",
-			Decisions: "knowledge/decisions", Integrations: "knowledge/versions/integrations",
-			Releases: "knowledge/versions/releases",
-			Entrypoints: []string{
-				rootSkill,
-				"knowledge/SKILL.md",
-				"development/SKILL.md",
-				"review/SKILL.md",
-			},
+			Decisions: "knowledge/decisions",
 		},
 		Repositories: []repository{{ID: "main", Role: "unclassified", Location: "self"}},
 		ImpactRules:  []impactRule{},
@@ -233,12 +222,12 @@ func (l *layout) defaults() {
 		l.Archive = "knowledge/archive"
 	}
 	if l.Entrypoints == nil {
-		l.Entrypoints = []string{rootSkill, "knowledge/SKILL.md", "development/SKILL.md"}
+		l.Entrypoints = []string{rootSkill, "knowledge/SKILL.md", "development/SKILL.md", "review/SKILL.md"}
 	}
 }
 
 func (l layout) directories() []string {
-	return []string{l.Tasks, l.References, l.Decisions, l.Questions, l.Contracts, l.Integrations, l.Releases, l.Archive}
+	return []string{l.Tasks, l.References, l.Decisions, l.Questions, l.Contracts, l.Archive}
 }
 
 func (a *invocation) project() (*project, error) {
@@ -349,7 +338,7 @@ func (a *invocation) loadConfig(reader snapshot.SnapshotReader) (configuration, 
 
 func (a *invocation) decodeConfig(data []byte) (configuration, error) {
 	var cfg configuration
-	if err := a.decode(v1.Config, data, &cfg); err != nil {
+	if err := a.decode(v2.Config, data, &cfg); err != nil {
 		return cfg, err
 	}
 	cfg.Knowledge.defaults()
@@ -578,7 +567,7 @@ func sortedKeys[V any](m map[string]V) []string {
 
 func (a *invocation) schemaError(exit int, code, file string, err error) {
 	a.problem(exit, code, file, err)
-	var parse *v1.ParseError
+	var parse *v2.ParseError
 	var schema *jsonschema.ValidationError
 	var location string
 	switch {

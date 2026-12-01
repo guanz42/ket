@@ -15,10 +15,10 @@ import (
 
 	"ket/internal/atomicfs"
 	"ket/internal/gitlocal"
-	"ket/schemas/v1"
+	"ket/schemas/v2"
 )
 
-const bindingsFile = "repo-bindings.json"
+const bindingsFile = "repo-bindings-v2.json"
 
 type resolver struct {
 	*invocation
@@ -118,9 +118,9 @@ func (r *resolver) userPaths() (map[string]string, error) {
 	return bindings.RepositoryPaths, err
 }
 
-func (r *resolver) decodeBindings(data []byte) (v1.LocalBindings, error) {
-	bindings := v1.LocalBindings{
-		SchemaVersion:   1,
+func (r *resolver) decodeBindings(data []byte) (v2.LocalBindings, error) {
+	bindings := v2.LocalBindings{
+		SchemaVersion:   v2.Version,
 		ProjectID:       r.cfg.Project.ID,
 		KnowledgeRoot:   r.project.root,
 		RepositoryPaths: map[string]string{},
@@ -128,7 +128,7 @@ func (r *resolver) decodeBindings(data []byte) (v1.LocalBindings, error) {
 	if data == nil {
 		return bindings, nil
 	}
-	if err := r.decode(v1.Bindings, data, &bindings); err != nil {
+	if err := r.decode(v2.Bindings, data, &bindings); err != nil {
 		return bindings, err
 	}
 	if bindings.ProjectID != r.cfg.Project.ID || bindings.KnowledgeRoot != r.project.root {

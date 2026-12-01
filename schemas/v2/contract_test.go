@@ -1,4 +1,4 @@
-package v1
+package v2
 
 import (
 	"bytes"
@@ -28,21 +28,21 @@ func TestDesignFixturesAndGoWireTypes(t *testing.T) {
 		{
 			name: Iteration,
 			record: &TaskInitRecord{
-				SchemaVersion: 1, TaskSlug: "fix-points", Title: "fix-points",
+				SchemaVersion: Version, TaskSlug: "fix-points", Title: "fix-points",
 				SourceType: "unspecified", Status: "in_progress", Stages: []string{}, Repositories: []TaskRepository{},
 			},
 		},
 		{
 			name: Bindings,
 			record: &LocalBindings{
-				SchemaVersion: 1, ProjectID: "example-project", KnowledgeRoot: "/absolute/canonical/knowledge-root",
+				SchemaVersion: Version, ProjectID: "example-project", KnowledgeRoot: "/absolute/canonical/knowledge-root",
 				RepositoryPaths: map[string]string{"backend": "/absolute/canonical/backend"},
 			},
 		},
 		{
 			name: Envelope,
 			record: &Response{
-				SchemaVersion: 1, Command: "validate", Status: "incomplete",
+				SchemaVersion: Version, Command: "validate", Status: "incomplete",
 				Diagnostics: []Diagnostic{{
 					Code: "KET_OBJECT_UNAVAILABLE", Severity: "ERROR",
 					Message: "The required object is missing locally",
@@ -78,7 +78,7 @@ func TestDesignFixturesAndGoWireTypes(t *testing.T) {
 		})
 	}
 	response := Response{
-		SchemaVersion: 1, Command: "task init", Status: "completed",
+		SchemaVersion: Version, Command: "task init", Status: "completed",
 		Result: map[string]any{"slug": "fix-points"}, Diagnostics: []Diagnostic{},
 	}
 	raw, err := json.Marshal(response)
@@ -97,7 +97,7 @@ func TestStrictJSONParsing(t *testing.T) {
 		data []byte
 		loc  string
 	}{
-		{name: "duplicate version", data: []byte(`{"schema_version":1,"schema_version":2}`), loc: "/schema_version"},
+		{name: "duplicate version", data: []byte(`{"schema_version":2,"schema_version":3}`), loc: "/schema_version"},
 		{
 			name: "escaped nested duplicate",
 			data: []byte(`{"outer":[{"a~/":1,"\u0061~/":2}]}`), loc: "/outer/0/a~0~1",
@@ -126,8 +126,10 @@ func TestStructuralConstraints(t *testing.T) {
 	for _, check := range []struct {
 		name, schema, before, after string
 	}{
-		{name: "unknown version", schema: Iteration, before: `"schema_version": 1`, after: `"schema_version": 2`},
-		{name: "unknown nested field", schema: Config, before: `"delivery": false`, after: `"delivery": false, "token": "invalid"`},
+		{name: "retired schema version", schema: Config, before: `"schema_version": 2`, after: `"schema_version": 1`},
+		{name: "retired public ref", schema: Config, before: `"require_git_isolation": false`, after: `"require_git_isolation": false, "public_ref": null`},
+		{name: "unknown version", schema: Iteration, before: `"schema_version": 2`, after: `"schema_version": 3`},
+		{name: "unknown nested field", schema: Config, before: `"location": "self"`, after: `"location": "self", "token": "invalid"`},
 		{name: "invalid slug", schema: Iteration, before: `"task_slug": "fix-points"`, after: `"task_slug": "a--b"`},
 		{name: "reserved slug", schema: Iteration, before: `"task_slug": "fix-points"`, after: `"task_slug": "con"`},
 		{name: "closed without closure", schema: Iteration, before: `"in_progress"`, after: `"closed"`},
@@ -136,12 +138,7 @@ func TestStructuralConstraints(t *testing.T) {
 		{name: "absolute shared path", schema: Config, before: `"knowledge/iterations"`, after: `"/tmp/iterations"`},
 		{name: "parent traversal", schema: Config, before: `"knowledge/iterations"`, after: `"knowledge/../iterations"`},
 		{name: "noncanonical shared path", schema: Config, before: `"knowledge/iterations"`, after: `"knowledge//iterations"`},
-		{name: "ref expression", schema: Config, before: `"public_ref": null`, after: `"public_ref": "refs/heads/main~1"`},
 		{name: "relative binding", schema: Bindings, before: `"/absolute/canonical/backend"`, after: `"relative/backend"`},
-		{
-			name: "range expression", schema: Config,
-			before: `"public_ref": null`, after: `"public_ref": "refs/heads/main..other"`,
-		},
 		{name: "bad pointer", schema: Envelope, before: `"/knowledge_base_sha"`, after: `"/bad~2"`},
 	} {
 		t.Run(check.name, func(t *testing.T) {
@@ -152,13 +149,9 @@ func TestStructuralConstraints(t *testing.T) {
 			}
 		})
 	}
-	noDiagnostics := []byte(`{"schema_version":1,"command":"validate","status":"completed","result":{},"diagnostics":null}`)
+	noDiagnostics := []byte(`{"schema_version":2,"command":"validate","status":"completed","result":{},"diagnostics":null}`)
 	if err := contracts.Validate(Envelope, noDiagnostics); err == nil {
 		t.Fatal("accepted null diagnostics")
-	}
-	localRef := change(t, Config, `"public_ref": null`, `"public_ref": "refs/remotes/origin/main"`)
-	if err := contracts.Validate(Config, localRef); err != nil {
-		t.Fatalf("valid local public ref: %v", err)
 	}
 	for _, length := range []int{40, 64} {
 		sha := strings.Repeat("a", length)
@@ -228,8 +221,8 @@ func TestConfigV2SchemaValidation(t *testing.T) {
 		},
 		{
 			name:   "optional questions and contracts directories",
-			before: `"releases_directory": "knowledge/versions/releases"`,
-			after:  `"releases_directory": "knowledge/versions/releases", "questions_directory": "docs/questions", "contracts_directory": "docs/contracts"`,
+			before: `"decisions_directory": "knowledge/decisions"`,
+			after:  `"decisions_directory": "knowledge/decisions", "questions_directory": "docs/questions", "contracts_directory": "docs/contracts"`,
 		},
 	} {
 		t.Run("valid/"+check.name, func(t *testing.T) {
@@ -265,7 +258,7 @@ func TestConfigV2SchemaValidation(t *testing.T) {
 		{name: "staleness enabled string", before: `"enabled": true`, after: `"enabled": "true"`},
 		{name: "staleness enabled null", before: `"enabled": true`, after: `"enabled": null`},
 		{name: "unknown staleness field", before: `"enabled": true`, after: `"enabled": true, "extra": false`},
-		{name: "unknown schema_version", before: `"schema_version": 1`, after: `"schema_version": 2`},
+		{name: "unknown schema_version", before: `"schema_version": 2`, after: `"schema_version": 3`},
 	} {
 		t.Run("invalid/"+check.name, func(t *testing.T) {
 			data := change(t, "config-v2", check.before, check.after)
@@ -404,9 +397,9 @@ func TestRulesSchemaValidation(t *testing.T) {
 	}
 
 	minimalDrafts := []string{
-		`{"schema_version":1,"document":"rules.md","capability":"points","owners":[],"status":"draft","provenance":"code_derived"}`,
-		`{"schema_version":1,"document":"rules-edge_1.md","capability":"points","owners":[],"status":"draft","provenance":"ai_draft"}`,
-		`{"schema_version":1,"document":"rules.md","capability":"points","owners":["@alice"],"status":"draft","provenance":"written"}`,
+		`{"schema_version":2,"document":"rules.md","capability":"points","owners":[],"status":"draft","provenance":"code_derived"}`,
+		`{"schema_version":2,"document":"rules-edge_1.md","capability":"points","owners":[],"status":"draft","provenance":"ai_draft"}`,
+		`{"schema_version":2,"document":"rules.md","capability":"points","owners":["@alice"],"status":"draft","provenance":"written"}`,
 	}
 	for i, raw := range minimalDrafts {
 		if err := contracts.Validate(Rules, []byte(raw)); err != nil {
@@ -417,7 +410,7 @@ func TestRulesSchemaValidation(t *testing.T) {
 	invalidCases := []struct {
 		name, before, after string
 	}{
-		{name: "unknown schema_version", before: `"schema_version": 1`, after: `"schema_version": 2`},
+		{name: "unknown schema_version", before: `"schema_version": 2`, after: `"schema_version": 3`},
 		{name: "unknown top-level field", before: `"coverage_check": true`, after: `"coverage_check": true, "extra": 1`},
 		{name: "non-rule document filename", before: `"document": "rules.md"`, after: `"document": "guide.md"`},
 		{name: "dangling hyphen topic filename", before: `"document": "rules.md"`, after: `"document": "rules-.md"`},
@@ -447,10 +440,10 @@ func TestRulesSchemaValidation(t *testing.T) {
 
 	// Recorded without sources key, defined scenario without sources key, open scenario without question_id key.
 	missingRequired := []string{
-		`{"schema_version":1,"document":"rules.md","capability":"points","owners":["@alice"],"status":"recorded","provenance":"written"}`,
-		`{"schema_version":1,"document":"rules.md","capability":"points","owners":["@alice"],"status":"recorded","provenance":"written","sources":[]}`,
-		`{"schema_version":1,"document":"rules.md","capability":"points","owners":[],"status":"draft","provenance":"written","dimensions":{"c":["a"]},"scenarios":[{"id":"s1","status":"defined","when":{"c":"a"}}]}`,
-		`{"schema_version":1,"document":"rules.md","capability":"points","owners":[],"status":"draft","provenance":"written","dimensions":{"c":["a"]},"scenarios":[{"id":"s1","status":"open","when":{"c":"a"}}]}`,
+		`{"schema_version":2,"document":"rules.md","capability":"points","owners":["@alice"],"status":"recorded","provenance":"written"}`,
+		`{"schema_version":2,"document":"rules.md","capability":"points","owners":["@alice"],"status":"recorded","provenance":"written","sources":[]}`,
+		`{"schema_version":2,"document":"rules.md","capability":"points","owners":[],"status":"draft","provenance":"written","dimensions":{"c":["a"]},"scenarios":[{"id":"s1","status":"defined","when":{"c":"a"}}]}`,
+		`{"schema_version":2,"document":"rules.md","capability":"points","owners":[],"status":"draft","provenance":"written","dimensions":{"c":["a"]},"scenarios":[{"id":"s1","status":"open","when":{"c":"a"}}]}`,
 	}
 	for i, raw := range missingRequired {
 		var invalid *jsonschema.ValidationError

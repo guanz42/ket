@@ -19,16 +19,14 @@ ket setup
 ket doctor
 ```
 
-非交互环境用 `ket setup --yes --json` 明确授权创建。Setup 生成 `ket.json` 和三个方法入口，并保留已有内容。用 `knowledge/SKILL.md` 建立首个能力索引及有来源的知识，例如在 `knowledge/references/access/index.md` 加入 `[授权规则](authorization.md)`，在正文记录真实源码提交与项目内路径。
-
-项目负责人可在 `ket.json` 设置 `policy.public_ref`。选用团队确认的本地 ref，例如指向项目审查基线的 `refs/remotes/origin/main`。检查配置与知识，按团队 Git 流程审查并提交。
+非交互环境用 `ket setup --yes --json` 创建。Setup 生成 v2 配置、入口 Skill 和知识对象模板。用 `knowledge/SKILL.md` 建立首个能力，例如在 `ket.json` 声明 `access` 和 owner，再从模板创建 `knowledge/references/access/rules.md` 与 `rules.meta.json`。填入可追溯来源，按项目 Git 流程审查并提交。
 
 ```sh
 ket validate
 ket doctor
 ```
 
-`doctor` 的 `USABLE` 表示至少有一个能力索引及相关知识与选定公共提交匹配。离线治理状态始终为 `UNVERIFIED`，审批以托管平台记录为准。
+`doctor` 的 `USABLE` 表示当前知识提交包含至少一份可读、已记录且有来源的能力规则。离线治理状态始终为 `UNVERIFIED`，审批以托管平台记录为准。
 
 ## 开发与收尾
 
@@ -38,7 +36,7 @@ ket context --task fix-access --format markdown
 ket validate --task fix-access
 ```
 
-在本任务的 `iteration.json` 写入已知关联，例如 `"related_capabilities": ["access"]`，再次读取 Context。Markdown 分别呈现合格知识和指定任务内容。候选默认只显示引用，调研时可以加 `--include-candidates`。固定历史回放使用 `--knowledge-rev <完整提交 ID>` 和原 `--public-rev <完整提交 ID>`。若同一次历史查询还需要当前任务草案，显式传入 `--include-worktree`。
+在本任务的 `iteration.json` 写入已知关联，例如 `"related_capabilities": ["access"]`，再次读取 Context。Markdown 分别呈现合格知识和指定任务内容。候选默认只显示引用，调研时可以加 `--include-candidates`。固定历史回放使用 `--knowledge-rev <完整提交 ID>`。若同一次历史查询还需要当前任务草案，显式传入 `--include-worktree`。
 
 按 Knowledge Skill 把可复用的结论写到长期知识，更新对应索引。任务收尾的 `iteration.json` 示例为无需更新。
 
@@ -52,7 +50,7 @@ ket validate --task fix-access
 }
 ```
 
-若有已提交更新，使用 `updated` 并提供 `knowledge_refs` 数组，其中每项含 `knowledge_revision` 和 `path`。延期使用 `deferred` 并提供真实 `issue_ref`、`owner` 和 `target`，目标类型为 `date`、`iteration` 或 `milestone`。完整数据契约见 [iteration Schema](../schemas/v1/iteration.schema.json)。
+若有已提交更新，使用 `updated` 并提供 `knowledge_refs` 数组，其中每项含 `knowledge_revision` 和 `path`。延期使用 `deferred` 并提供真实 `issue_ref`、`owner` 和 `target`，目标类型为 `date`、`iteration` 或 `milestone`。完整数据契约见 [iteration Schema](../schemas/v2/iteration.schema.json)。
 
 ## 多仓与影响分析
 
@@ -66,7 +64,7 @@ ket repo bind backend /absolute/new/path --replace
 ket repo unbind backend
 ```
 
-绑定按本机真实知识根分别存储在用户配置目录中。运行时先用显式 `--repo-path ID=ABS_PATH`，其次用本机绑定，最后用共享配置中的 `self`。CI 可直接传临时路径。
+绑定按本机真实知识根分别存储在用户配置目录的 `repo-bindings-v2.json`。首次使用此版本时通过 `ket repo bind` 登记外部仓库。运行时先用显式 `--repo-path ID=ABS_PATH`，其次用本机绑定，最后用共享配置中的 `self`。CI 可直接传临时路径。
 
 ```sh
 ket impact --repo backend --base HEAD~1
@@ -86,7 +84,7 @@ ket validate --repo backend --repo-path backend=/checkout/backend \
   --change-declaration "$DECLARATION_PATH" --json
 ```
 
-受保护知识提交里的 `policy.ci.declaration_required_paths` 决定哪些变更需要声明。声明绑定代码起止 SHA 和治理 SHA，可以通过文件或 `--change-declaration -` 提供。破坏性契约变更须引用治理基线里的 Accepted ADR，或提供需授权复核的紧急例外。PR 输出的 `review_items` 带稳定 ID，审批由托管平台执行。参见 [Change Declaration Schema](../schemas/v1/change-declaration.schema.json)和 [GitHub 受保护 PR 示例](../examples/github-actions/README.md)。
+受保护知识提交里的 `policy.ci.declaration_required_paths` 决定哪些变更需要声明。声明绑定代码起止 SHA 和治理 SHA，可以通过文件或 `--change-declaration -` 提供。破坏性契约变更须引用治理基线里的 Accepted ADR，或提供需授权复核的紧急例外。PR 输出的 `review_items` 带稳定 ID，审批由托管平台执行。参见 [Change Declaration Schema](../schemas/v2/change-declaration.schema.json)和 [GitHub 受保护 PR 示例](../examples/github-actions/README.md)。
 
 ## Agent 接入
 

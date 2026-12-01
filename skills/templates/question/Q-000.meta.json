@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "question_id": "Q-000",
   "document": "Q-000.md",
   "capability": "example-capability",

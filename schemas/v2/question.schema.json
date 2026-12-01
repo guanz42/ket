@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://ket.invalid/schemas/v1/question.schema.json",
+  "$id": "https://ket.invalid/schemas/v2/question.schema.json",
   "type": "object",
   "required": [
     "schema_version",

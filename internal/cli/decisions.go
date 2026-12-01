@@ -9,15 +9,15 @@ import (
 	"strings"
 
 	"ket/internal/snapshot"
-	"ket/schemas/v1"
+	"ket/schemas/v2"
 )
 
 type decision struct {
 	ID              string   `json:"decision_id"`
 	Document        string   `json:"document"`
 	Status          string   `json:"status"`
-	DecisionKind    string   `json:"decision_kind,omitempty"`
-	Provenance      string   `json:"provenance,omitempty"`
+	DecisionKind    string   `json:"decision_kind"`
+	Provenance      string   `json:"provenance"`
 	SourceQuestions []string `json:"source_questions,omitempty"`
 	Capabilities    []string `json:"capabilities"`
 	Contracts       []string `json:"contracts"`
@@ -30,11 +30,16 @@ type decision struct {
 	Metadata   string   `json:"-"`
 }
 
-func (d decision) kind() string {
-	if d.DecisionKind == "" {
-		return "technical"
+func (d decision) lacksOralEvidence(questions map[string]questionRecord) bool {
+	if d.DecisionKind != "product" || d.Provenance != "oral_recorded" || len(d.Evidence) != 0 {
+		return false
 	}
-	return d.DecisionKind
+	for _, id := range d.SourceQuestions {
+		if q := questions[id]; q.Status == "answered" && q.Answer != nil {
+			return false
+		}
+	}
+	return true
 }
 
 func (a *invocation) decisions(
@@ -69,7 +74,7 @@ func (a *invocation) decisions(
 			return nil
 		}
 		var item decision
-		if err := a.decode(v1.ADR, data.Bytes, &item); err != nil {
+		if err := a.decode(v2.ADR, data.Bytes, &item); err != nil {
 			a.schemaError(1, "KET_SCHEMA_INVALID", entry.Path, err)
 			return nil
 		}

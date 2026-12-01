@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"ket/internal/snapshot"
-	"ket/schemas/v1"
+	"ket/schemas/v2"
 )
 
 const (
@@ -21,7 +21,7 @@ const (
 )
 
 type taskRecord struct {
-	v1.TaskInitRecord
+	v2.TaskInitRecord
 	Capabilities []string     `json:"related_capabilities,omitempty"`
 	Contracts    []string     `json:"related_contracts,omitempty"`
 	Questions    []string     `json:"related_questions,omitempty"`
@@ -119,7 +119,7 @@ func (a *invocation) initTask() {
 	record.KnowledgeBaseSHA = optional(base)
 	raw, err := json.MarshalIndent(record, "", "  ")
 	if err == nil {
-		err = a.contracts.Validate(v1.Iteration, raw)
+		err = a.contracts.Validate(v2.Iteration, raw)
 	}
 	if err != nil {
 		a.schemaError(1, "KET_TASK_METADATA_INVALID", path.Join(dir, taskMetadata), err)
@@ -158,7 +158,7 @@ func (a *invocation) initTask() {
 	a.body = fmt.Sprintf("Created task %s\nContext: ket context --task %s --format markdown\n", dir, a.task)
 }
 
-func (a *invocation) taskFiles(cfg configuration) (v1.TaskInitRecord, map[string][]byte) {
+func (a *invocation) taskFiles(cfg configuration) (v2.TaskInitRecord, map[string][]byte) {
 	reader := bufio.NewReader(a.in)
 	for _, field := range cfg.Policy.Required {
 		value := map[string]*string{"source": &a.source, "owner": &a.owner, "source_type": &a.sourceType}[field]
@@ -180,10 +180,10 @@ func (a *invocation) taskFiles(cfg configuration) (v1.TaskInitRecord, map[string
 	if title == "" {
 		title = a.task
 	}
-	record := v1.TaskInitRecord{
-		SchemaVersion: 1, TaskSlug: a.task, Title: title, SourceType: a.sourceType,
+	record := v2.TaskInitRecord{
+		SchemaVersion: v2.Version, TaskSlug: a.task, Title: title, SourceType: a.sourceType,
 		Source: optional(a.source), Owner: optional(a.owner), Status: "in_progress",
-		Stages: []string{}, Repositories: []v1.TaskRepository{},
+		Stages: []string{}, Repositories: []v2.TaskRepository{},
 	}
 	files := map[string][]byte{
 		taskIndex:   []byte("# " + a.task + "\n\n[Knowledge changes](00-knowledge-changes.md)\n"),

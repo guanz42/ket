@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"ket/internal/testgit"
-	"ket/schemas/v1"
+	"ket/schemas/v2"
 )
 
 func setupV2QuestionsProject(t *testing.T) string {
@@ -23,13 +23,13 @@ func writeQuestion(t *testing.T, root, qid, body, metaJSON string) {
 	testgit.Write(t, root, "knowledge/questions/"+qid+".meta.json", metaJSON)
 }
 
-func diagnosticByCode(r v1.Response, code string) (v1.Diagnostic, bool) {
+func diagnosticByCode(r v2.Response, code string) (v2.Diagnostic, bool) {
 	for _, d := range r.Diagnostics {
 		if d.Code == code {
 			return d, true
 		}
 	}
-	return v1.Diagnostic{}, false
+	return v2.Diagnostic{}, false
 }
 
 func TestQuestionLifecycleOpenAnsweredWritebackAndClosure(t *testing.T) {
@@ -38,7 +38,7 @@ func TestQuestionLifecycleOpenAnsweredWritebackAndClosure(t *testing.T) {
 
 	// 1. Open question linked to task and rule open scenario.
 	writeQuestion(t, root, "Q-001", "# Q-001: Short month accrual day\n\nPending PM answer.\n", `{
-  "schema_version": 1,
+  "schema_version": 2,
   "question_id": "Q-001",
   "document": "Q-001.md",
   "capability": "points",
@@ -55,7 +55,7 @@ func TestQuestionLifecycleOpenAnsweredWritebackAndClosure(t *testing.T) {
 	testgit.Write(t, root, "knowledge/references/points/index.md", "[Rules](rules.md)\n")
 	testgit.Write(t, root, "knowledge/references/points/rules.md", "# Points Rules\n\nPending Q-001.\n")
 	testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
-  "schema_version": 1,
+  "schema_version": 2,
   "document": "rules.md",
   "capability": "points",
   "owners": ["@alice"],
@@ -85,7 +85,7 @@ func TestQuestionLifecycleOpenAnsweredWritebackAndClosure(t *testing.T) {
 	// 2. Question answered orally without trace_ref and without written_back_to -> WARNING + REVIEW_REQUIRED (exit 0).
 	// Rule open scenario referencing answered Q-001 is still allowed during pending writeback.
 	writeQuestion(t, root, "Q-001", "# Q-001: Short month accrual day\n\nAnswered in standup.\n", `{
-  "schema_version": 1,
+  "schema_version": 2,
   "question_id": "Q-001",
   "document": "Q-001.md",
   "capability": "points",
@@ -119,7 +119,7 @@ func TestQuestionLifecycleOpenAnsweredWritebackAndClosure(t *testing.T) {
 	// 3. Write back to rule and oral product ADR, update rule scenario to defined, commit, then close task as updated.
 	testgit.Write(t, root, "knowledge/references/points/rules.md", "# Points Rules\n\n## short-month-accrual\n\nAccrue on last calendar day.\n")
 	testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
-  "schema_version": 1,
+  "schema_version": 2,
   "document": "rules.md",
   "capability": "points",
   "owners": ["@alice"],
@@ -134,7 +134,7 @@ func TestQuestionLifecycleOpenAnsweredWritebackAndClosure(t *testing.T) {
 }`)
 	testgit.Write(t, root, "knowledge/decisions/ADR-001.md", "# ADR-001: Short month accrual\n\nRecorded from Q-001.\n")
 	testgit.Write(t, root, "knowledge/decisions/ADR-001.meta.json", `{
-  "schema_version": 1,
+  "schema_version": 2,
   "decision_id": "ADR-001",
   "document": "ADR-001.md",
   "status": "accepted",
@@ -147,7 +147,7 @@ func TestQuestionLifecycleOpenAnsweredWritebackAndClosure(t *testing.T) {
   "supersedes": []
 }`)
 	writeQuestion(t, root, "Q-001", "# Q-001: Short month accrual day\n\nWritten back to rules and ADR-001.\n", `{
-  "schema_version": 1,
+  "schema_version": 2,
   "question_id": "Q-001",
   "document": "Q-001.md",
   "capability": "points",
@@ -170,7 +170,7 @@ func TestQuestionLifecycleOpenAnsweredWritebackAndClosure(t *testing.T) {
   ]
 }`)
 	writeQuestion(t, root, "Q-002", "# Q-002: Dropped question\n\nNo longer needed.\n", `{
-  "schema_version": 1,
+  "schema_version": 2,
   "question_id": "Q-002",
   "document": "Q-002.md",
   "capability": "points",
@@ -226,7 +226,7 @@ func TestQuestionValidationErrorsAndReviews(t *testing.T) {
 			name: "missing markdown pair",
 			setup: func(t *testing.T, root string) {
 				testgit.Write(t, root, "knowledge/questions/Q-001.meta.json", `{
-  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b"
 }`)
 			},
@@ -241,7 +241,7 @@ func TestQuestionValidationErrorsAndReviews(t *testing.T) {
 			name: "question_id filename mismatch",
 			setup: func(t *testing.T, root string) {
 				writeQuestion(t, root, "Q-001", "# Q-002\n", `{
-  "schema_version": 1, "question_id": "Q-002", "document": "Q-001.md",
+  "schema_version": 2, "question_id": "Q-002", "document": "Q-001.md",
   "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b"
 }`)
 			},
@@ -250,12 +250,12 @@ func TestQuestionValidationErrorsAndReviews(t *testing.T) {
 			name: "duplicate question_id across files",
 			setup: func(t *testing.T, root string) {
 				writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b"
 }`)
 				testgit.Write(t, root, "knowledge/questions/sub/Q-001.md", "# Duplicate\n")
 				testgit.Write(t, root, "knowledge/questions/sub/Q-001.meta.json", `{
-  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b"
 }`)
 			},
@@ -264,7 +264,7 @@ func TestQuestionValidationErrorsAndReviews(t *testing.T) {
 			name: "open question with answer forbidden",
 			setup: func(t *testing.T, root string) {
 				writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "answer": {"summary": "nope", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "oral", "recorded_by": "@b"}
 }`)
@@ -274,7 +274,7 @@ func TestQuestionValidationErrorsAndReviews(t *testing.T) {
 			name: "dropped without dropped_reason",
 			setup: func(t *testing.T, root string) {
 				writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "dropped", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b"
 }`)
 			},
@@ -283,7 +283,7 @@ func TestQuestionValidationErrorsAndReviews(t *testing.T) {
 			name: "dropped with blank dropped_reason",
 			setup: func(t *testing.T, root string) {
 				writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "dropped", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "dropped_reason": "   "
 }`)
@@ -293,7 +293,7 @@ func TestQuestionValidationErrorsAndReviews(t *testing.T) {
 			name: "answered without answer object",
 			setup: func(t *testing.T, root string) {
 				writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b"
 }`)
 			},
@@ -302,7 +302,7 @@ func TestQuestionValidationErrorsAndReviews(t *testing.T) {
 			name: "invalid calendar raised_on",
 			setup: func(t *testing.T, root string) {
 				writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-02-30", "owner": "@b"
 }`)
 			},
@@ -311,7 +311,7 @@ func TestQuestionValidationErrorsAndReviews(t *testing.T) {
 			name: "invalid calendar due",
 			setup: func(t *testing.T, root string) {
 				writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "due": "2026-02-30"
 }`)
@@ -321,7 +321,7 @@ func TestQuestionValidationErrorsAndReviews(t *testing.T) {
 			name: "invalid calendar answered_on",
 			setup: func(t *testing.T, root string) {
 				writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "answer": {"summary": "ok", "answered_by": "@pm", "answered_on": "2026-02-30", "channel": "chat", "recorded_by": "@b"}
 }`)
@@ -331,7 +331,7 @@ func TestQuestionValidationErrorsAndReviews(t *testing.T) {
 			name: "unregistered impact_repositories",
 			setup: func(t *testing.T, root string) {
 				writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "impact_repositories": ["unknown-repo"]
 }`)
@@ -341,7 +341,7 @@ func TestQuestionValidationErrorsAndReviews(t *testing.T) {
 			name: "written_back_to nonexistent file",
 			setup: func(t *testing.T, root string) {
 				writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "answer": {"summary": "ok", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "chat", "recorded_by": "@b", "trace_ref": "chat/1"},
   "written_back_to": [{"path": "knowledge/references/points/rules.md"}]
@@ -354,7 +354,7 @@ func TestQuestionValidationErrorsAndReviews(t *testing.T) {
 				testgit.Write(t, root, "knowledge/references/points/index.md", "[Guide](guide.md)\n")
 				testgit.Write(t, root, "knowledge/references/points/guide.md", "# Just a guide\n")
 				writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "answer": {"summary": "ok", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "chat", "recorded_by": "@b", "trace_ref": "chat/1"},
   "written_back_to": [{"path": "knowledge/references/points/guide.md"}]
@@ -366,7 +366,7 @@ func TestQuestionValidationErrorsAndReviews(t *testing.T) {
 			setup: func(t *testing.T, root string) {
 				testgit.Write(t, root, "knowledge/archive/old.md", "# Old\n")
 				writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "answer": {"summary": "ok", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "chat", "recorded_by": "@b", "trace_ref": "chat/1"},
   "written_back_to": [{"path": "knowledge/archive/old.md"}]
@@ -380,7 +380,7 @@ func TestQuestionValidationErrorsAndReviews(t *testing.T) {
 			root := setupV2QuestionsProject(t)
 			tc.setup(t, root)
 			r, _ := run(t, root, 1, "validate", "--json")
-			if !slices.ContainsFunc(r.Diagnostics, func(d v1.Diagnostic) bool { return d.Severity == "ERROR" }) {
+			if !slices.ContainsFunc(r.Diagnostics, func(d v2.Diagnostic) bool { return d.Severity == "ERROR" }) {
 				t.Fatalf("expected ERROR diagnostic for %s, got %+v", tc.name, r.Diagnostics)
 			}
 		})
@@ -389,7 +389,7 @@ func TestQuestionValidationErrorsAndReviews(t *testing.T) {
 	t.Run("missing explicit source_task and undeclared capability emit REVIEW_REQUIRED", func(t *testing.T) {
 		root := setupV2QuestionsProject(t)
 		writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "undeclared-cap", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "source_task": "ghost-task"
 }`)
@@ -407,36 +407,23 @@ func TestQuestionValidationErrorsAndReviews(t *testing.T) {
 }
 
 func TestADRV2ValidationAndCrossChecks(t *testing.T) {
-	t.Run("v1 historical non-numeric ADR remains valid", func(t *testing.T) {
-		root := setupV2QuestionsProject(t)
-		testgit.Write(t, root, "knowledge/decisions/legacy-auth.md", "# Legacy Auth\n")
-		testgit.Write(t, root, "knowledge/decisions/legacy-auth.meta.json", `{
-  "schema_version": 1, "decision_id": "legacy-auth", "document": "legacy-auth.md",
-  "status": "accepted", "capabilities": ["points"], "contracts": [], "review_evidence": [], "supersedes": []
-}`)
-		r, _ := run(t, root, 0, "validate", "--json")
-		if slices.ContainsFunc(r.Diagnostics, func(d v1.Diagnostic) bool { return d.Severity == "ERROR" }) {
-			t.Fatalf("unexpected ERROR on v1 ADR: %+v", r.Diagnostics)
-		}
-	})
-
 	t.Run("oral product ADR with empty review_evidence and answered source_question is valid", func(t *testing.T) {
 		root := setupV2QuestionsProject(t)
 		testgit.Write(t, root, "knowledge/decisions/ADR-001.md", "# ADR-001\n")
 		testgit.Write(t, root, "knowledge/decisions/ADR-001.meta.json", `{
-  "schema_version": 1, "decision_id": "ADR-001", "document": "ADR-001.md",
+  "schema_version": 2, "decision_id": "ADR-001", "document": "ADR-001.md",
   "status": "accepted", "decision_kind": "product", "provenance": "oral_recorded",
   "source_questions": ["Q-001"],
   "capabilities": ["points"], "contracts": [], "review_evidence": [], "supersedes": []
 }`)
 		writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "answer": {"summary": "confirmed", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "oral", "recorded_by": "@b", "trace_ref": "note/1"},
   "written_back_to": [{"path": "knowledge/decisions/ADR-001.md"}]
 }`)
 		r, _ := run(t, root, 0, "validate", "--json")
-		if slices.ContainsFunc(r.Diagnostics, func(d v1.Diagnostic) bool { return d.Severity == "ERROR" }) {
+		if slices.ContainsFunc(r.Diagnostics, func(d v2.Diagnostic) bool { return d.Severity == "ERROR" }) {
 			t.Fatalf("unexpected ERROR on oral product ADR: %+v", r.Diagnostics)
 		}
 	})
@@ -445,7 +432,7 @@ func TestADRV2ValidationAndCrossChecks(t *testing.T) {
 		root := setupV2QuestionsProject(t)
 		testgit.Write(t, root, "knowledge/decisions/ADR-001.md", "# ADR-001\n")
 		testgit.Write(t, root, "knowledge/decisions/ADR-001.meta.json", `{
-  "schema_version": 1, "decision_id": "ADR-001", "document": "ADR-001.md",
+  "schema_version": 2, "decision_id": "ADR-001", "document": "ADR-001.md",
   "status": "accepted", "decision_kind": "product", "provenance": "oral_recorded",
   "capabilities": ["points"], "contracts": [], "review_evidence": [], "supersedes": []
 }`)
@@ -456,12 +443,12 @@ func TestADRV2ValidationAndCrossChecks(t *testing.T) {
 	t.Run("oral product ADR with empty review_evidence and only open source_question fails", func(t *testing.T) {
 		root := setupV2QuestionsProject(t)
 		writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b"
 }`)
 		testgit.Write(t, root, "knowledge/decisions/ADR-001.md", "# ADR-001\n")
 		testgit.Write(t, root, "knowledge/decisions/ADR-001.meta.json", `{
-  "schema_version": 1, "decision_id": "ADR-001", "document": "ADR-001.md",
+  "schema_version": 2, "decision_id": "ADR-001", "document": "ADR-001.md",
   "status": "accepted", "decision_kind": "product", "provenance": "oral_recorded",
   "source_questions": ["Q-001"],
   "capabilities": ["points"], "contracts": [], "review_evidence": [], "supersedes": []
@@ -474,7 +461,7 @@ func TestADRV2ValidationAndCrossChecks(t *testing.T) {
 		root := setupV2QuestionsProject(t)
 		testgit.Write(t, root, "knowledge/decisions/ADR-001.md", "# ADR-001\n")
 		testgit.Write(t, root, "knowledge/decisions/ADR-001.meta.json", `{
-  "schema_version": 1, "decision_id": "ADR-001", "document": "ADR-001.md",
+  "schema_version": 2, "decision_id": "ADR-001", "document": "ADR-001.md",
   "status": "accepted", "decision_kind": "technical", "provenance": "written",
   "source_questions": ["Q-999"],
   "capabilities": ["points"], "contracts": [],
@@ -484,29 +471,17 @@ func TestADRV2ValidationAndCrossChecks(t *testing.T) {
 		expectDiagnostic(t, r, "KET_QUESTION_NOT_FOUND")
 	})
 
-	t.Run("accepted product ADR without provenance fails while v1 technical ADR passes", func(t *testing.T) {
+	t.Run("accepted ADR without provenance fails", func(t *testing.T) {
 		root := setupV2QuestionsProject(t)
 		testgit.Write(t, root, "knowledge/decisions/ADR-001.md", "# ADR-001\n")
 		testgit.Write(t, root, "knowledge/decisions/ADR-001.meta.json", `{
-  "schema_version": 1, "decision_id": "ADR-001", "document": "ADR-001.md",
+  "schema_version": 2, "decision_id": "ADR-001", "document": "ADR-001.md",
   "status": "accepted", "decision_kind": "product",
   "capabilities": ["points"], "contracts": [],
   "review_evidence": [{"system": "git-pr", "reference": "PR-1"}], "supersedes": []
 }`)
 		r, _ := run(t, root, 1, "validate", "--json")
-		expectDiagnostic(t, r, "KET_DECISION_EVIDENCE_MISSING")
-
-		// v1 technical ADR without provenance remains valid.
-		testgit.Write(t, root, "knowledge/decisions/ADR-001.meta.json", `{
-  "schema_version": 1, "decision_id": "ADR-001", "document": "ADR-001.md",
-  "status": "accepted",
-  "capabilities": ["points"], "contracts": [],
-  "review_evidence": [{"system": "git-pr", "reference": "PR-1"}], "supersedes": []
-}`)
-		r2, _ := run(t, root, 0, "validate", "--json")
-		if slices.ContainsFunc(r2.Diagnostics, func(d v1.Diagnostic) bool { return d.Severity == "ERROR" }) {
-			t.Fatalf("unexpected ERROR on v1 technical ADR without provenance: %+v", r2.Diagnostics)
-		}
+		expectDiagnostic(t, r, "KET_SCHEMA_INVALID")
 	})
 }
 
@@ -516,7 +491,7 @@ func TestRuleScenarioQuestionCrossChecks(t *testing.T) {
 		testgit.Write(t, root, "knowledge/references/points/index.md", "[Rules](rules.md)\n")
 		testgit.Write(t, root, "knowledge/references/points/rules.md", "# Rules\n")
 		testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
-  "schema_version": 1, "document": "rules.md", "capability": "points",
+  "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": ["@alice"], "status": "draft", "provenance": "written",
   "dimensions": {"d": ["a"]},
   "scenarios": [{"id": "s1", "status": "open", "when": {"d": "a"}, "question_id": "Q-404"}]
@@ -528,14 +503,14 @@ func TestRuleScenarioQuestionCrossChecks(t *testing.T) {
 	t.Run("open scenario referencing dropped Q-ID fails", func(t *testing.T) {
 		root := setupV2QuestionsProject(t)
 		writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "dropped", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "dropped_reason": "No longer relevant."
 }`)
 		testgit.Write(t, root, "knowledge/references/points/index.md", "[Rules](rules.md)\n")
 		testgit.Write(t, root, "knowledge/references/points/rules.md", "# Rules\n")
 		testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
-  "schema_version": 1, "document": "rules.md", "capability": "points",
+  "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": ["@alice"], "status": "draft", "provenance": "written",
   "dimensions": {"d": ["a"]},
   "scenarios": [{"id": "s1", "status": "open", "when": {"d": "a"}, "question_id": "Q-001"}]
@@ -549,7 +524,7 @@ func TestRuleScenarioQuestionCrossChecks(t *testing.T) {
 		testgit.Write(t, root, "knowledge/references/points/index.md", "[Rules](rules.md)\n")
 		testgit.Write(t, root, "knowledge/references/points/rules.md", "# Rules\n")
 		testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
-  "schema_version": 1, "document": "rules.md", "capability": "points",
+  "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": ["@alice"], "status": "recorded", "provenance": "written",
   "sources": [{"type": "doc", "ref": "docs/prd.md"}],
   "dimensions": {"d": ["a"]},
@@ -564,7 +539,7 @@ func TestRuleScenarioQuestionCrossChecks(t *testing.T) {
 		testgit.Write(t, root, "knowledge/references/points/index.md", "[Rules](rules.md)\n")
 		testgit.Write(t, root, "knowledge/references/points/rules.md", "# Rules\n")
 		testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
-  "schema_version": 1, "document": "rules.md", "capability": "points",
+  "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": ["@alice"], "status": "recorded", "provenance": "oral_recorded",
   "sources": [{"type": "question", "ref": "Q-404"}]
 }`)
@@ -588,13 +563,13 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
 		root := setupV2QuestionsProject(t)
 		run(t, root, 0, "task", "init", "t1", "--json")
 		writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b"
 }`)
 		testgit.Write(t, root, "knowledge/references/points/index.md", "[Rules](rules.md)\n")
 		testgit.Write(t, root, "knowledge/references/points/rules.md", "# Rules\n")
 		testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
-  "schema_version": 1, "document": "rules.md", "capability": "points",
+  "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": ["@alice"], "status": "recorded", "provenance": "written",
   "sources": [{"type": "doc", "ref": "docs/prd.md"}]
 }`)
@@ -618,14 +593,14 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
 		root := setupV2QuestionsProject(t)
 		run(t, root, 0, "task", "init", "t1", "--json")
 		writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "answer": {"summary": "yes", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "chat", "recorded_by": "@b", "trace_ref": "c/1"}
 }`)
 		testgit.Write(t, root, "knowledge/references/points/index.md", "[Rules](rules.md)\n")
 		testgit.Write(t, root, "knowledge/references/points/rules.md", "# Rules\n")
 		testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
-  "schema_version": 1, "document": "rules.md", "capability": "points",
+  "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": ["@alice"], "status": "recorded", "provenance": "written",
   "sources": [{"type": "doc", "ref": "docs/prd.md"}]
 }`)
@@ -651,17 +626,17 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
 		testgit.Write(t, root, "knowledge/references/points/index.md", "[Rules](rules.md)\n")
 		testgit.Write(t, root, "knowledge/references/points/rules.md", "# Rules\n")
 		testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
-  "schema_version": 1, "document": "rules.md", "capability": "points",
+  "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": ["@alice"], "status": "recorded", "provenance": "written",
   "sources": [{"type": "doc", "ref": "docs/prd.md"}]
 }`)
 		testgit.Write(t, root, "knowledge/decisions/ADR-001.md", "# ADR-001\n")
 		testgit.Write(t, root, "knowledge/decisions/ADR-001.meta.json", `{
-  "schema_version": 1, "decision_id": "ADR-001", "document": "ADR-001.md",
-  "status": "accepted", "capabilities": ["points"], "contracts": [], "review_evidence": [], "supersedes": []
+  "schema_version": 2, "decision_id": "ADR-001", "document": "ADR-001.md",
+  "status": "accepted", "decision_kind": "technical", "provenance": "written", "capabilities": ["points"], "contracts": [], "review_evidence": [], "supersedes": []
 }`)
 		writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "answer": {"summary": "yes", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "chat", "recorded_by": "@b", "trace_ref": "c/1"},
   "written_back_to": [{"path": "knowledge/references/points/rules.md"}]
@@ -690,12 +665,12 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
 		testgit.Write(t, root, "knowledge/references/points/index.md", "[Rules](rules.md)\n")
 		testgit.Write(t, root, "knowledge/references/points/rules.md", "# Rules\n")
 		testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
-  "schema_version": 1, "document": "rules.md", "capability": "points",
+  "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": ["@alice"], "status": "recorded", "provenance": "written",
   "sources": [{"type": "doc", "ref": "docs/prd.md"}]
 }`)
 		writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "answer": {"summary": "yes", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "chat", "recorded_by": "@b", "trace_ref": "c/1"},
   "written_back_to": [{"path": "knowledge/references/points/rules.md"}]
@@ -720,7 +695,7 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
 		root := setupV2QuestionsProject(t)
 		run(t, root, 0, "task", "init", "t1", "--json")
 		writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b"
 }`)
 		editJSON(t, root, "knowledge/iterations/t1/iteration.json", func(rec map[string]any) {
@@ -757,13 +732,13 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
 		testgit.Write(t, root, "knowledge/references/points/index.md", "[Rules](rules.md)\n")
 		testgit.Write(t, root, "knowledge/references/points/rules.md", "# Rules\n")
 		testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
-  "schema_version": 1, "document": "rules.md", "capability": "points",
+  "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": ["@alice"], "status": "recorded", "provenance": "written",
   "sources": [{"type": "doc", "ref": "docs/prd.md"}]
 }`)
 		// Answered without written_back_to -> ERROR on no_update_needed.
 		writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "answer": {"summary": "already covered", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "chat", "recorded_by": "@b", "trace_ref": "c/1"}
 }`)
@@ -780,7 +755,7 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
 
 		// Add valid written_back_to -> PASS.
 		writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "answer": {"summary": "already covered", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "chat", "recorded_by": "@b", "trace_ref": "c/1"},
   "written_back_to": [{"path": "knowledge/references/points/rules.md"}]
@@ -805,7 +780,7 @@ func TestValidateAsOfDueDateBoundariesAndScopes(t *testing.T) {
 
 	// Q-001: open, due 2026-11-28.
 	writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "due": "2026-11-28", "source_task": "t1"
 }`)
@@ -813,12 +788,12 @@ func TestValidateAsOfDueDateBoundariesAndScopes(t *testing.T) {
 	testgit.Write(t, root, "knowledge/references/points/index.md", "[Rules](rules.md)\n")
 	testgit.Write(t, root, "knowledge/references/points/rules.md", "# Rules\n")
 	testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
-  "schema_version": 1, "document": "rules.md", "capability": "points",
+  "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": ["@alice"], "status": "recorded", "provenance": "written",
   "sources": [{"type": "doc", "ref": "docs/prd.md"}]
 }`)
 	writeQuestion(t, root, "Q-002", "# Q-002\n", `{
-  "schema_version": 1, "question_id": "Q-002", "document": "Q-002.md",
+  "schema_version": 2, "question_id": "Q-002", "document": "Q-002.md",
   "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "due": "2026-11-25",
   "answer": {"summary": "done", "answered_by": "@pm", "answered_on": "2026-11-22", "channel": "chat", "recorded_by": "@b", "trace_ref": "c/1"},
@@ -826,7 +801,7 @@ func TestValidateAsOfDueDateBoundariesAndScopes(t *testing.T) {
 }`)
 	// Q-003: dropped, due 2026-11-25 (must NOT be flagged overdue).
 	writeQuestion(t, root, "Q-003", "# Q-003\n", `{
-  "schema_version": 1, "question_id": "Q-003", "document": "Q-003.md",
+  "schema_version": 2, "question_id": "Q-003", "document": "Q-003.md",
   "capability": "points", "status": "dropped", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "due": "2026-11-25", "dropped_reason": "Cancelled."
 }`)
@@ -869,7 +844,7 @@ func TestValidateAsOfDueDateBoundariesAndScopes(t *testing.T) {
 		if got := findCheck(t, r, "question_due_dates"); got != "NEEDS_REVIEW" {
 			t.Fatalf("%v: question_due_dates = %q, want NEEDS_REVIEW", scopeArgs, got)
 		}
-		var overdue []v1.Diagnostic
+		var overdue []v2.Diagnostic
 		for _, d := range r.Diagnostics {
 			if d.Code == "KET_QUESTION_OVERDUE" {
 				overdue = append(overdue, d)
@@ -882,7 +857,7 @@ func TestValidateAsOfDueDateBoundariesAndScopes(t *testing.T) {
 
 	// 5. Worktree changes do not leak into baseline --as-of evaluation.
 	writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 1, "question_id": "Q-001", "document": "Q-001.md",
+  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "dropped", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "due": "2026-11-28", "source_task": "t1", "dropped_reason": "Dropped in worktree."
 }`)

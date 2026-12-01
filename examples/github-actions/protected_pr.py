@@ -138,7 +138,7 @@ def main(binary, root):
     data = None
     if human is not None:
         args.extend(["--change-declaration", "-"])
-        data = json.dumps({**human, **evidence, "schema_version": 1, "pr_ref": pr_url}, allow_nan=False)
+        data = json.dumps({**human, **evidence, "schema_version": 2, "pr_ref": pr_url}, allow_nan=False)
     checked = subprocess.run(args, input=data, text=True, capture_output=True, check=False)
     report = json.loads(checked.stdout)
     items = (report.get("result") or {}).get("review_items", [])

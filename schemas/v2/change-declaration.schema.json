@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://ket.invalid/schemas/v1/change-declaration.schema.json",
+  "$id": "https://ket.invalid/schemas/v2/change-declaration.schema.json",
   "type": "object",
   "required": [
     "schema_version", "repository_id", "base_revision", "head_revision", "governance_revision",

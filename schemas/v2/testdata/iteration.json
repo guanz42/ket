@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "task_slug": "fix-points",
   "title": "fix-points",
   "source_type": "unspecified",

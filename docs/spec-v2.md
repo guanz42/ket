@@ -1,6 +1,6 @@
 # KET v2 需求规格
 
-状态为待开发。当前实现以提交 `e1b59bc` 为基线。文中的 MVP-A、MVP-B 指 v2 增量。
+本文定义 KET v2 的配置、知识对象、CLI 行为和试点验收。
 
 ## Problem Statement · 问题陈述
 
@@ -17,7 +17,7 @@ Knowledge、Development、Review 三个 Skill 分别支持建库和收尾、研�
 ## User Stories · 用户故事
 
 1. 作为首次接入的开发者，我希望预览初始化变更并确认后执行，以便安全接入已有 Git 项目。
-2. 作为既有项目维护者，我希望升级后的 CLI 能读取旧配置、任务和 ADR，以便逐步启用新功能。
+2. 作为项目维护者，我希望配置、任务和 ADR 采用同一版 Schema，以便编辑器和 CI 一致地校验。
 3. 作为首次接入的开发者，我希望 `doctor` 分别报告环境状态和知识就绪度，以便知道该补仓库绑定、配置还是知识。
 4. 作为开发者，我希望用一个任务 slug 开始工作，以便在关联信息尚未齐备时也能初始化任务。
 5. 作为开发者，我希望明确关联能力、问题、契约和已有知识，以便让评审使用与任务有关的材料。
@@ -49,22 +49,22 @@ Knowledge、Development、Review 三个 Skill 分别支持建库和收尾、研�
 31. 作为修改 migration 的开发者，我希望同时查询变更前后的表名以及其他仓库的引用，以便通知受影响的维护人。
 32. 作为研发 owner，我希望看到核对提交之后触及规则或契约映射的代码变更，以便知道哪些知识值得重读。
 33. 作为 CI 维护者，我希望固定输入得到稳定的 JSON、诊断和退出码，以便在 PR 展示可复核的报告。
-34. 作为既有受保护 PR 的维护者，我希望升级后继续使用原治理参数和失败语义，以便维持当前门禁。
+34. 作为受保护 PR 的维护者，我希望在固定治理基线上校验变更声明，以便执行发布门禁。
 35. 作为试点负责人，我希望对照历史案例并观察两个连续真实需求，以便判断问题发现和知识回写是否减少返工。
 36. 作为试点负责人，我希望对同一批提交保存共享表的人工清单、扫描和复核结果，以便度量命中、漏报和误报。
 
 ## Implementation Decisions · 实现决策
 
-### 交付顺序和兼容性
+### 交付范围与版本
 
 - **阶段 0 业务试点。** 人工整理一个能力的规则、待决问题和共享表清单，补录有依据的历史结论，盲回放需求评审并取得基线。
-- **MVP-A 知识闭环。** 扩展现有 setup、doctor、task init、context 和 validate，交付五类知识对象模板及三个 Skill。数据契约从 A 起可人工建档、校验和读取。先跑通任务登记问题、答复回写、下一任务复用。
-- **MVP-B 跨仓复核。** 复用已有仓库绑定和路径级 impact，先交付 scan 和表级 impact，再把表级影响与 stale 提示接入 PR 报告。Reviewer 在原平台处理待复核项。既有 v1 受保护 PR 校验继续执行原门禁。
-- v2 CLI 读取 v1 配置和任务。新增字段缺省时使用默认值，未创建的新增管理目录按空集合处理。保留旧必填目录、用户自定义路径及历史 ADR 的原 ID 和正文映射。已有项目重复执行 setup 返回 `already_configured`，通过显式变更启用新对象和入口。
+- **知识闭环。** Setup、doctor、task init、context 和 validate 支持五类知识对象和三个 Skill，覆盖问题登记、答复回写和下一任务复用。
+- **跨仓复核。** 通过仓库绑定、scan 和路径级及表级 impact 定位影响，把表级影响与 stale 提示接入受保护 PR 报告。Reviewer 在原平台处理待复核项。
+- 配置、任务、知识对象、本机绑定、变更声明和 JSON 输出使用 `schema_version: 2`。缺省目录和入口采用 v2 默认值，未创建的对象目录按空集合处理。已有配置的项目重复执行 setup 返回 `already_configured`。
 - 项目共享配置保存能力 ID、owner、路径映射和扫描配置。本机绑定保存仓库位置，临时参数可覆盖本机位置。共享配置中的路径相对于知识根或对应代码仓根，避免记录个人绝对路径、密钥和配置自身的提交 SHA。
 - 保持现有根发现、非交互模式、setup 确认和原子发布。CLI 写入限于 setup、task init、repo bind/unbind。对象由人或 Skill 在授权工作区编辑。知识和实现变更经原 Git 流程提交。
 - 选择 Go 单二进制、本地 Git 和现有 SnapshotReader。沿用 macOS/Linux 构建、路径边界、固定对象读取和禁用 lazy fetch 的约束。扫描只读取普通文本文件，输出引用位置、分类和计数。
-- 新项目可直接通过固定知识提交、长期知识目录以及规则状态和来源判定资格。已有公共锚点的项目和显式 `--public-rev` 保留原比对。显式 `--governance-baseline` 和 `--change-declaration` 保留原校验及退出码。`ket --version` 与 `ket version` 继续报告 CLI 版本。
+- Context 根据固定知识提交、长期知识目录、对象状态与来源判定权威资格。受保护的 PR 使用显式 `--governance-baseline` 和 `--change-declaration`。CLI 版本通过 `ket version` 或 `ket --version` 查询。
 
 ### 共享配置增量
 
@@ -80,12 +80,12 @@ Knowledge、Development、Review 三个 Skill 分别支持建库和收尾、研�
 
 ### 对象、状态和来源
 
-- 增量对象使用 Markdown 正文及配对 JSON 元数据。规则、问题与契约以同名文件配对。沿用 Draft 2020-12、`schema_version=1`、相对路径和历史兼容策略。严格拒绝未知字段、重复键、未知版本、无效 UTF-8 和尾随对象。问题 ID 使用 `Q-` 加至少三位数字，日期用 `YYYY-MM-DD`。仓库引用使用登记 ID，人员标识作为记录。
+- 增量对象使用 Markdown 正文及配对 JSON 元数据。规则、问题与契约以同名文件配对。使用 Draft 2020-12、`schema_version: 2` 和相对路径。严格拒绝未知字段、重复键、未知版本、无效 UTF-8 和尾随对象。问题 ID 使用 `Q-` 加至少三位数字，日期用 `YYYY-MM-DD`。仓库引用使用登记 ID，人员标识作为记录。
 - **能力规则。** 整份规则记录能力、维护人、状态和 `provenance`，可选记录交互能力、契约和 `verified_against`。`recorded` 要求 owner 非空且有可追溯的 `written` 或 `oral_recorded` 来源。代码推断和 AI 起草分别标为 `code_derived` 和 `ai_draft`，保留 `draft`。
 - **规则场景。** 可声明维度和场景。场景状态为 `defined`、`open` 或 `undefined`，分别记录来源、关联待处理 Q-ID 或在正文说明暂不定义的原因。待回写期间允许 open 场景指向已有答复的问题。启用覆盖检查时，按维度取值组合展开通配，缺口记 `REVIEW_REQUIRED`，组合超过 10,000 时记 `NOT_RUN`。
 - **待决问题。** 最小记录含 Q-ID、正文、能力、状态、提出人、提出日期和 owner。状态为 `open`、`answered`、`dropped`。open 可记录期限和先行假设，dropped 须有原因。answered 须有摘要、答复人、日期、渠道和记录人。缺 `trace_ref` 为 `WARNING`。口头答复展示 `oral_recorded`，并保留研发记录的出处。Skill 从场景描述和关联能力起草，创建目标为两分钟内。
 - **回写。** `written_back_to` 指向本次快照或工作树中可读的受管理规则或 ADR 正文，可附场景锚点。缺回写为待复核，失效的显式回写路径为错误。回写规则时同步更新场景状态及来源。先前实现与答复冲突时由研发登记修正工作。
-- **决策记录。** ADR 沿用 `proposed`、`accepted`、`superseded`，补充 `decision_kind`、`provenance` 和 `source_questions`。默认技术决策。产品决策记录书面或口头来源，口头决策可通过已答问题追溯答复人及日期。ADR 的记录状态与平台的审核事实独立。
+- **决策记录。** ADR 使用 `proposed`、`accepted`、`superseded`，显式记录 `decision_kind` 和 `provenance`，可填写 `source_questions`。口头产品决策可通过已答问题追溯答复人及日期。平台记录审核事实。
 - **数据契约。** 首期为 `data_table`，记录唯一的表声明、归属仓、owners、声明读写方、能力、变更约定和可选核对提交。读写方可限定路径。正文解释业务含义、状态、读写依赖和通知验证方式，原代码仓的 migration/DDL 保持结构定义来源。
 - **任务。** 沿用 `related_capabilities`、`related_contracts` 和 `knowledge_refs`，新增可选 `related_questions`。以 `updated` 收尾要求关联问题已处理，已答问题对应的回写目标在收尾证据所列提交和路径可读。`deferred` 记录既有 Issue、owner、目标和遗留 Q-ID。`no_update_needed` 给出理由，关联答复须已回写。
 - 核对点使用仓库 ID、完整 Git 对象 ID 及核对日期。A 校验格式和仓库 ID，B 使用本地代码提交检查差异。尚未核对的对象可省略核对点，owner 在实际复核后更新。
@@ -95,7 +95,7 @@ Knowledge、Development、Review 三个 Skill 分别支持建库和收尾、研�
 | 能力规则 | 在参考资料目录下对应能力的目录维护 `rules.md` 和 `rules.meta.json`。可用 `rules-<topic>` 同名配对拆分主题。元数据的 `capability` 与目录一致。每个 defined 场景填写自身来源。recorded 的规则须有至少一条 `sources`，每条用 `type` 与 `ref` 指向文档、PR、Issue、Q-ID 或代码。 |
 | 待决问题 | 问题目录下用 Q-ID 命名配对文件。元数据必填 `question_id`、`document`、`capability`、`status`、`raised_by`、`raised_on`、`owner`。可填 `asked_to`、`due`、`impact_repositories`、`source_task` 和 `interim_assumption`。找不到显式来源任务时待复核。 |
 | 问题答复 | `answer` 包含 `summary`、`answered_by`、`answered_on`、`channel`、`recorded_by`，可填 `trace_ref`。渠道为 `oral`、`meeting`、`chat`、`other`。open 阶段省略 answer，dropped 阶段填 `dropped_reason`。`written_back_to[]` 每项含 `path` 和可选 `anchor`。 |
-| 决策记录 | 在决策目录中保留已有 ADR 的 ID 和正文映射，新 ADR 可用 `ADR-001` 一类编号。口头产品决策的 `review_evidence` 可为空，此时 `source_questions` 至少关联一条已答问题。 |
+| 决策记录 | 在决策目录中用稳定 ID 和正文路径配对，例如 `ADR-001`。口头产品决策的 `review_evidence` 可为空，此时 `source_questions` 至少关联一条已答问题。 |
 | 数据契约 | 用 `contract_id` 命名配对文件，`document` 指向同名正文。`kind` 为 `data_table`，包含 `tables[].name`、`owner_repository`、`owners`、`declared_writers`、`declared_readers`、`capabilities` 和 `change_rules`。读写数组允许为空，每项含登记的 `repository_id`，省略或留空 `paths` 表示仓库级使用。recorded 要求非空 owners 和书面或口头记录来源，依据记在正文。 |
 | 任务与核对点 | `iteration.json` 的 `related_questions` 为去重的 Q-ID 列表，缺省为空。`closure.knowledge_refs` 含 `knowledge_revision` 和 `path`。`verified_against[]` 含 `repository_id`、`revision` 和 `verified_on`。 |
 
@@ -103,7 +103,7 @@ Knowledge、Development、Review 三个 Skill 分别支持建库和收尾、研�
 
 ### 接入、评审和确定性校验
 
-- 新项目的 setup 交付对象模板、问题入口和 Review Skill。doctor 保留环境自检。无公共锚点的 v2 项目从同一固定知识提交判断 `EMPTY`、`CANDIDATE` 或 `USABLE`，USABLE 要求至少一份符合状态与来源条件的长期规则可读。
+- 新项目的 setup 交付对象模板、问题入口和 Review Skill。doctor 保留环境自检。从固定知识提交判断 `EMPTY`、`CANDIDATE` 或 `USABLE`，USABLE 要求至少一份符合状态与来源条件的长期规则可读。
 - `context --task` 默认一次固定知识仓 HEAD，并读取当前任务的工作树草案。显式 `--knowledge-rev` 仅读取该提交，加 `--include-worktree` 才补入当前任务草案。工作树内容标记路径和指纹。其他任务草案始终隔离。
 - Context 根据显式关联选择规则、问题、契约和已有知识引用。摘要显示能力、去重后的 open 问题数、待回写项、相关仓库和表、owner、来源统计与省略原因。缺映射返回 `LIMITED` 和可用导航。直接关联 open 问题时提示设计尚未收敛。
 - 已记录的书面规则和已记录的口头规则进入权威分区，口头规则显示记录来源。候选默认显示引用和原因，`--include-candidates` 展开独立候选正文。保持稳定排序和现有渲染预算，超限省略整份正文并说明范围。
@@ -129,14 +129,14 @@ stale 的 `objects[]` 按能力或契约 ID 排序，每项包含对象类型、
 ## Testing Decisions · 测试决策
 
 - **主测试入口为 CLI。** 沿用现有临时 Git 仓测试和 CLI 执行入口，用真实提交与工作树验证 Markdown、JSON、诊断、退出码及文件状态。沿用 Schema fixture 覆盖结构约束，使用已有 Reader 和原子发布用例验证离线与文件边界。
-- **兼容性。** 使用原配置、无新增关联的历史任务、非数字型历史 ADR ID 和已有公共锚点。验证重复 setup 保持现有内容、doctor 对空库和候选的判定、CLI 版本查询及现有显式 PR 治理失败路径。
+- **协议与门禁。** 校验 v2 配置、对象、JSON 输出和 CLI 版本。验证重复 setup、doctor 对空库与候选的判定，以及受保护 PR 校验的失败路径。
 - **Context。** 新建任务后立即读取，固定到任务创建前的提交后分别开关 `--include-worktree`。混合已记录书面规则、口头规则、候选和其他任务草案，验证来源分区、候选开关、映射不足时的摘要、预算省略提示和任务隔离。
 - **问题回写。** 一个 Q-ID 覆盖 open、answered、回写和收尾。校验缺答复、缺沟通引用、待回写、无效路径、延期和已提交的回写证据，以及超期前一天、当日和未指定日期的边界。验证工作树、固定基线和选定任务依赖。
-- **跨仓。** 固定知识仓和两个业务仓的提交，构造一张共享表，覆盖新增、修改、删除、重命名、旧表引用、未声明读方、默认范围内未绑定仓、动态 SQL 和预算省略。断言部分结果和原因、稳定排序、显式无效提交的退出码、路径级结果兼容，以及三种 stale 判定。固定输入复跑，同步检查只读命令的文件状态。
+- **跨仓。** 固定知识仓和两个业务仓的提交，构造一张共享表，覆盖新增、修改、删除、重命名、旧表引用、未声明读方、默认范围内未绑定仓、动态 SQL 和预算省略。断言部分结果和原因、稳定排序、显式无效提交的退出码、路径级结果，以及三种 stale 判定。固定输入复跑，同步检查只读命令的文件状态。
 - **工程验收。** macOS 和 Linux 复跑已有安全、快照、Schema 和 CLI 回归。沿用当前性能基线的测量方式，新增约五万文件的固定仓扫描基准。10 秒为待校准的初始目标，记录硬件、提交、预算、耗时和省略范围。
 - **阶段 0 验收。** 取过去一至两个迭代为基线，建议至少十个已有确认依据的缺口。回放只提供当时可见的输入，再逐项核对命中、漏报、误报。试点团队在揭示答案前确认阈值，建议初值为命中率至少 70%、误报率至多 30%。小样本同时记录分子、分母和逐例依据。
-- **MVP-A 验收。** 同一能力连续两个真实需求走完评审前检查、缺口登记、答复回写。保存第二次需求实际复用的规则或 Q-ID，以及它影响的评审或实现选择。按同一口径比较基线指标，未观察到改善时记录根因并调整试点范围。
-- **MVP-B 验收。** 至少一张真实多仓共用表，固定提交对照人工使用方清单并记录命中、漏报和误报。用真实 migration 验证通知触点，在真实迭代保留 stale 处理证据，在真实 PR 运行报告并保存 Reviewer 处理记录。
+- **知识闭环验收。** 同一能力连续两个真实需求走完评审前检查、缺口登记、答复回写。保存第二次需求实际复用的规则或 Q-ID，以及它影响的评审或实现选择。按同一口径比较基线指标，未观察到改善时记录根因并调整试点范围。
+- **跨仓复核验收。** 至少一张真实多仓共用表，固定提交对照人工使用方清单并记录命中、漏报和误报。用真实 migration 验证通知触点，在真实迭代保留 stale 处理证据，在真实 PR 运行报告并保存 Reviewer 处理记录。
 
 ### 试点执行与记录
 
@@ -160,11 +160,7 @@ stale 的 `objects[]` 按能力或契约 ID 排序，每项包含对象类型、
 - 生产数据库连接、审计日志、运行时使用证据采集、执行或上传扫描源码。
 - 产品使用 KET、产品签认流程、从代码或 AI 推断生成正式产品答复，以及 CLI 自动提交、推送或部署。
 
-## Further Notes · 补充说明
-
-- `e1b59bc` 已交付基础 setup、doctor、task init、validate、context、Knowledge 和 Development Skill、多仓绑定、路径级 impact 及受保护 PR 校验。Review Skill、新对象结构化校验及多仓表报告属于 v2 待交付。[既有 MVP-A 验证记录](mvp-a.md) · [工程原语验证](stage-0.md)
-
-### 五类模板的正文骨架
+## 五类模板的正文骨架
 
 | 对象 | 模板内容 |
 | --- | --- |
@@ -174,7 +170,7 @@ stale 的 `objects[]` 按能力或契约 ID 排序，每项包含对象类型、
 | 数据契约 | 表和归属仓、owner、DDL 位置、字段与状态语义、读写场景、变更通知与验证方式、待复核项。 |
 | 任务 | slug 与需求或 Issue、关联能力及 Q-ID、契约与规则版本、实际采用的知识与选择、已提交的更新证据或收尾理由。 |
 
-### 一次需求中的协作示例
+## 一次需求中的协作示例
 
 Review 读取任务上下文，发现月末订阅的短月起算日未定义，提出具体问题并标出应到场的 owner。Development 复用或新建 Q-ID。研发如需先行实现，在问题中记录暂按月末处理，并在 PR 引用 Q-ID。收到答复后，研发在原沟通渠道回贴摘要供回读，记录真实答复并核对实现。若答复仍待写入长期知识，保留 answered 并显示待回写。
 

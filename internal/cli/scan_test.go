@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"ket/internal/testgit"
-	"ket/schemas/v1"
+	"ket/schemas/v2"
 )
 
 func setupScanFixture(t *testing.T) (knowledgeRoot, backendDir, workerDir, knowledgeSHA, backendSHA, workerSHA string) {
@@ -87,9 +87,9 @@ WHERE delta > 0;
 			{"id": "billing", "owners": []string{"@bob"}},
 		}
 		c["repositories"] = []map[string]any{
-			{"id": "backend", "role": "service", "location": "external", "delivery": true},
-			{"id": "worker", "role": "worker", "location": "external", "delivery": true},
-			{"id": "reporting", "role": "analytics", "location": "external", "delivery": false},
+			{"id": "backend", "role": "service", "location": "external"},
+			{"id": "worker", "role": "worker", "location": "external"},
+			{"id": "reporting", "role": "analytics", "location": "external"},
 		}
 		c["scan"] = map[string]any{
 			"table_sources": []map[string]any{
@@ -109,7 +109,7 @@ WHERE delta > 0;
 
 	const contractsDir = "knowledge/contracts/data"
 	pointsMeta := map[string]any{
-		"schema_version":   1,
+		"schema_version":   2,
 		"contract_id":      "points_ledger",
 		"document":         "points_ledger.md",
 		"kind":             "data_table",
@@ -131,7 +131,7 @@ WHERE delta > 0;
 	writeContract(t, knowledgeRoot, contractsDir, "points_ledger", pointsMeta, "# Points Ledger\n")
 
 	billingMeta := map[string]any{
-		"schema_version":   1,
+		"schema_version":   2,
 		"contract_id":      "billing_invoices",
 		"document":         "billing_invoices.md",
 		"kind":             "data_table",
@@ -160,7 +160,7 @@ WHERE delta > 0;
 	return knowledgeRoot, backendDir, workerDir, knowledgeSHA, backendSHA, workerSHA
 }
 
-func findScanTable(t *testing.T, r v1.Response, name string) map[string]any {
+func findScanTable(t *testing.T, r v2.Response, name string) map[string]any {
 	t.Helper()
 	tables, ok := r.Result["tables"].([]any)
 	if !ok {
@@ -176,7 +176,7 @@ func findScanTable(t *testing.T, r v1.Response, name string) map[string]any {
 	return nil
 }
 
-func findScanRepo(t *testing.T, r v1.Response, id string) map[string]any {
+func findScanRepo(t *testing.T, r v2.Response, id string) map[string]any {
 	t.Helper()
 	repos, ok := r.Result["repositories"].([]any)
 	if !ok {
@@ -772,4 +772,3 @@ ALTER TABLE Points_Ledger ADD COLUMN note TEXT;
 		}
 	}
 }
-

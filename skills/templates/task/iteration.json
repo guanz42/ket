@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "task_slug": "example-task",
   "title": "Example task",
   "source_type": "unspecified",

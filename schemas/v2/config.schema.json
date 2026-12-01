@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://ket.invalid/schemas/v1/config.schema.json",
+  "$id": "https://ket.invalid/schemas/v2/config.schema.json",
   "type": "object",
   "required": ["schema_version", "project", "knowledge", "repositories", "impact_rules", "policy"],
   "additionalProperties": false,
@@ -15,7 +15,7 @@
     "knowledge": {
       "type": "object",
       "required": [
-        "task_directory", "references_directory", "decisions_directory", "integrations_directory", "releases_directory"
+        "task_directory", "references_directory", "decisions_directory"
       ],
       "additionalProperties": false,
       "properties": {
@@ -24,8 +24,6 @@
         "decisions_directory": {"$ref": "common.schema.json#/$defs/path"},
         "questions_directory": {"$ref": "common.schema.json#/$defs/path"},
         "contracts_directory": {"$ref": "common.schema.json#/$defs/path"},
-        "integrations_directory": {"$ref": "common.schema.json#/$defs/path"},
-        "releases_directory": {"$ref": "common.schema.json#/$defs/path"},
         "archive_directory": {"$ref": "common.schema.json#/$defs/path"},
         "entrypoints": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/path"}, "uniqueItems": true}
       }
@@ -35,13 +33,12 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "role", "location", "delivery"],
+        "required": ["id", "role", "location"],
         "additionalProperties": false,
         "properties": {
           "id": {"$ref": "common.schema.json#/$defs/id", "not": {"const": "knowledge"}},
           "role": {"$ref": "common.schema.json#/$defs/id"},
-          "location": {"enum": ["self", "external"]},
-          "delivery": {"type": "boolean"}
+          "location": {"enum": ["self", "external"]}
         }
       }
     },
@@ -149,14 +146,6 @@
       "additionalProperties": false,
       "properties": {
         "require_git_isolation": {"type": "boolean"},
-        "public_ref": {
-          "type": ["string", "null"],
-          "if": {"type": "string"},
-          "then": {
-            "pattern": "^refs/(heads|remotes)/[^~^:?*\\[\\\\\u0000- \u007f]+$",
-            "not": {"pattern": "[.][.]|@[{]|//|/[.]|[.]lock(/|$)|[/.]$"}
-          }
-        },
         "legacy_paths": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/path"}, "uniqueItems": true},
         "protected_branches": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/text"}, "uniqueItems": true},
         "required_task_fields": {

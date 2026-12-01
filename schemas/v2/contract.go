@@ -1,4 +1,4 @@
-package v1
+package v2
 
 import (
 	"bytes"
@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	baseURL     = "https://ket.invalid/schemas/v1/"
+	baseURL     = "https://ket.invalid/schemas/v2/"
 	maxBytes    = 4 << 20
 	maxDepth    = 64
 	Config      = "config"
@@ -68,7 +68,7 @@ func Compile() (*Contracts, error) {
 func (c *Contracts) Validate(name string, data []byte) error {
 	schema, ok := c.schemas[name]
 	if !ok {
-		return fmt.Errorf("unknown v1 schema %q", name)
+		return fmt.Errorf("unknown schema %q", name)
 	}
 	value, err := decodeObject(data)
 	if err != nil {

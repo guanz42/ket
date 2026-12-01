@@ -14,7 +14,7 @@ import (
 
 	"ket/internal/atomicfs"
 	"ket/internal/snapshot"
-	"ket/schemas/v1"
+	"ket/schemas/v2"
 	"ket/skills"
 )
 
@@ -156,7 +156,7 @@ func (a *invocation) setup() {
 	}
 	data, err := json.MarshalIndent(current, "", "  ")
 	if err == nil {
-		err = a.contracts.Validate(v1.Config, data)
+		err = a.contracts.Validate(v2.Config, data)
 	}
 	if err != nil {
 		a.schemaError(2, "KET_CONFIG_INVALID", configFile, err)

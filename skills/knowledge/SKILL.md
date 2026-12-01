@@ -18,7 +18,7 @@ Use the project's `ket.json` for managed directories, declared `capabilities`, r
    - Use `status: "recorded"` ONLY when `owners` is non-empty and `provenance` is `written` or `oral_recorded` with traceable `sources` (`doc`, `pr`, `issue`, `question`, `code`, or `other`).
    - Mark code-inferred findings as `code_derived` and AI-proposed drafts as `ai_draft`. Both must remain `status: "draft"` until a human owner confirms them against authoritative sources.
    - Never fabricate formal product answers from code inference or AI drafts.
-4. Run `ket validate` and `ket doctor`. For v2 projects without `policy.public_ref`, `ket doctor` reports `USABLE` once at least one committed `recorded` capability rule (`written` or `oral_recorded`) is readable at `HEAD`. Projects with `policy.public_ref` retain anchor-based readiness. Present changes through the project's normal Git review workflow.
+4. Run `ket validate` and `ket doctor`. `ket doctor` reports `USABLE` once at least one committed `recorded` capability rule (`written` or `oral_recorded`) is readable at `HEAD`. Present changes through the project's normal Git review workflow.
 
 ## Writeback, staleness, and task closure
 

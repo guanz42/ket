@@ -23,8 +23,8 @@ const (
 	staleVerdictNoChange  = "NO_MAPPED_CHANGE"
 	staleVerdictUnknown   = "UNKNOWN"
 
-	maxStaleSamplePaths  = 10
-	maxStaleMatchChecks  = 1_000_000
+	maxStaleSamplePaths = 10
+	maxStaleMatchChecks = 1_000_000
 )
 
 type staleRepository struct {
@@ -66,15 +66,15 @@ type staleCandidateObject struct {
 }
 
 type staleOptions struct {
-	capabilities       []string
-	contracts          []string
-	defaultAll         bool // true for `ket stale` (when no filters), false for PR mode (only explicit sets)
-	pinnedRepos        map[string]*gitlocal.Repository
-	pinnedRevs         map[string]string
-	explicitRevs       map[string]bool
-	resolveUnusedRevs  bool // true for `ket stale` so explicit invalid --rev always exits 2
-	emitUnknownReview  bool
-	emitRepoDiag       bool
+	capabilities      []string
+	contracts         []string
+	defaultAll        bool // true for `ket stale` (when no filters), false for PR mode (only explicit sets)
+	pinnedRepos       map[string]*gitlocal.Repository
+	pinnedRevs        map[string]string
+	explicitRevs      map[string]bool
+	resolveUnusedRevs bool // true for `ket stale` so explicit invalid --rev always exits 2
+	emitUnknownReview bool
+	emitRepoDiag      bool
 }
 
 type staleEvaluation struct {

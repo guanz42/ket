@@ -1,4 +1,4 @@
-package v1
+package v2
 
 import (
 	"bytes"
@@ -52,7 +52,7 @@ func TestDataContractSchemaValidation(t *testing.T) {
 
 	// Minimal draft contract: empty owners, empty writers/readers, empty capabilities, no verified_against.
 	minimalDraft := []byte(`{
-		"schema_version": 1,
+		"schema_version": 2,
 		"contract_id": "orders",
 		"document": "orders.md",
 		"kind": "data_table",
@@ -73,7 +73,7 @@ func TestDataContractSchemaValidation(t *testing.T) {
 	invalidCases := []struct {
 		name, before, after string
 	}{
-		{name: "unknown schema_version", before: `"schema_version": 1`, after: `"schema_version": 2`},
+		{name: "unknown schema_version", before: `"schema_version": 2`, after: `"schema_version": 3`},
 		{name: "unknown top-level field", before: `"kind": "data_table"`, after: `"kind": "data_table", "extra": true`},
 		{name: "wrong kind", before: `"kind": "data_table"`, after: `"kind": "api"`},
 		{name: "invalid status", before: `"status": "recorded"`, after: `"status": "accepted"`},
@@ -103,7 +103,7 @@ func TestDataContractSchemaValidation(t *testing.T) {
 			var data []byte
 			if tc.name == "empty tables" {
 				data = []byte(`{
-					"schema_version": 1, "contract_id": "orders", "document": "orders.md",
+					"schema_version": 2, "contract_id": "orders", "document": "orders.md",
 					"kind": "data_table", "status": "draft", "provenance": "written",
 					"tables": [], "owner_repository": "main", "owners": [],
 					"declared_writers": [], "declared_readers": [], "capabilities": [],

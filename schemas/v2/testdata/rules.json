@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "document": "rules.md",
   "capability": "points",
   "owners": ["@alice", "@bob"],

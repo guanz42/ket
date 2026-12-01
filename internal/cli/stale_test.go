@@ -10,21 +10,21 @@ import (
 	"testing"
 
 	"ket/internal/testgit"
-	"ket/schemas/v1"
+	"ket/schemas/v2"
 )
 
 type staleFixture struct {
-	root           string
-	backendDir     string
-	workerDir      string
-	reportingDir   string
-	backendV1      string
-	backendV2      string
-	backendV3      string
-	workerV1       string
-	workerV2       string
-	knowledgeV1    string
-	knowledgeV2    string
+	root         string
+	backendDir   string
+	workerDir    string
+	reportingDir string
+	backendV1    string
+	backendV2    string
+	backendV3    string
+	workerV1     string
+	workerV2     string
+	knowledgeV1  string
+	knowledgeV2  string
 }
 
 func writeCapabilityRule(t *testing.T, root, capability, stem string, meta map[string]any, body string) {
@@ -88,9 +88,9 @@ func setupStaleFixture(t *testing.T) staleFixture {
 			{"id": "points", "owners": []string{"@points-owner"}},
 		}
 		c["repositories"] = []map[string]any{
-			{"id": "backend", "role": "service", "location": "external", "delivery": true},
-			{"id": "worker", "role": "worker", "location": "external", "delivery": true},
-			{"id": "reporting", "role": "analytics", "location": "external", "delivery": false},
+			{"id": "backend", "role": "service", "location": "external"},
+			{"id": "worker", "role": "worker", "location": "external"},
+			{"id": "reporting", "role": "analytics", "location": "external"},
 		}
 		c["impact_rules"] = []map[string]any{
 			{
@@ -130,7 +130,7 @@ func setupStaleFixture(t *testing.T) staleFixture {
 
 	// 1. Capability rule: points/rules.md -> backend (STALE_CANDIDATE vs v3, NO_MAPPED_CHANGE vs v2), worker (NO_MAPPED_CHANGE vs v2), reporting (UNKNOWN unbound)
 	writeCapabilityRule(t, root, "points", "rules", map[string]any{
-		"schema_version": 1,
+		"schema_version": 2,
 		"document":       "rules.md",
 		"capability":     "points",
 		"owners":         []string{"@points-owner"},
@@ -146,7 +146,7 @@ func setupStaleFixture(t *testing.T) staleFixture {
 
 	// 2. Second capability rule file for same capability (tests deterministic tie-breaker by path):
 	writeCapabilityRule(t, root, "points", "rules-edge", map[string]any{
-		"schema_version": 1,
+		"schema_version": 2,
 		"document":       "rules-edge.md",
 		"capability":     "points",
 		"owners":         []string{"@points-owner"},
@@ -160,7 +160,7 @@ func setupStaleFixture(t *testing.T) staleFixture {
 
 	// 3. Capability rule: billing -> backend (NO_MAPPED_CHANGE because billing/** wasn't modified in v2 or v3)
 	writeCapabilityRule(t, root, "billing", "rules", map[string]any{
-		"schema_version": 1,
+		"schema_version": 2,
 		"document":       "rules.md",
 		"capability":     "billing",
 		"owners":         []string{"@billing-owner"},
@@ -174,7 +174,7 @@ func setupStaleFixture(t *testing.T) staleFixture {
 
 	// 4. Capability rule: orders -> has NO impact_rules for backend (UNKNOWN missing_impact_rules)
 	writeCapabilityRule(t, root, "orders", "rules", map[string]any{
-		"schema_version": 1,
+		"schema_version": 2,
 		"document":       "rules.md",
 		"capability":     "orders",
 		"owners":         []string{"@orders-owner"},
@@ -188,7 +188,7 @@ func setupStaleFixture(t *testing.T) staleFixture {
 
 	// 5. Capability rule without verified_against (must be excluded in default scope):
 	writeCapabilityRule(t, root, "billing", "rules-unverified", map[string]any{
-		"schema_version": 1,
+		"schema_version": 2,
 		"document":       "rules-unverified.md",
 		"capability":     "billing",
 		"owners":         []string{"@billing-owner"},
@@ -199,7 +199,7 @@ func setupStaleFixture(t *testing.T) staleFixture {
 	const contractsDir = "knowledge/contracts/data"
 	// 6. Data contract: points_ledger -> backend (STALE_CANDIDATE via db/migrations/002_points.sql)
 	writeContract(t, root, contractsDir, "points_ledger", map[string]any{
-		"schema_version":   1,
+		"schema_version":   2,
 		"contract_id":      "points_ledger",
 		"document":         "points_ledger.md",
 		"kind":             "data_table",
@@ -219,7 +219,7 @@ func setupStaleFixture(t *testing.T) staleFixture {
 
 	// 7. Data contract: bad_verified -> unreadable verified_revision (UNKNOWN verified_revision_unavailable)
 	writeContract(t, root, contractsDir, "bad_verified", map[string]any{
-		"schema_version":   1,
+		"schema_version":   2,
 		"contract_id":      "bad_verified",
 		"document":         "bad_verified.md",
 		"kind":             "data_table",
@@ -254,7 +254,7 @@ func setupStaleFixture(t *testing.T) staleFixture {
 
 	// Knowledge v2: update points_ledger verified_against to backendV3 (no longer stale at HEAD).
 	writeContract(t, root, contractsDir, "points_ledger", map[string]any{
-		"schema_version":   1,
+		"schema_version":   2,
 		"contract_id":      "points_ledger",
 		"document":         "points_ledger.md",
 		"kind":             "data_table",
@@ -291,7 +291,7 @@ func setupStaleFixture(t *testing.T) staleFixture {
 	}
 }
 
-func findStaleObject(t *testing.T, r v1.Response, objType, id, path string) map[string]any {
+func findStaleObject(t *testing.T, r v2.Response, objType, id, path string) map[string]any {
 	t.Helper()
 	objs, ok := r.Result["objects"].([]any)
 	if !ok {
@@ -608,8 +608,8 @@ func TestValidatePRTableImpactAndStaleHints(t *testing.T) {
 			{"id": "points", "owners": []string{"@points-owner"}},
 		}
 		c["repositories"] = []map[string]any{
-			{"id": "backend", "role": "service", "location": "external", "delivery": true},
-			{"id": "worker", "role": "worker", "location": "external", "delivery": true},
+			{"id": "backend", "role": "service", "location": "external"},
+			{"id": "worker", "role": "worker", "location": "external"},
 		}
 		c["impact_rules"] = []map[string]any{
 			{
@@ -642,7 +642,7 @@ func TestValidatePRTableImpactAndStaleHints(t *testing.T) {
 	})
 
 	writeCapabilityRule(t, root, "points", "rules", map[string]any{
-		"schema_version": 1,
+		"schema_version": 2,
 		"document":       "rules.md",
 		"capability":     "points",
 		"owners":         []string{"@points-owner"},
@@ -655,7 +655,7 @@ func TestValidatePRTableImpactAndStaleHints(t *testing.T) {
 	}, "# Points Rules\n")
 
 	writeContract(t, root, "knowledge/contracts/data", "points_ledger", map[string]any{
-		"schema_version":   1,
+		"schema_version":   2,
 		"contract_id":      "points_ledger",
 		"document":         "points_ledger.md",
 		"kind":             "data_table",
@@ -678,7 +678,7 @@ func TestValidatePRTableImpactAndStaleHints(t *testing.T) {
 	run(t, root, 0, "repo", "bind", "backend", backendDir, "--json")
 	run(t, root, 0, "repo", "bind", "worker", workerDir, "--json")
 
-	// A. Without --change-declaration: v1 gate MUST still exit 1 with KET_CHANGE_DECLARATION_REQUIRED,
+	// A. Without --change-declaration: PR gate MUST still exit 1 with KET_CHANGE_DECLARATION_REQUIRED,
 	// while still enriching table_impact, stale hints, and review_items.
 	baseArgs := []string{"validate", "--repo", "backend", "--base", base, "--head", head,
 		"--governance-baseline", governance, "--json"}
@@ -688,9 +688,9 @@ func TestValidatePRTableImpactAndStaleHints(t *testing.T) {
 	expectDiagnostic(t, rFail, "KET_PR_TABLE_IMPACT")
 	expectDiagnostic(t, rFail, "KET_STALE_CANDIDATE")
 
-	// B. With valid --change-declaration: v1 PR gate PASSES (exit 0 — stale & table hints MUST NOT flip to exit 1!).
+	// B. With valid --change-declaration: PR gate PASSES (exit 0 — stale & table hints MUST NOT flip to exit 1!).
 	decl := map[string]any{
-		"schema_version":        1,
+		"schema_version":        2,
 		"repository_id":         "backend",
 		"base_revision":         base,
 		"head_revision":         head,
@@ -838,14 +838,14 @@ func TestStaleRenameDetectionAndUnbornKnowledgeRepo(t *testing.T) {
 
 	editJSON(t, root, configFile, func(c map[string]any) {
 		c["capabilities"] = []map[string]any{{"id": "api", "owners": []string{"@api-owner"}}}
-		c["repositories"] = []map[string]any{{"id": "backend", "role": "service", "location": "external", "delivery": true}}
+		c["repositories"] = []map[string]any{{"id": "backend", "role": "service", "location": "external"}}
 		c["impact_rules"] = []map[string]any{{
 			"id": "api-glob", "repository": "backend", "glob": "api/**",
 			"capabilities": []string{"api"}, "contracts": []string{}, "reason": "api handlers",
 		}}
 	})
 	writeCapabilityRule(t, root, "api", "rules", map[string]any{
-		"schema_version": 1, "document": "rules.md", "capability": "api",
+		"schema_version": 2, "document": "rules.md", "capability": "api",
 		"owners": []string{"@api-owner"}, "status": "recorded", "provenance": "written",
 		"sources": []map[string]any{{"type": "doc", "ref": "PRD-API"}},
 		"verified_against": []map[string]any{

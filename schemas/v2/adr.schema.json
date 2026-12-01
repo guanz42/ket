@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://ket.invalid/schemas/v1/adr.schema.json",
+  "$id": "https://ket.invalid/schemas/v2/adr.schema.json",
   "type": "object",
-  "required": ["schema_version", "decision_id", "document", "status", "capabilities", "contracts", "review_evidence", "supersedes"],
+  "required": ["schema_version", "decision_id", "document", "status", "decision_kind", "provenance", "capabilities", "contracts", "review_evidence", "supersedes"],
   "additionalProperties": false,
   "properties": {
     "schema_version": {"$ref": "common.schema.json#/$defs/version"},

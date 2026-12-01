@@ -1,4 +1,6 @@
-package v1
+package v2
+
+const Version = 2
 
 type TaskInitRecord struct {
 	SchemaVersion    int              `json:"schema_version"`

@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"ket/internal/testgit"
-	"ket/schemas/v1"
+	"ket/schemas/v2"
 )
 
 func TestSetupV2ScaffoldsDirectoriesTemplatesAndReviewSkill(t *testing.T) {
@@ -131,7 +131,7 @@ func TestSetupV2ScaffoldsDirectoriesTemplatesAndReviewSkill(t *testing.T) {
 	}
 
 	// Validate all five JSON templates directly against compiled v2 JSON schemas.
-	contracts, err := v1.Compile()
+	contracts, err := v2.Compile()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,11 +139,11 @@ func TestSetupV2ScaffoldsDirectoriesTemplatesAndReviewSkill(t *testing.T) {
 		path   string
 		schema string
 	}{
-		{"knowledge/templates/rules/rules.meta.json", v1.Rules},
-		{"knowledge/templates/question/Q-000.meta.json", v1.Question},
-		{"knowledge/templates/decision/ADR-001.meta.json", v1.ADR},
-		{"knowledge/templates/contract/contract-id.meta.json", v1.Contract},
-		{"knowledge/templates/task/iteration.json", v1.Iteration},
+		{"knowledge/templates/rules/rules.meta.json", v2.Rules},
+		{"knowledge/templates/question/Q-000.meta.json", v2.Question},
+		{"knowledge/templates/decision/ADR-001.meta.json", v2.ADR},
+		{"knowledge/templates/contract/contract-id.meta.json", v2.Contract},
+		{"knowledge/templates/task/iteration.json", v2.Iteration},
 	}
 	for _, tc := range schemaTemplates {
 		data := []byte(read(t, root, tc.path))
@@ -154,11 +154,11 @@ func TestSetupV2ScaffoldsDirectoriesTemplatesAndReviewSkill(t *testing.T) {
 
 	// Verify Markdown template skeletons are non-empty and match docs/spec-v2.md sections.
 	mdTemplates := map[string][]string{
-		"knowledge/templates/rules/rules.md":          {"Q-ID", "|"},
-		"knowledge/templates/question/Q-000.md":       {"Q-000", "PR"},
-		"knowledge/templates/decision/ADR-001.md":     {"ADR-001"},
-		"knowledge/templates/contract/contract-id.md": {"DDL", "owner"},
-		"knowledge/templates/task/00-index.md":        {"00-knowledge-changes.md"},
+		"knowledge/templates/rules/rules.md":               {"Q-ID", "|"},
+		"knowledge/templates/question/Q-000.md":            {"Q-000", "PR"},
+		"knowledge/templates/decision/ADR-001.md":          {"ADR-001"},
+		"knowledge/templates/contract/contract-id.md":      {"DDL", "owner"},
+		"knowledge/templates/task/00-index.md":             {"00-knowledge-changes.md"},
 		"knowledge/templates/task/00-knowledge-changes.md": {"closure"},
 	}
 	for file, terms := range mdTemplates {
@@ -189,41 +189,11 @@ func TestSetupV2ScaffoldsDirectoriesTemplatesAndReviewSkill(t *testing.T) {
 	}
 }
 
-func TestSetupV2RepeatedSetupOnV1ProjectWithoutEntrypointsField(t *testing.T) {
-	root := testgit.Init(t, "sha1")
-	v1Cfg := v1ConfigJSON() + "\n"
-	testgit.Write(t, root, configFile, v1Cfg)
-	testgit.Write(t, root, "SKILL.md", "# Legacy Root Skill\n")
-	testgit.Write(t, root, "knowledge/SKILL.md", "# Legacy Knowledge Skill\n")
-	testgit.Write(t, root, "development/SKILL.md", "# Legacy Development Skill\n")
-	commit(t, root, "v1 project omitting entrypoints")
-
-	// Existing v1 configs omitting entrypoints must NOT require review/SKILL.md.
-	run(t, root, 0, "validate", "--json")
-	doc, _ := run(t, root, 0, "doctor", "--json")
-	resultField(t, doc, "environment_state", "READY")
-
-	// Repeating ket setup returns already_configured and touches zero files.
-	r, _ := run(t, root, 0, "setup", "--yes", "--json")
-	resultField(t, r, "outcome", "already_configured")
-	if read(t, root, configFile) != v1Cfg {
-		t.Fatal("repeated setup modified v1 ket.json")
-	}
-	for _, absent := range []string{"review/SKILL.md", "knowledge/templates/rules/rules.md", "knowledge/questions", "knowledge/contracts/data"} {
-		if _, err := os.Stat(filepath.Join(root, absent)); !os.IsNotExist(err) {
-			t.Fatalf("repeated setup created %q on v1 project: %v", absent, err)
-		}
-	}
-	if dirty := testgit.Run(t, root, "status", "--porcelain"); dirty != "" {
-		t.Fatalf("repeated setup left v1 worktree dirty: %s", dirty)
-	}
-}
-
 func TestSetupV2EndToEndInstantiateAllFiveTemplates(t *testing.T) {
 	root := testgit.Init(t, "sha1")
 	run(t, root, 0, "setup", "--yes", "--project-id", "e2e-v2", "--json")
 
-	// Declare the billing capability in ket.json while leaving policy.public_ref null.
+	// Declare the billing capability in ket.json.
 	editJSON(t, root, configFile, func(c map[string]any) {
 		c["capabilities"] = []map[string]any{
 			{"id": "billing", "owners": []string{"@alice"}, "description": "Subscription billing"},
@@ -298,11 +268,10 @@ func TestSetupV2EndToEndInstantiateAllFiveTemplates(t *testing.T) {
 	}
 	run(t, root, 0, "validate", "--task", "billing-v2", "--as-of", "2026-06-10", "--json")
 
-	// ket doctor reaches USABLE without policy.public_ref!
+	// ket doctor reaches USABLE after committing a recorded rule.
 	doc, _ := run(t, root, 0, "doctor", "--json")
 	resultField(t, doc, "environment_state", "READY")
 	resultField(t, doc, "knowledge_readiness", "USABLE")
-	resultField(t, doc, "public_revision", nil)
 
 	// ket context renders cleanly in markdown and JSON.
 	ctxResp, _ := run(t, root, 0, "context", "--task", "billing-v2", "--json")

@@ -233,22 +233,6 @@ func (r *Repository) Resolve(ctx context.Context, revision string) (string, stri
 	return r.resolve(ctx, ref, revision)
 }
 
-func (r *Repository) ResolveRef(ctx context.Context, ref string) (string, error) {
-	if !strings.HasPrefix(ref, "refs/heads/") && !strings.HasPrefix(ref, "refs/remotes/") {
-		return "", fmt.Errorf("%w: expected a full local branch reference", ErrUnsafe)
-	}
-	if _, err := r.run(ctx, 1024, "check-ref-format", ref); err != nil {
-		return "", err
-	}
-	out, err := r.inRepo(ctx, 256, "show-ref", "--verify", "--hash", "--", ref)
-	if err != nil {
-		return "", err
-	}
-	id := strings.TrimSpace(string(out))
-	commit, _, err := r.Resolve(ctx, id)
-	return commit, err
-}
-
 // Branch returns an empty name for detached HEAD.
 func (r *Repository) Branch(ctx context.Context) (string, error) {
 	out, err := r.inRepo(ctx, 4096, "symbolic-ref", "--quiet", "--no-recurse", "HEAD")

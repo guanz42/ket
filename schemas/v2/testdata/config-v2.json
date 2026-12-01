@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "project": {"id": "example-v2-project"},
   "knowledge": {
     "task_directory": "knowledge/iterations",
@@ -7,8 +7,6 @@
     "decisions_directory": "knowledge/decisions",
     "questions_directory": "knowledge/questions",
     "contracts_directory": "knowledge/contracts/data",
-    "integrations_directory": "knowledge/versions/integrations",
-    "releases_directory": "knowledge/versions/releases",
     "archive_directory": "knowledge/archive",
     "entrypoints": ["SKILL.md", "knowledge/SKILL.md", "development/SKILL.md"]
   },
@@ -24,8 +22,8 @@
     }
   ],
   "repositories": [
-    {"id": "main", "role": "service", "location": "self", "delivery": true},
-    {"id": "reporting", "role": "analytics", "location": "external", "delivery": false}
+    {"id": "main", "role": "service", "location": "self"},
+    {"id": "reporting", "role": "analytics", "location": "external"}
   ],
   "impact_rules": [
     {
@@ -68,7 +66,6 @@
   },
   "policy": {
     "require_git_isolation": false,
-    "public_ref": null,
     "legacy_paths": ["knowledge/archive/**"]
   }
 }

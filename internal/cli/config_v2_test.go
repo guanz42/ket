@@ -3,55 +3,50 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
 	"ket/internal/testgit"
-	"ket/schemas/v1"
+	"ket/schemas/v2"
 )
 
 func testInvocation(t *testing.T) *invocation {
 	t.Helper()
-	contracts, err := v1.Compile()
+	contracts, err := v2.Compile()
 	if err != nil {
 		t.Fatal(err)
 	}
 	return &invocation{Context: t.Context(), contracts: contracts}
 }
 
-func v1ConfigJSON() string {
+func minimalConfigJSON() string {
 	return `{
-  "schema_version": 1,
-  "project": {"id": "legacy-v1"},
+  "schema_version": 2,
+  "project": {"id": "minimal-config"},
   "knowledge": {
     "task_directory": "knowledge/iterations",
     "references_directory": "knowledge/references",
-    "decisions_directory": "knowledge/decisions",
-    "integrations_directory": "knowledge/versions/integrations",
-    "releases_directory": "knowledge/versions/releases"
+    "decisions_directory": "knowledge/decisions"
   },
   "repositories": [
-    {"id": "main", "role": "service", "location": "self", "delivery": true}
+    {"id": "main", "role": "service", "location": "self"}
   ],
   "impact_rules": [],
   "policy": {
     "require_git_isolation": false,
-    "public_ref": null,
     "legacy_paths": ["knowledge/archive/**"]
   }
 }`
 }
 
-func TestDecodeConfigV1DefaultsAndV2Fields(t *testing.T) {
+func TestDecodeConfigDefaultsAndScanOptions(t *testing.T) {
 	a := testInvocation(t)
 
-	// Pure v1 config loads cleanly with all v2 defaults applied.
-	cfg, err := a.decodeConfig([]byte(v1ConfigJSON()))
+	// Minimal configuration uses the default layout and scan limits.
+	cfg, err := a.decodeConfig([]byte(minimalConfigJSON()))
 	if err != nil {
-		t.Fatalf("decode v1 config: %v", err)
+		t.Fatalf("decode minimal config: %v", err)
 	}
 	if cfg.Knowledge.Questions != "knowledge/questions" {
 		t.Fatalf("default questions_directory = %q, want knowledge/questions", cfg.Knowledge.Questions)
@@ -72,22 +67,20 @@ func TestDecodeConfigV1DefaultsAndV2Fields(t *testing.T) {
 
 	// Partial scan.limits and staleness.enabled=false.
 	v2Partial := `{
-  "schema_version": 1,
+  "schema_version": 2,
   "project": {"id": "v2-proj"},
   "knowledge": {
     "task_directory": "knowledge/iterations",
     "references_directory": "knowledge/references",
     "decisions_directory": "knowledge/decisions",
     "questions_directory": "docs/questions",
-    "contracts_directory": "docs/contracts",
-    "integrations_directory": "knowledge/versions/integrations",
-    "releases_directory": "knowledge/versions/releases"
+    "contracts_directory": "docs/contracts"
   },
   "capabilities": [
     {"id": "points", "owners": ["@alice", "@bob"], "description": "Points accrual"}
   ],
   "repositories": [
-    {"id": "main", "role": "service", "location": "self", "delivery": true}
+    {"id": "main", "role": "service", "location": "self"}
   ],
   "impact_rules": [],
   "scan": {
@@ -103,8 +96,7 @@ func TestDecodeConfigV1DefaultsAndV2Fields(t *testing.T) {
   },
   "staleness": {"enabled": false},
   "policy": {
-    "require_git_isolation": false,
-    "public_ref": null
+    "require_git_isolation": false
   }
 }`
 	cfg, err = a.decodeConfig([]byte(v2Partial))
@@ -137,7 +129,7 @@ func TestDecodeConfigV2SemanticRejections(t *testing.T) {
 	mutate := func(t *testing.T, fn func(map[string]any)) []byte {
 		t.Helper()
 		var doc map[string]any
-		if err := json.Unmarshal([]byte(v1ConfigJSON()), &doc); err != nil {
+		if err := json.Unmarshal([]byte(minimalConfigJSON()), &doc); err != nil {
 			t.Fatal(err)
 		}
 		fn(doc)
@@ -304,89 +296,6 @@ func TestDecodeConfigV2SemanticRejections(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestV1BackwardCompatibilityAndIdempotentSetup(t *testing.T) {
-	root := testgit.Init(t, "sha1")
-	testgit.Run(t, root, "symbolic-ref", "HEAD", "refs/heads/main")
-
-	// Construct a pure v1 repository with no v2 fields and no questions/contracts directories.
-	v1Cfg := `{
-  "schema_version": 1,
-  "project": {"id": "legacy-v1"},
-  "knowledge": {
-    "task_directory": "knowledge/iterations",
-    "references_directory": "knowledge/references",
-    "decisions_directory": "knowledge/decisions",
-    "integrations_directory": "knowledge/versions/integrations",
-    "releases_directory": "knowledge/versions/releases",
-    "archive_directory": "knowledge/archive",
-    "entrypoints": ["SKILL.md", "knowledge/SKILL.md", "development/SKILL.md"]
-  },
-  "repositories": [
-    {"id": "main", "role": "unclassified", "location": "self", "delivery": false}
-  ],
-  "impact_rules": [],
-  "policy": {
-    "require_git_isolation": false,
-    "public_ref": "refs/heads/main",
-    "legacy_paths": ["knowledge/archive/**"]
-  }
-}
-`
-	testgit.Write(t, root, configFile, v1Cfg)
-	testgit.Write(t, root, "SKILL.md", "# Root Skill\n")
-	testgit.Write(t, root, "knowledge/SKILL.md", "# Knowledge Skill\n")
-	testgit.Write(t, root, "development/SKILL.md", "# Development Skill\n")
-	testgit.Write(t, root, "knowledge/references/billing/index.md", "[Overview](overview.md)\n")
-	testgit.Write(t, root, "knowledge/references/billing/overview.md", "# Billing Overview\n\nAuthoritative v1 rule.\n")
-	// Historical non-numeric ADR ID.
-	testgit.Write(t, root, "knowledge/decisions/legacy-billing-rule.md", "# Legacy Billing Decision\n\nKeep rounding half-up.\n")
-	testgit.Write(t, root, "knowledge/decisions/legacy-billing-rule.meta.json",
-		`{"schema_version":1,"decision_id":"legacy-billing-rule","document":"legacy-billing-rule.md","status":"accepted","capabilities":["billing"],"contracts":[],"review_evidence":[{"system":"git-pr","reference":"PR-42"}],"supersedes":[]}`)
-	// Historical v1 task without v2 fields.
-	testgit.Write(t, root, "knowledge/iterations/legacy-task/iteration.json",
-		`{"schema_version":1,"task_slug":"legacy-task","title":"Legacy Task","source_type":"unspecified","source":null,"owner":null,"status":"in_progress","knowledge_base_sha":null,"stages":[],"related_capabilities":["billing"],"related_contracts":[],"knowledge_refs":[],"repositories":[]}`)
-	testgit.Write(t, root, "knowledge/iterations/legacy-task/00-index.md", "# Legacy Task\n")
-	testgit.Write(t, root, "knowledge/iterations/legacy-task/00-knowledge-changes.md", "# Knowledge Changes\n")
-
-	anchor := commit(t, root, "initial pure v1 project")
-
-	// Missing questions/contracts directories must be treated as empty collections.
-	run(t, root, 0, "validate", "--json")
-	run(t, root, 0, "validate", "--scope", "baseline", "--knowledge-rev", anchor, "--json")
-
-	r, _ := run(t, root, 0, "doctor", "--json")
-	resultField(t, r, "environment_state", "READY")
-	resultField(t, r, "knowledge_readiness", "USABLE")
-	resultField(t, r, "public_revision", anchor)
-
-	r, md := run(t, root, 0, "context", "--task", "legacy-task", "--format", "markdown")
-	_ = r
-	if !strings.Contains(md, "Keep rounding half-up.") || !strings.Contains(md, "Authoritative v1 rule.") {
-		t.Fatalf("context missed historical v1 ADR or reference:\n%s", md)
-	}
-
-	// Repeating ket setup on an already-configured v1 project returns already_configured
-	// and does not modify ket.json or create missing v2 directories.
-	r, _ = run(t, root, 0, "setup", "--yes", "--json")
-	resultField(t, r, "outcome", "already_configured")
-	if read(t, root, configFile) != v1Cfg {
-		t.Fatal("setup modified existing v1 ket.json")
-	}
-	for _, absent := range []string{"knowledge/questions", "knowledge/contracts/data"} {
-		if _, err := os.Stat(filepath.Join(root, absent)); !os.IsNotExist(err) {
-			t.Fatalf("setup created %s on already-configured v1 project: %v", absent, err)
-		}
-	}
-	if dirty := testgit.Run(t, root, "status", "--porcelain"); dirty != "" {
-		t.Fatalf("repeated setup left worktree dirty: %s", dirty)
-	}
-
-	// Replacing a missing default v2 management directory with a regular file is rejected.
-	testgit.Write(t, root, "knowledge/questions", "not a directory")
-	r, _ = run(t, root, 1, "validate", "--json")
-	expectDiagnostic(t, r, "KET_PATH_UNSAFE")
 }
 
 func TestV2ConfigCLIIntegrationAndIdempotentSetup(t *testing.T) {

@@ -10,10 +10,10 @@ import (
 	"testing"
 
 	"ket/internal/testgit"
-	"ket/schemas/v1"
+	"ket/schemas/v2"
 )
 
-func run(t *testing.T, root string, want int, args ...string) (v1.Response, string) {
+func run(t *testing.T, root string, want int, args ...string) (v2.Response, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
 	args = append([]string{"--root", root}, args...)
@@ -22,16 +22,16 @@ func run(t *testing.T, root string, want int, args ...string) (v1.Response, stri
 		t.Fatalf("ket %v exit %d, want %d\n%s\n%s", args, code, want, out.String(), errOut.String())
 	}
 	if !slices.Contains(args, "--json") {
-		return v1.Response{}, out.String()
+		return v2.Response{}, out.String()
 	}
-	contracts, err := v1.Compile()
+	contracts, err := v2.Compile()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := contracts.Validate(v1.Envelope, out.Bytes()); err != nil {
+	if err := contracts.Validate(v2.Envelope, out.Bytes()); err != nil {
 		t.Fatalf("invalid CLI envelope: %v\n%s", err, out.String())
 	}
-	var result v1.Response
+	var result v2.Response
 	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
@@ -68,14 +68,14 @@ func editJSON(t *testing.T, root, name string, edit func(map[string]any)) {
 	testgit.Write(t, root, name, string(data))
 }
 
-func expectDiagnostic(t *testing.T, result v1.Response, code string) {
+func expectDiagnostic(t *testing.T, result v2.Response, code string) {
 	t.Helper()
-	if !slices.ContainsFunc(result.Diagnostics, func(d v1.Diagnostic) bool { return d.Code == code }) {
+	if !slices.ContainsFunc(result.Diagnostics, func(d v2.Diagnostic) bool { return d.Code == code }) {
 		t.Fatalf("missing %s in %+v", code, result.Diagnostics)
 	}
 }
 
-func resultField(t *testing.T, response v1.Response, key string, want any) {
+func resultField(t *testing.T, response v2.Response, key string, want any) {
 	t.Helper()
 	if got := response.Result[key]; got != want {
 		t.Fatalf("%s = %v, want %v", key, got, want)
@@ -145,9 +145,6 @@ func TestPinnedContextAndTrust(t *testing.T) {
 	root := testgit.Init(t, "sha256")
 	testgit.Run(t, root, "symbolic-ref", "HEAD", "refs/heads/main")
 	run(t, root, 0, "setup", "--yes", "--json")
-	editJSON(t, root, configFile, func(c map[string]any) {
-		c["policy"].(map[string]any)["public_ref"] = "refs/heads/main"
-	})
 	run(t, root, 0, "task", "init", "first", "--json")
 	run(t, root, 0, "task", "init", "other", "--json")
 	const first = "knowledge/iterations/first/"
@@ -160,27 +157,27 @@ func TestPinnedContextAndTrust(t *testing.T) {
 	testgit.Write(t, root, "knowledge/iterations/other/00-index.md", "# OTHER DRAFT MUST NOT LEAK")
 	testgit.Write(t, root, index, "[Pinning rules][rules]\n\n[rules]: rules.md\n")
 	testgit.Write(t, root, rules, "FIXED ELIGIBLE BODY\n\nSource: git sha and path.\n")
+	testgit.Write(t, root, "knowledge/references/pin/rules.meta.json",
+		`{"schema_version":2,"document":"rules.md","capability":"pin","owners":["reviewer"],"status":"recorded","provenance":"written","sources":[{"type":"doc","ref":"SPEC-1"}]}`)
 	testgit.Write(t, root, adr, "ADR BODY\n")
 	testgit.Write(t, root, "knowledge/decisions/ADR-001.meta.json",
-		`{"schema_version":1,"decision_id":"ADR-001","document":"ADR-001.md","status":"accepted","capabilities":["pin"],"contracts":[],"review_evidence":[{"system":"git-pr","reference":"PR-1"}],"supersedes":[]}`)
-	anchor := commit(t, root, "reviewed local baseline")
+		`{"schema_version":2,"decision_id":"ADR-001","document":"ADR-001.md","status":"accepted","decision_kind":"technical","provenance":"written","capabilities":["pin"],"contracts":[],"review_evidence":[{"system":"git-pr","reference":"PR-1"}],"supersedes":[]}`)
+	baseline := commit(t, root, "recorded knowledge baseline")
 	r, _ := run(t, root, 0, "doctor", "--json")
 	resultField(t, r, "knowledge_readiness", "USABLE")
-	resultField(t, r, "public_revision", anchor)
 	testgit.Run(t, root, "switch", "-qc", "iterate")
 	testgit.Write(t, root, index, "[Pinning rules](rules.md)\n\nChanged index\n")
-	head := commit(t, root, "change index outside public anchor")
+	head := commit(t, root, "change index after baseline")
 	testgit.Write(t, root, rules, "WORKTREE LONG-TERM BODY MUST NOT LEAK\n")
 	testgit.Write(t, root, first+taskIndex, "# FIRST WORKTREE TASK\n")
 	testgit.Write(t, root, "knowledge/archive/history.md", "# ARCHIVE BODY MUST NOT LEAK\n")
 	r, got := run(t, root, 0, "context", "--task", "first", "--json")
-	resultField(t, r, "content_revision", head)
-	resultField(t, r, "public_revision", anchor)
+	resultField(t, r, "resolved_revision", head)
 	resultField(t, r, "snapshot_consistency", "best_effort")
 	found := map[string]string{}
 	for _, s := range r.Result["items"].([]any) {
 		item := s.(map[string]any)
-		found[item["path"].(string)] = item["public_eligibility"].(string)
+		found[item["path"].(string)] = item["eligibility"].(string)
 		if item["source_kind"] == "task_worktree" && (item["content_sha256"] == nil || item["revision"] != nil) {
 			t.Fatalf("missing draft fingerprint: %s", got)
 		}
@@ -188,45 +185,38 @@ func TestPinnedContextAndTrust(t *testing.T) {
 			t.Fatalf("incorrect governance proof: %s", got)
 		}
 	}
-	if found[rules] != "CANDIDATE" || found[adr] != "PUBLIC_ELIGIBLE" {
+	if found[rules] != "AUTHORITATIVE" || found[adr] != "AUTHORITATIVE" {
 		t.Fatalf("wrong trust classifications: %s", got)
 	}
 	_, markdown := run(t, root, 0, "context", "--task", "first", "--format", "markdown")
-	for _, forbidden := range []string{"FIXED ELIGIBLE BODY", "WORKTREE LONG-TERM BODY", "OTHER DRAFT", "ARCHIVE BODY"} {
+	for _, forbidden := range []string{"WORKTREE LONG-TERM BODY", "OTHER DRAFT", "ARCHIVE BODY"} {
 		if strings.Contains(markdown, forbidden) {
 			t.Fatalf("context exposed %q:\n%s", forbidden, markdown)
 		}
 	}
-	if !strings.Contains(markdown, "ADR BODY") || !strings.Contains(markdown, "FIRST WORKTREE TASK") {
+	if !strings.Contains(markdown, "ADR BODY") || !strings.Contains(markdown, "FIRST WORKTREE TASK") || !strings.Contains(markdown, "FIXED ELIGIBLE BODY") {
 		t.Fatalf("missing allowed body: %s", markdown)
 	}
-	_, markdown = run(t, root, 0, "context", "--task", "first", "--format", "markdown", "--include-candidates")
-	if !strings.Contains(markdown, "FIXED ELIGIBLE BODY") || strings.Contains(markdown, "WORKTREE LONG-TERM BODY") {
-		t.Fatalf("wrong candidate bytes: %s", markdown)
-	}
-	_, markdown = run(t, root, 0, "context", "--task", "first", "--knowledge-rev", anchor, "--public-rev", anchor, "--format", "markdown")
+	_, markdown = run(t, root, 0, "context", "--task", "first", "--knowledge-rev", baseline, "--format", "markdown")
 	if !strings.Contains(markdown, "FIXED ELIGIBLE BODY") || strings.Contains(markdown, "FIRST WORKTREE TASK") {
 		t.Fatalf("wrong historical selection: %s", markdown)
 	}
-	r, got = run(t, root, 0, "context", "--task", "first", "--knowledge-rev", anchor, "--json")
+	r, got = run(t, root, 0, "context", "--task", "first", "--knowledge-rev", baseline, "--json")
 	resultField(t, r, "snapshot_consistency", "fixed_git_commits")
-	resultField(t, r, "public_revision", nil)
-	_, repeated := run(t, root, 0, "context", "--task", "first", "--knowledge-rev", anchor, "--json")
+	_, repeated := run(t, root, 0, "context", "--task", "first", "--knowledge-rev", baseline, "--json")
 	if got != repeated {
 		t.Fatal("fixed context response changed for identical inputs")
 	}
-	r, _ = run(t, root, 0, "context", "--task", "first", "--knowledge-rev", anchor, "--include-worktree", "--json")
+	r, _ = run(t, root, 0, "context", "--task", "first", "--knowledge-rev", baseline, "--include-worktree", "--json")
 	resultField(t, r, "snapshot_consistency", "best_effort")
 	run(t, root, 2, "context", "--task", "first", "--knowledge-rev", strings.Repeat("a", 64), "--json")
-	run(t, root, 2, "context", "--task", "first", "--public-rev", strings.Repeat("a", 64), "--json")
 	testgit.Write(t, root, "knowledge/decisions/ADR-002.md", "Updated decision")
 	testgit.Write(t, root, "knowledge/decisions/ADR-002.meta.json",
-		`{"schema_version":1,"decision_id":"ADR-002","document":"ADR-002.md","status":"accepted","capabilities":["pin"],"contracts":[],"review_evidence":[],"supersedes":["ADR-001"]}`)
+		`{"schema_version":2,"decision_id":"ADR-002","document":"ADR-002.md","status":"accepted","decision_kind":"technical","provenance":"written","capabilities":["pin"],"contracts":[],"review_evidence":[],"supersedes":["ADR-001"]}`)
 	newer := commit(t, root, "supersede original decision")
-	_, markdown = run(t, root, 0, "context", "--task", "first", "--knowledge-rev", anchor,
-		"--public-rev", newer, "--format", "markdown")
-	if strings.Contains(markdown, "ADR BODY") || strings.Contains(markdown, "Updated decision") {
-		t.Fatalf("context replaced or promoted a historical decision:\n%s", markdown)
+	_, markdown = run(t, root, 0, "context", "--task", "first", "--knowledge-rev", newer, "--format", "markdown")
+	if strings.Contains(markdown, "ADR BODY") || !strings.Contains(markdown, "Updated decision") {
+		t.Fatalf("context did not use the superseding decision:\n%s", markdown)
 	}
 }
 
@@ -251,15 +241,15 @@ func TestScopeAndContextBudgets(t *testing.T) {
 	testgit.Write(t, root, docs+"oversize.md", strings.Repeat("x", contextFileSize+1))
 	testgit.Write(t, root, docs+"secrets/token.md", "SECRET BODY")
 	sha := commit(t, root, "scope fixture")
-	r, raw := run(t, root, 1, "context", "--task", "sample", "--public-rev", sha, "--json")
+	r, raw := run(t, root, 1, "context", "--task", "sample", "--knowledge-rev", sha, "--include-worktree", "--json")
 	for _, code := range []string{"KET_CONTEXT_SCOPE", "KET_CONTEXT_LIMIT", "KET_LINK_CYCLE"} {
 		expectDiagnostic(t, r, code)
 	}
 	resultField(t, r, "discovery_status", "LIMITED")
-	if !strings.Contains(raw, `"public_eligibility":"HISTORICAL"`) || strings.Contains(raw, "do-not-store") {
+	if !strings.Contains(raw, `"eligibility":"HISTORICAL"`) || strings.Contains(raw, "do-not-store") {
 		t.Fatalf("unexpected historical or external reference metadata: %s", raw)
 	}
-	_, md := run(t, root, 1, "context", "--task", "sample", "--public-rev", sha, "--format", "markdown", "--include-candidates")
+	_, md := run(t, root, 1, "context", "--task", "sample", "--knowledge-rev", sha, "--include-worktree", "--format", "markdown", "--include-candidates")
 	for _, forbidden := range []string{"OTHER TASK BODY", "SECRET BODY", "ARCHIVE BODY", strings.Repeat("x", 50)} {
 		if strings.Contains(md, forbidden) {
 			t.Fatalf("context breached bounds: %s", md)
@@ -296,7 +286,7 @@ func TestValidationClosureAndSelectedTask(t *testing.T) {
 	r, _ := run(t, root, 1, "validate", "--task", "first", "--json")
 	expectDiagnostic(t, r, "KET_TASK_CLOSURE_INVALID")
 	update(first, strings.Repeat("a", 40), knowledge)
-	testgit.Write(t, root, second, `{"schema_version":1,"schema_version":1}`)
+	testgit.Write(t, root, second, `{"schema_version":2,"schema_version":2}`)
 	r, _ = run(t, root, 2, "validate", "--task", "first", "--json")
 	expectDiagnostic(t, r, "KET_GIT_REV_UNAVAILABLE")
 	expectDiagnostic(t, r, "KET_TASK_METADATA_INVALID")

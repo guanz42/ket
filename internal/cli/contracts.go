@@ -12,7 +12,7 @@ import (
 
 	"ket/internal/pathguard"
 	"ket/internal/snapshot"
-	"ket/schemas/v1"
+	"ket/schemas/v2"
 )
 
 type dataContract struct {
@@ -83,7 +83,7 @@ func (v *validation) validateContracts() {
 				return nil
 			}
 			var item dataContract
-			if err := v.decode(v1.Contract, data.Bytes, &item); err != nil {
+			if err := v.decode(v2.Contract, data.Bytes, &item); err != nil {
 				v.schemaError(1, "KET_SCHEMA_INVALID", entry.Path, err)
 				return nil
 			}
@@ -240,7 +240,7 @@ func (v *validation) validateContractAccess(file, field string, entries []contra
 }
 
 // loadContracts reads all data_table contracts from a fixed snapshot reader.
-// Missing contracts directory is treated as an empty set for v1 compatibility.
+// Missing contracts directory is treated as an empty set.
 func (a *invocation) loadContracts(r snapshot.SnapshotReader, cfg configuration) ([]dataContract, bool) {
 	dir := cfg.Knowledge.Contracts
 	root, err := r.Stat(a, dir)
@@ -270,7 +270,7 @@ func (a *invocation) loadContracts(r snapshot.SnapshotReader, cfg configuration)
 			return nil
 		}
 		var item dataContract
-		if err := a.decode(v1.Contract, data.Bytes, &item); err != nil {
+		if err := a.decode(v2.Contract, data.Bytes, &item); err != nil {
 			a.schemaError(1, "KET_SCHEMA_INVALID", entry.Path, err)
 			ok = false
 			return nil

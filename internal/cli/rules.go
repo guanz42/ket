@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"ket/internal/snapshot"
-	"ket/schemas/v1"
+	"ket/schemas/v2"
 )
 
 const (
@@ -107,7 +107,7 @@ func (a *invocation) loadCapabilityRules(
 				return nil
 			}
 			var item capabilityRule
-			if err := a.decode(v1.Rules, data.Bytes, &item); err != nil {
+			if err := a.decode(v2.Rules, data.Bytes, &item); err != nil {
 				a.schemaError(1, "KET_SCHEMA_INVALID", entry.Path, err)
 				return nil
 			}
@@ -490,7 +490,7 @@ func formatCombination(flatIdx int, dimNames []string, dims map[string][]string,
 	return strings.Join(parts, ", ")
 }
 
-func (a *invocation) usableV2Knowledge(r snapshot.SnapshotReader, cfg configuration) bool {
+func (a *invocation) hasRecordedKnowledge(r snapshot.SnapshotReader, cfg configuration) bool {
 	probe := &invocation{Context: a.Context, contracts: a.contracts}
 	rules := probe.loadCapabilityRules(r, cfg, probe.readFile)
 	for _, rule := range rules {
@@ -514,7 +514,7 @@ func (a *invocation) usableV2Knowledge(r snapshot.SnapshotReader, cfg configurat
 	return false
 }
 
-func (a *invocation) hasV2Candidate(r snapshot.SnapshotReader, cfg configuration) bool {
+func (a *invocation) hasKnowledgeCandidate(r snapshot.SnapshotReader, cfg configuration) bool {
 	for _, dir := range []string{cfg.Knowledge.References, cfg.Knowledge.Decisions, cfg.Knowledge.Contracts} {
 		err := r.Walk(a, dir, func(e snapshot.Entry) error {
 			if e.Kind != snapshot.File || cfg.historical(e.Path) {

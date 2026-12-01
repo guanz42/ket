@@ -4,16 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path"
 	"strings"
-
-	"ket/internal/snapshot"
 )
 
 func (a *invocation) doctor() {
 	result := map[string]any{
 		"environment_state": "GIT_UNAVAILABLE", "knowledge_readiness": "EMPTY",
-		"governance_status": "UNVERIFIED", "head_revision": nil, "public_revision": nil,
+		"governance_status": "UNVERIFIED", "head_revision": nil,
 		"repository_mappings": []map[string]string{}, "next_steps": []string{},
 	}
 	a.response.Result = result
@@ -98,14 +95,12 @@ func (a *invocation) doctor() {
 	if len(cfg.ImpactRules) == 0 {
 		a.review("KET_IMPACT_UNMAPPED", configFile, "the project has no impact mappings")
 	}
-	if a.hasCandidate(w, cfg) {
+	if a.hasKnowledgeCandidate(w, cfg) {
 		result["knowledge_readiness"] = "CANDIDATE"
 	}
 	if rev == "" {
 		return
 	}
-	s := newContextSelection(a, p)
-	s.pinned = rev
 	tree, err := a.gitTree(p, rev)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
@@ -116,7 +111,7 @@ func (a *invocation) doctor() {
 		}
 		return
 	}
-	baseline, err := s.config(tree)
+	baseline, err := a.loadConfig(tree)
 	if err != nil {
 		a.review("KET_CONFIG_BASELINE_UNAVAILABLE", configFile, fmt.Sprintf("HEAD has no usable KET configuration: %v", err))
 		return
@@ -146,79 +141,16 @@ func (a *invocation) doctor() {
 			result["next_steps"] = []string{"Use ket repo bind ID ABS_PATH or pass --repo-path ID=ABS_PATH"}
 		}
 	}
-	s.fixed = &contextSource{reader: tree, cfg: baseline}
-	if baseline.Policy.PublicRef == nil {
-		switch {
-		case a.usableV2Knowledge(tree, baseline):
-			result["knowledge_readiness"] = "USABLE"
-		case a.hasV2Candidate(tree, baseline):
-			result["knowledge_readiness"] = "CANDIDATE"
-			a.review("KET_EVIDENCE_INCOMPLETE", "", "record at least one long-term capability rule with written or oral_recorded provenance")
-		default:
-			result["knowledge_readiness"] = "EMPTY"
-			a.review("KET_EVIDENCE_INCOMPLETE", "", "build initial knowledge with the Knowledge Skill")
-		}
-		return
-	}
-	if result["knowledge_readiness"] == "EMPTY" && a.hasCandidate(tree, baseline) {
-		result["knowledge_readiness"] = "CANDIDATE"
-	}
-	if result["knowledge_readiness"] == "EMPTY" {
-		a.review("KET_EVIDENCE_INCOMPLETE", "", "build initial knowledge with the Knowledge Skill")
-		return
-	}
-	if s.openAnchor() && s.anchor != nil && s.usableKnowledge() {
+	switch {
+	case a.hasRecordedKnowledge(tree, baseline):
 		result["knowledge_readiness"] = "USABLE"
-	}
-	result["public_revision"] = optional(s.anchorID)
-	if s.omittedCount > 0 {
-		a.review("KET_CONTEXT_LIMIT", "", "knowledge readiness scan reached its resource limit")
+	case a.hasKnowledgeCandidate(tree, baseline):
+		result["knowledge_readiness"] = "CANDIDATE"
+		a.review("KET_EVIDENCE_INCOMPLETE", "", "record at least one long-term capability rule with written or oral_recorded provenance")
+	default:
+		result["knowledge_readiness"] = "EMPTY"
+		a.review("KET_EVIDENCE_INCOMPLETE", "", "build initial knowledge with the Knowledge Skill")
 	}
 }
 
 var errEnoughKnowledge = errors.New("knowledge readiness established")
-
-func (a *invocation) hasCandidate(r snapshot.SnapshotReader, cfg configuration) bool {
-	err := r.Walk(a, cfg.Knowledge.References, func(e snapshot.Entry) error {
-		if e.Kind == snapshot.File && safeDocument(e.Path) && !cfg.historical(e.Path) {
-			return errEnoughKnowledge
-		}
-		return nil
-	})
-	if err != nil && !errors.Is(err, errEnoughKnowledge) && !errors.Is(err, fs.ErrNotExist) {
-		a.readProblem(cfg.Knowledge.References, err)
-	}
-	return errors.Is(err, errEnoughKnowledge)
-}
-
-func (s *contextSelection) usableKnowledge() bool {
-	r, cfg := s.fixed.reader, s.fixed.cfg
-	root := cfg.Knowledge.References
-	err := r.Walk(s, root, func(e snapshot.Entry) error {
-		rel := strings.TrimPrefix(e.Path, root+"/")
-		cap, base, _ := strings.Cut(rel, "/")
-		if base != "index.md" || !idPattern.MatchString(cap) || !s.matchesAnchor(e.Path) {
-			return nil
-		}
-		index, err := s.read(r, e.Path)
-		if err != nil || !validText(index.Bytes) {
-			return nil
-		}
-		for _, link := range markdownLinks(e.Path, index.Bytes) {
-			if link.Err != nil || !inside(link.Path, root) || !safeDocument(link.Path) || path.Base(link.Path) == "index.md" {
-				continue
-			}
-			if s.matchesAnchor(link.Path) && s.matchesIndexes(link.Path) {
-				data, err := s.read(r, link.Path)
-				if err == nil && validText(data.Bytes) && strings.TrimSpace(string(data.Bytes)) != "" {
-					return errEnoughKnowledge
-				}
-			}
-		}
-		return nil
-	})
-	if err != nil && !errors.Is(err, errEnoughKnowledge) && !errors.Is(err, fs.ErrNotExist) {
-		s.readProblem(root, err)
-	}
-	return errors.Is(err, errEnoughKnowledge)
-}

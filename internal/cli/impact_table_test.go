@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"ket/internal/testgit"
-	"ket/schemas/v1"
+	"ket/schemas/v2"
 )
 
 type impactTableFixture struct {
@@ -65,10 +65,10 @@ JOIN new_orders o ON o.user_id = p.user_id;
 			{"id": "orders", "owners": []string{"@orders-cap"}},
 		}
 		c["repositories"] = []map[string]any{
-			{"id": "backend", "role": "service", "location": "external", "delivery": true},
-			{"id": "worker", "role": "worker", "location": "external", "delivery": true},
-			{"id": "analytics", "role": "analytics", "location": "external", "delivery": false},
-			{"id": "reporting", "role": "analytics", "location": "external", "delivery": false},
+			{"id": "backend", "role": "service", "location": "external"},
+			{"id": "worker", "role": "worker", "location": "external"},
+			{"id": "analytics", "role": "analytics", "location": "external"},
+			{"id": "reporting", "role": "analytics", "location": "external"},
 		}
 		c["impact_rules"] = []map[string]any{
 			{
@@ -98,7 +98,7 @@ JOIN new_orders o ON o.user_id = p.user_id;
 
 	const contractsDir = "knowledge/contracts/data"
 	writeContract(t, root, contractsDir, "points_ledger", map[string]any{
-		"schema_version":   1,
+		"schema_version":   2,
 		"contract_id":      "points_ledger",
 		"document":         "points_ledger.md",
 		"kind":             "data_table",
@@ -114,7 +114,7 @@ JOIN new_orders o ON o.user_id = p.user_id;
 	}, "# Points Ledger\n")
 
 	writeContract(t, root, contractsDir, "legacy_orders", map[string]any{
-		"schema_version":   1,
+		"schema_version":   2,
 		"contract_id":      "legacy_orders",
 		"document":         "legacy_orders.md",
 		"kind":             "data_table",
@@ -148,7 +148,7 @@ JOIN new_orders o ON o.user_id = p.user_id;
 	}
 }
 
-func getTableImpact(t *testing.T, r v1.Response) map[string]any {
+func getTableImpact(t *testing.T, r v2.Response) map[string]any {
 	t.Helper()
 	ti, ok := r.Result["table_impact"].(map[string]any)
 	if !ok {
@@ -189,11 +189,11 @@ func findImpactRepo(t *testing.T, ti map[string]any, id string) map[string]any {
 	return nil
 }
 
-func TestImpactTableV1CompatibilityPreserved(t *testing.T) {
-	// V1 config with no scan.table_sources must omit table_impact and preserve exact v1 fields & text output.
+func TestImpactWithoutTableSources(t *testing.T) {
+	// Without table sources, impact reports path-level findings.
 	root, _ := bindingFixture(t)
 	addImpactRule(t, root, "backend", "db/**")
-	commit(t, root, "v1 rules")
+	commit(t, root, "path rules")
 
 	code := testgit.Init(t, "sha1")
 	testgit.Write(t, code, "db/001.sql", "CREATE TABLE points_ledger (id INT);\n")
@@ -204,7 +204,7 @@ func TestImpactTableV1CompatibilityPreserved(t *testing.T) {
 	r, _ := run(t, root, 0, "impact", "--repo", "backend", "--repo-path", "backend="+code,
 		"--base", base, "--head", head, "--json")
 	if _, exists := r.Result["table_impact"]; exists {
-		t.Fatalf("v1 config without table_sources must not emit table_impact: %+v", r.Result)
+		t.Fatalf("config without table_sources must not emit table_impact: %+v", r.Result)
 	}
 	resultField(t, r, "mapping_coverage", "FULL")
 	resultField(t, r, "impact_assessment", "UNDETERMINED")
@@ -215,7 +215,7 @@ func TestImpactTableV1CompatibilityPreserved(t *testing.T) {
 		"--base", base, "--head", head)
 	wantText := "backend impact | 1 paths | mapping FULL\ncapability\tpoints\ncontract\tpoints-api\n"
 	if textOut != wantText {
-		t.Fatalf("v1 text output changed:\ngot:  %q\nwant: %q", textOut, wantText)
+		t.Fatalf("unexpected impact text:\ngot:  %q\nwant: %q", textOut, wantText)
 	}
 }
 
@@ -762,5 +762,3 @@ func TestImpactTableCaseInsensitiveContractCanonicalization(t *testing.T) {
 		t.Fatalf("expected worker matches for canonicalized points_ledger, got %+v", pts)
 	}
 }
-
-

@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"ket/internal/snapshot"
-	"ket/schemas/v1"
+	"ket/schemas/v2"
 )
 
 type check struct {
@@ -380,23 +380,17 @@ func (v *validation) validateDecisions() {
 			v.review("KET_EVIDENCE_INCOMPLETE", e.Path, "Markdown decision has no valid machine metadata")
 		}
 		if found {
-			hasAnsweredSource := false
 			for _, qid := range item.SourceQuestions {
-				q, ok := v.questions[qid]
-				if !ok {
+				if _, ok := v.questions[qid]; !ok {
 					v.problem(1, "KET_QUESTION_NOT_FOUND", item.Metadata,
 						fmt.Errorf("decision %q references missing source question %q", item.ID, qid))
-					continue
-				}
-				if q.Status == "answered" {
-					hasAnsweredSource = true
 				}
 			}
-			if item.kind() == "product" && item.Provenance == "oral_recorded" && len(item.Evidence) == 0 && !hasAnsweredSource {
+			if item.lacksOralEvidence(v.questions) {
 				v.problem(1, "KET_DECISION_EVIDENCE_MISSING", item.Metadata,
 					fmt.Errorf("oral product decision %q with empty review_evidence must link at least one answered question in source_questions", item.ID))
 			}
-			if item.kind() == "product" && item.Status == "accepted" && item.Provenance != "written" && item.Provenance != "oral_recorded" {
+			if item.DecisionKind == "product" && item.Status == "accepted" && item.Provenance != "written" && item.Provenance != "oral_recorded" {
 				v.problem(1, "KET_DECISION_EVIDENCE_MISSING", item.Metadata,
 					fmt.Errorf("accepted product decision %q must have written or oral_recorded provenance, got %q", item.ID, item.Provenance))
 			}
@@ -501,7 +495,7 @@ func (a *invocation) readTask(
 	if err != nil {
 		return record, err
 	}
-	if err := a.decode(v1.Iteration, data.Bytes, &record); err != nil {
+	if err := a.decode(v2.Iteration, data.Bytes, &record); err != nil {
 		return record, err
 	}
 	if record.TaskSlug != slug {

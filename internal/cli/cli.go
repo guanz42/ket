@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"ket/schemas/v1"
+	"ket/schemas/v2"
 )
 
 const version = "0.1.0"
@@ -38,7 +38,7 @@ Usage: ket [--root DIR] <command> [options]
   validate --repo ID --base SHA --head SHA --governance-baseline SHA
            [--change-declaration PATH|-] [--search-repo ID] [--rev ID=SHA]
            [--no-table-impact] [--repo-path ID=ABS_PATH]
-  context --task SLUG [--knowledge-rev SHA] [--public-rev SHA] [--include-worktree]
+  context --task SLUG [--knowledge-rev SHA] [--include-worktree]
                       [--format markdown [--include-candidates]]
 
 All commands support --json. Use --root or KET_ROOT to select the knowledge root.
@@ -47,7 +47,7 @@ Run ket validate to check the current knowledge worktree.
 
 type options struct {
 	root, projectID, title, sourceType, source, owner, stages string
-	task, revision, publicRev, target, scope, format, asOf    string
+	task, revision, scope, format, asOf                       string
 	json, yes, dryRun, includeWorktree, candidates, help      bool
 	repoID, repoPath                                          string
 	base, compareHead, governanceRev                          string
@@ -66,8 +66,8 @@ type invocation struct {
 	in        io.Reader
 	out       io.Writer
 	terminal  bool
-	contracts *v1.Contracts
-	response  v1.Response
+	contracts *v2.Contracts
+	response  v2.Response
 	code      int
 	body      string
 }
@@ -75,13 +75,13 @@ type invocation struct {
 func Run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer) int {
 	a := &invocation{
 		Context: ctx, in: in, out: out, terminal: terminal(in) && terminal(out),
-		response: v1.Response{SchemaVersion: 1, Diagnostics: []v1.Diagnostic{}},
+		response: v2.Response{SchemaVersion: v2.Version, Diagnostics: []v2.Diagnostic{}},
 	}
 	a.command(args)
 	if a.response.Command == "" {
 		return a.code
 	}
-	slices.SortStableFunc(a.response.Diagnostics, func(x, y v1.Diagnostic) int {
+	slices.SortStableFunc(a.response.Diagnostics, func(x, y v2.Diagnostic) int {
 		if n := strings.Compare(x.File, y.File); n != 0 {
 			return n
 		}
@@ -273,9 +273,7 @@ func (a *invocation) command(args []string) {
 		flags.StringVar(&a.declarationPath, "change-declaration", "", "")
 	case "context":
 		flags.StringVar(&a.task, "task", "", "")
-		flags.StringVar(&a.target, "target", "task", "")
 		flags.StringVar(&a.revision, "knowledge-rev", "", "")
-		flags.StringVar(&a.publicRev, "public-rev", "", "")
 		flags.StringVar(&a.format, "format", "", "")
 		flags.BoolVar(&a.includeWorktree, "include-worktree", false, "")
 		flags.BoolVar(&a.candidates, "include-candidates", false, "")
@@ -347,7 +345,7 @@ func (a *invocation) command(args []string) {
 		return
 	}
 	var err error
-	a.contracts, err = v1.Compile()
+	a.contracts, err = v2.Compile()
 	if err != nil {
 		a.problem(2, "KET_CONFIG_INVALID", "", err)
 		return
@@ -405,8 +403,6 @@ func (a *invocation) validOptions(cmd string) bool {
 		}
 	case "context":
 		switch {
-		case a.target != "task":
-			why = "MVP-A supports only task context"
 		case a.task == "":
 			why = "context requires --task SLUG"
 		case a.format != "" && a.format != "markdown":
@@ -424,7 +420,7 @@ func (a *invocation) validOptions(cmd string) bool {
 	return true
 }
 
-func diagnosticLocation(d v1.Diagnostic) string {
+func diagnosticLocation(d v2.Diagnostic) string {
 	if d.Location == nil {
 		return ""
 	}
@@ -432,7 +428,7 @@ func diagnosticLocation(d v1.Diagnostic) string {
 }
 
 func (a *invocation) diagnose(code, severity, file, message string) {
-	a.response.Diagnostics = append(a.response.Diagnostics, v1.Diagnostic{
+	a.response.Diagnostics = append(a.response.Diagnostics, v2.Diagnostic{
 		Code: code, Severity: severity, File: file, Message: message,
 	})
 }

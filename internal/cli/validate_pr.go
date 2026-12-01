@@ -19,7 +19,7 @@ import (
 
 	"ket/internal/gitlocal"
 	"ket/internal/snapshot"
-	"ket/schemas/v1"
+	"ket/schemas/v2"
 )
 
 const declarationLimit = 1 << 20
@@ -248,8 +248,7 @@ func (v *validation) validatePRStaleness(
 		return false
 	}
 
-	// Use an isolated probe so unrelated v2 metadata errors on the governance baseline
-	// never flip a passing v1 PR gate into exit 1.
+	// Use an isolated probe so unrelated governance metadata errors do not fail the optional report.
 	probe := &invocation{Context: v.Context, contracts: v.contracts}
 	rules := probe.loadCapabilityRules(tree, cfg, probe.readFile)
 	contracts, _ := probe.loadContracts(tree, cfg)
@@ -350,7 +349,7 @@ func (v *validation) validateDeclaration(
 		return
 	}
 	var decl changeDeclaration
-	if err := v.decode(v1.Declaration, data, &decl); err != nil {
+	if err := v.decode(v2.Declaration, data, &decl); err != nil {
 		v.declarationSchemaError(err)
 		return
 	}
@@ -493,7 +492,7 @@ func (a *invocation) declarationSchemaError(err error) {
 	fields := map[string]string{}
 	collectDeclarationFields(validation, fields)
 	for _, field := range sortedKeys(fields) {
-		a.problem(1, fields[field], "", errors.New("change declaration violates the v1 schema"))
+		a.problem(1, fields[field], "", errors.New("change declaration violates the v2 schema"))
 		a.response.Diagnostics[len(a.response.Diagnostics)-1].Location = optional(field)
 	}
 }

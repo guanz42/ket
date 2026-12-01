@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "question_id": "Q-001",
   "document": "Q-001.md",
   "capability": "points",

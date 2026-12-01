@@ -27,8 +27,8 @@ func declareExternal(t *testing.T, root string) {
 	t.Helper()
 	editJSON(t, root, configFile, func(cfg map[string]any) {
 		cfg["repositories"] = append(cfg["repositories"].([]any),
-			map[string]any{"id": "backend", "role": "service", "location": "external", "delivery": true},
-			map[string]any{"id": "worker", "role": "service", "location": "external", "delivery": true},
+			map[string]any{"id": "backend", "role": "service", "location": "external"},
+			map[string]any{"id": "worker", "role": "service", "location": "external"},
 		)
 	})
 }

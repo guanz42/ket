@@ -17,7 +17,7 @@ func TestManagedDirectoriesInBothValidationScopes(t *testing.T) {
 	run(t, root, 0, "setup", "--yes")
 	commit(t, root, "setup with empty managed directories")
 	run(t, root, 0, "validate", "--scope", "baseline", "--json")
-	name := "knowledge/versions/releases"
+	name := "knowledge/contracts/data"
 	if err := os.Remove(filepath.Join(root, name)); err != nil {
 		t.Fatal(err)
 	}

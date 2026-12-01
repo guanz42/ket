@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"ket/internal/snapshot"
-	"ket/schemas/v1"
+	"ket/schemas/v2"
 )
 
 const (
@@ -37,7 +37,7 @@ type contextItem struct {
 	Evidence        string          `json:"evidence_status"`
 	Verification    string          `json:"verification_scope"`
 	Governance      string          `json:"governance_status"`
-	Eligibility     string          `json:"public_eligibility"`
+	Eligibility     string          `json:"eligibility"`
 	EligibilityWhy  string          `json:"eligibility_reason"`
 	DecisionStatus  string          `json:"decision_status,omitempty"`
 	ObjectID        string          `json:"object_id,omitempty"`
@@ -89,59 +89,50 @@ type contextRead struct {
 
 type contextSelection struct {
 	*invocation
-	project                  *project
-	fixed                    *contextSource
-	draft                    *contextSource
-	anchor                   *snapshot.GitTreeReader
-	anchorCfg                configuration
-	usePublicAnchor          bool
-	pinned                   string
-	anchorID                 string
-	anchorSource             string
-	anchorWhy                string
-	consistent               string
-	taskRecords              []taskRecord
-	taskCapabilities         map[string]bool
-	taskContracts            map[string]bool
-	directQuestions          map[string]bool
-	decisionsByPath          map[string]decision
-	anchorDecisions          map[string]decision
-	currentDecisionsComplete bool
-	rulesByPath              map[string]capabilityRule
-	rulesByCap               map[string][]capabilityRule
-	contractsByID            map[string]dataContract
-	contractsByPath          map[string]dataContract
-	questionsByID            map[string]questionRecord
-	questionsByPath          map[string]questionRecord
-	loadedRules              bool
-	loadedContracts          bool
-	loadedQuestions          bool
-	selectedRules            map[string]capabilityRule
-	selectedContracts        map[string]dataContract
-	selectedQuestions        map[string]questionRecord
-	items                    []*contextItem
-	byKey                    map[contextKey]*contextItem
-	considered               map[contextKey]bool
-	reads                    map[snapshot.SnapshotReader]map[string]contextRead
-	queue                    []contextSeed
-	taskDocuments            []contextSeed
-	graph                    map[string][]string
-	parents                  map[string][]string
-	omitted                  []referenceIssue
-	unresolved               []referenceIssue
-	external                 []externalReference
-	skipped                  map[string]bool
-	omittedCount             int
-	readBytes                int
-	documentCount            int
-	metaReadBytes            int
-	metaFileCount            int
-	limited                  bool
+	project           *project
+	fixed             *contextSource
+	draft             *contextSource
+	pinned            string
+	consistent        string
+	taskRecords       []taskRecord
+	taskCapabilities  map[string]bool
+	taskContracts     map[string]bool
+	directQuestions   map[string]bool
+	decisionsByPath   map[string]decision
+	rulesByPath       map[string]capabilityRule
+	rulesByCap        map[string][]capabilityRule
+	contractsByID     map[string]dataContract
+	contractsByPath   map[string]dataContract
+	questionsByID     map[string]questionRecord
+	questionsByPath   map[string]questionRecord
+	loadedRules       bool
+	loadedContracts   bool
+	loadedQuestions   bool
+	selectedRules     map[string]capabilityRule
+	selectedContracts map[string]dataContract
+	selectedQuestions map[string]questionRecord
+	items             []*contextItem
+	byKey             map[contextKey]*contextItem
+	considered        map[contextKey]bool
+	reads             map[snapshot.SnapshotReader]map[string]contextRead
+	queue             []contextSeed
+	taskDocuments     []contextSeed
+	graph             map[string][]string
+	omitted           []referenceIssue
+	unresolved        []referenceIssue
+	external          []externalReference
+	skipped           map[string]bool
+	omittedCount      int
+	readBytes         int
+	documentCount     int
+	metaReadBytes     int
+	metaFileCount     int
+	limited           bool
 }
 
 func newContextSelection(a *invocation, p *project) contextSelection {
 	return contextSelection{
-		invocation: a, project: p, anchorSource: "none", anchorWhy: "no_public_anchor",
+		invocation: a, project: p,
 		consistent:        "fixed_git_commits",
 		taskCapabilities:  map[string]bool{},
 		taskContracts:     map[string]bool{},
@@ -159,7 +150,7 @@ func newContextSelection(a *invocation, p *project) contextSelection {
 		considered: map[contextKey]bool{},
 		reads:      map[snapshot.SnapshotReader]map[string]contextRead{}, queue: []contextSeed{},
 		taskDocuments: []contextSeed{},
-		graph:         map[string][]string{}, parents: map[string][]string{}, skipped: map[string]bool{},
+		graph:         map[string][]string{}, skipped: map[string]bool{},
 		omitted: []referenceIssue{}, unresolved: []referenceIssue{}, external: []externalReference{},
 	}
 }
@@ -182,9 +173,6 @@ func (a *invocation) taskContext() {
 		}
 	}
 	if s.fixed != nil {
-		if !s.openAnchor() {
-			return
-		}
 		for _, name := range s.fixed.cfg.Knowledge.Entrypoints {
 			s.queue = append(s.queue, contextSeed{path: name, reason: "knowledge_entrypoint", source: s.fixed})
 		}
@@ -242,63 +230,6 @@ func (s *contextSelection) openDraft(w *snapshot.WorktreeReader) {
 		return
 	}
 	s.draft = &contextSource{reader: w, cfg: cfg, task: true}
-}
-
-func (s *contextSelection) openAnchor() bool {
-	ref := s.fixed.cfg.Policy.PublicRef
-	if s.publicRev == "" && ref == nil {
-		// V2 direct eligibility mode: fixed knowledge commit + managed long-term directories +
-		// recorded status & written/oral_recorded provenance (no missing-public-anchor review).
-		s.usePublicAnchor = false
-		return true
-	}
-	s.usePublicAnchor = true
-	configured := s.revision == "" && ref != nil
-	if s.publicRev == "" && !configured {
-		s.review("KET_PUBLIC_ANCHOR_UNAVAILABLE", configFile, "select a public commit or configure policy.public_ref")
-		return true
-	}
-	var err error
-	if s.publicRev != "" {
-		s.anchorSource = "explicit"
-		s.anchorID = s.publicRev
-	} else {
-		s.anchorSource = "configured_ref"
-		s.anchorID, err = s.project.repo.ResolveRef(s, *ref)
-	}
-	if err == nil && s.anchorID == s.pinned {
-		s.anchor = s.fixed.reader.(*snapshot.GitTreeReader)
-		s.anchorCfg = s.fixed.cfg
-		return true
-	}
-	if err == nil {
-		s.anchor, err = s.gitTree(s.project, s.anchorID)
-	}
-	if err != nil {
-		s.anchorID = ""
-		s.anchorWhy = "public_anchor_unavailable"
-		if s.publicRev != "" {
-			s.problem(2, "KET_PUBLIC_ANCHOR_UNAVAILABLE", configFile, err)
-			return false
-		}
-		s.review("KET_PUBLIC_ANCHOR_UNAVAILABLE", configFile, err.Error())
-		return true
-	}
-	s.anchorCfg, err = s.config(s.anchor)
-	if err != nil || !matchingLayouts(s.anchorCfg, s.fixed.cfg) ||
-		(s.publicRev == "" && (s.anchorCfg.Policy.PublicRef == nil || *s.anchorCfg.Policy.PublicRef != *ref)) {
-		s.anchor = nil
-		s.anchorWhy = "public_configuration_mismatch"
-		s.review("KET_PUBLIC_ANCHOR_UNAVAILABLE", configFile, "public commit does not declare the same project and layout")
-	}
-	return true
-}
-
-func matchingLayouts(a, b configuration) bool {
-	return a.Project.ID == b.Project.ID &&
-		slices.Equal(a.Knowledge.directories(), b.Knowledge.directories()) &&
-		slices.Equal(a.Knowledge.Entrypoints, b.Knowledge.Entrypoints) &&
-		slices.Equal(a.Policy.Legacy, b.Policy.Legacy)
 }
 
 func (s *contextSelection) config(reader snapshot.SnapshotReader) (configuration, error) {
@@ -549,23 +480,7 @@ func (s *contextSelection) loadDecisions() {
 	if s.decisionsByPath != nil {
 		return
 	}
-	start, count := len(s.response.Diagnostics), s.omittedCount
 	s.decisionsByPath = s.decisions(s.fixed.reader, s.fixed.cfg, s.readMeta)
-	s.currentDecisionsComplete = count == s.omittedCount && len(s.response.Diagnostics) == start
-	if s.anchor == nil {
-		return
-	}
-	if s.anchor == s.fixed.reader {
-		s.anchorDecisions = s.decisionsByPath
-	} else {
-		probe := &invocation{Context: s.Context, contracts: s.contracts}
-		count := s.omittedCount
-		s.anchorDecisions = probe.decisions(s.anchor, s.anchorCfg, s.readMeta)
-		if probe.code != 0 || s.omittedCount != count {
-			s.anchorDecisions = nil
-			s.review("KET_PUBLIC_ANCHOR_UNAVAILABLE", "", "could not verify decision lifecycles at the public commit")
-		}
-	}
 }
 
 func (s *contextSelection) loadContextRules() {
@@ -595,7 +510,7 @@ func (s *contextSelection) loadContextRules() {
 			return nil
 		}
 		var item capabilityRule
-		if err := s.decode(v1.Rules, data.Bytes, &item); err != nil {
+		if err := s.decode(v2.Rules, data.Bytes, &item); err != nil {
 			s.schemaError(1, "KET_SCHEMA_INVALID", entry.Path, err)
 			return nil
 		}
@@ -640,7 +555,7 @@ func (s *contextSelection) loadContextContracts() {
 			return nil
 		}
 		var item dataContract
-		if err := s.decode(v1.Contract, data.Bytes, &item); err != nil {
+		if err := s.decode(v2.Contract, data.Bytes, &item); err != nil {
 			s.schemaError(1, "KET_SCHEMA_INVALID", entry.Path, err)
 			return nil
 		}
@@ -680,7 +595,7 @@ func (s *contextSelection) loadContextQuestions() {
 			return nil
 		}
 		var item questionRecord
-		if err := s.decode(v1.Question, data.Bytes, &item); err != nil {
+		if err := s.decode(v2.Question, data.Bytes, &item); err != nil {
 			s.schemaError(1, "KET_SCHEMA_INVALID", entry.Path, err)
 			return nil
 		}
@@ -781,7 +696,7 @@ func (s *contextSelection) selectItem(seed contextSeed) {
 		Category: category, Path: seed.path, SourceKind: identity.Source, Repository: identity.Repository,
 		Revision: optional(identity.Revision), Reason: []string{seed.reason}, Scope: []string{},
 		Evidence: "VERIFIED", Verification: "local", Governance: "UNVERIFIED",
-		Eligibility: "CANDIDATE", EligibilityWhy: s.anchorWhy, Blob: entry.OID,
+		Eligibility: "CANDIDATE", EligibilityWhy: "unclassified", Blob: entry.OID,
 	}
 	if seed.scope != "" {
 		item.Scope = append(item.Scope, seed.scope)
@@ -831,6 +746,7 @@ func (s *contextSelection) selectItem(seed contextSeed) {
 		item.ObjectStatus = dec.Status
 		item.Provenance = dec.Provenance
 		if dec.Provenance == "oral_recorded" {
+			s.loadContextQuestions()
 			item.RecordingSource = s.formatDecisionRecordingSource(dec)
 		}
 		s.review("KET_GOVERNANCE_UNVERIFIED", seed.path, "decision approval requires verification in the Git hosting platform")
@@ -939,9 +855,6 @@ func (s *contextSelection) expand(seed contextSeed, item *contextItem) {
 			to = dst.path + "\x00task_worktree"
 		}
 		s.graph[from] = append(s.graph[from], to)
-		if seed.source == s.fixed && dst.source == s.fixed {
-			s.parents[dst.path] = append(s.parents[dst.path], seed.path)
-		}
 	}
 }
 
@@ -950,14 +863,7 @@ func (s *contextSelection) classify() {
 		if item.Eligibility != "CANDIDATE" {
 			continue
 		}
-		if !s.usePublicAnchor {
-			s.classifyDirect(item)
-			continue
-		}
-		if s.anchor == nil {
-			continue
-		}
-		s.classifyWithAnchor(item)
+		s.classifyEligibility(item)
 	}
 }
 
@@ -974,25 +880,12 @@ func isAuthoritativeContract(c dataContract) bool {
 		len(c.Owners) > 0
 }
 
-func isAuthoritativeDecision(dec decision) bool {
-	if dec.Status != "accepted" {
-		return false
-	}
-	if dec.Provenance == "code_derived" || dec.Provenance == "ai_draft" {
-		return false
-	}
-	if dec.kind() == "product" && dec.Provenance != "written" && dec.Provenance != "oral_recorded" {
-		return false
-	}
-	return true
-}
-
-func (s *contextSelection) classifyDirect(item *contextItem) {
+func (s *contextSelection) classifyEligibility(item *contextItem) {
 	switch item.Category {
 	case "capability_rule":
 		rule, ok := s.rulesByPath[item.Path]
 		if ok && isAuthoritativeRule(rule) {
-			item.Eligibility = "PUBLIC_ELIGIBLE"
+			item.Eligibility = "AUTHORITATIVE"
 			item.EligibilityWhy = "recorded_" + rule.Provenance + "_rule"
 		} else if ok {
 			item.EligibilityWhy = candidateReason(rule.Status, rule.Provenance, "rule")
@@ -1002,7 +895,7 @@ func (s *contextSelection) classifyDirect(item *contextItem) {
 	case "contract":
 		c, ok := s.contractsByPath[item.Path]
 		if ok && isAuthoritativeContract(c) {
-			item.Eligibility = "PUBLIC_ELIGIBLE"
+			item.Eligibility = "AUTHORITATIVE"
 			item.EligibilityWhy = "recorded_" + c.Provenance + "_contract"
 		} else if ok {
 			item.EligibilityWhy = candidateReason(c.Status, c.Provenance, "contract")
@@ -1011,19 +904,16 @@ func (s *contextSelection) classifyDirect(item *contextItem) {
 		}
 	case "decision":
 		dec, ok := s.decisionsByPath[item.Path]
-		if ok && dec.Status == "accepted" {
-			if !isAuthoritativeDecision(dec) {
-				item.EligibilityWhy = candidateReason(dec.Status, dec.Provenance, "decision")
-			} else {
-				item.Eligibility = "PUBLIC_ELIGIBLE"
-				if dec.Provenance == "oral_recorded" {
-					item.EligibilityWhy = "accepted_oral_recorded_decision"
-				} else {
-					item.EligibilityWhy = "accepted_decision"
-				}
-			}
-		} else {
+		switch {
+		case !ok || dec.Status != "accepted":
 			item.EligibilityWhy = "unaccepted_decision"
+		case dec.lacksOralEvidence(s.questionsByID):
+			item.EligibilityWhy = "missing_oral_decision_evidence"
+		case dec.Provenance == "written" || dec.Provenance == "oral_recorded":
+			item.Eligibility = "AUTHORITATIVE"
+			item.EligibilityWhy = "accepted_" + dec.Provenance + "_decision"
+		default:
+			item.EligibilityWhy = candidateReason(dec.Status, dec.Provenance, "decision")
 		}
 	case "question":
 		item.EligibilityWhy = questionEligibilityReason(s.questionsByPath, item.Path)
@@ -1032,78 +922,6 @@ func (s *contextSelection) classifyDirect(item *contextItem) {
 	default:
 		item.EligibilityWhy = "unstructured_reference"
 	}
-}
-
-func (s *contextSelection) classifyWithAnchor(item *contextItem) {
-	// Structured v2 drafts/candidates and questions never graduate to authoritative even when matched in an anchor.
-	switch item.Category {
-	case "capability_rule":
-		if rule, ok := s.rulesByPath[item.Path]; ok {
-			if !isAuthoritativeRule(rule) {
-				item.EligibilityWhy = candidateReason(rule.Status, rule.Provenance, "rule")
-				return
-			}
-			if !s.matchesAnchor(item.Path) || !s.matchesAnchor(rule.Metadata) {
-				item.EligibilityWhy = "content_not_matched_in_public_anchor"
-				return
-			}
-			if s.hasCapabilityIndex(item.Path) && !s.matchesIndexes(item.Path) {
-				item.EligibilityWhy = "index_not_matched_in_public_anchor"
-				return
-			}
-			item.Eligibility, item.EligibilityWhy = "PUBLIC_ELIGIBLE", "same_content_in_public_anchor"
-			return
-		}
-	case "contract":
-		if c, ok := s.contractsByPath[item.Path]; ok {
-			if !isAuthoritativeContract(c) {
-				item.EligibilityWhy = candidateReason(c.Status, c.Provenance, "contract")
-				return
-			}
-			if !s.matchesAnchor(item.Path) || !s.matchesAnchor(c.Metadata) {
-				item.EligibilityWhy = "content_not_matched_in_public_anchor"
-				return
-			}
-			item.Eligibility, item.EligibilityWhy = "PUBLIC_ELIGIBLE", "same_content_in_public_anchor"
-			return
-		}
-	case "decision":
-		if dec, ok := s.decisionsByPath[item.Path]; ok && !isAuthoritativeDecision(dec) {
-			item.EligibilityWhy = candidateReason(dec.Status, dec.Provenance, "decision")
-			return
-		}
-	case "question":
-		item.EligibilityWhy = questionEligibilityReason(s.questionsByPath, item.Path)
-		return
-	}
-	switch {
-	case !s.matchesAnchor(item.Path):
-		item.EligibilityWhy = "content_not_matched_in_public_anchor"
-	case item.Category == "decision" && !s.matchesDecision(item.Path):
-		item.EligibilityWhy = "decision_not_current_in_public_anchor"
-	case !s.matchesIndexes(item.Path):
-		item.EligibilityWhy = "index_not_matched_in_public_anchor"
-	default:
-		item.Eligibility, item.EligibilityWhy = "PUBLIC_ELIGIBLE", "same_content_in_public_anchor"
-	}
-}
-
-func (s *contextSelection) hasCapabilityIndex(name string) bool {
-	dir := s.fixed.cfg.Knowledge.References
-	if tail, ok := strings.CutPrefix(name, dir+"/"); ok {
-		if capID, _, nested := strings.Cut(tail, "/"); nested {
-			index := path.Join(dir, capID, "index.md")
-			if _, err := s.fixed.reader.Stat(s, index); err == nil {
-				return true
-			}
-			if s.anchor != nil {
-				if _, err := s.anchor.Stat(s, index); err == nil {
-					return true
-				}
-			}
-		}
-	}
-	return false
 }
 
 func candidateReason(status, provenance, kind string) string {
@@ -1200,55 +1018,6 @@ func formatQuestionAnswerSource(q questionRecord) string {
 		out += " trace_ref=" + a.TraceRef
 	}
 	return out
-}
-
-func (s *contextSelection) matchesAnchor(name string) bool {
-	if s.anchorCfg.historical(name) {
-		return false
-	}
-	entry, err := s.fixed.reader.Stat(s, name)
-	if err != nil || entry.Kind != snapshot.File {
-		return false
-	}
-	other, err := s.anchor.Stat(s, name)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) && !pathIssue(err) {
-		s.review("KET_PUBLIC_ANCHOR_UNAVAILABLE", name, err.Error())
-	}
-	return err == nil && other.Kind == snapshot.File && entry.OID == other.OID
-}
-
-func (s *contextSelection) matchesDecision(name string) bool {
-	public, exists := s.anchorDecisions[name]
-	item := s.decisionsByPath[name]
-	return s.currentDecisionsComplete && exists && public.Status == "accepted" && public.ID == item.ID &&
-		public.Metadata == item.Metadata && s.matchesAnchor(item.Metadata)
-}
-
-func (s *contextSelection) matchesIndexes(name string) bool {
-	dir := s.fixed.cfg.Knowledge.References
-	if tail, ok := strings.CutPrefix(name, dir+"/"); ok {
-		if cap, _, nested := strings.Cut(tail, "/"); nested {
-			index := path.Join(dir, cap, "index.md")
-			if name != index && !s.matchesAnchor(index) {
-				return false
-			}
-		}
-	}
-	seen := map[string]bool{name: true}
-	queue := []string{name}
-	for i := 0; i < len(queue); i++ {
-		for _, parent := range s.parents[queue[i]] {
-			if seen[parent] {
-				continue
-			}
-			seen[parent] = true
-			if inside(parent, dir) && path.Base(parent) == "index.md" && !s.matchesAnchor(parent) {
-				return false
-			}
-			queue = append(queue, parent)
-		}
-	}
-	return true
 }
 
 func (s *contextSelection) read(r snapshot.SnapshotReader, name string) (snapshot.Content, error) {

@@ -12,7 +12,7 @@ description: Use KET task context, fast Q-ID gap tracking, interim assumptions, 
 3. Run `ket context --task <slug> --format markdown`. Read authoritative `recorded` rules (`written` and `oral_recorded`), accepted ADRs, declared data contracts, linked open/pending-writeback questions, and this task's local notes.
    - Keep task drafts isolated to their own task directory.
    - Use `--include-candidates` only when investigating `draft`, `code_derived`, or `ai_draft` material, and never treat candidates as confirmed rules.
-   - For historical replay, supply a full `--knowledge-rev` (and `--public-rev` when applicable); add `--include-worktree` only when inspecting the current task draft alongside a fixed commit.
+   - For historical replay, supply a full `--knowledge-rev`; add `--include-worktree` only when inspecting the current task draft alongside a fixed commit.
 
 ## Fast Q-ID lookup and creation (target <= 2 minutes)
 

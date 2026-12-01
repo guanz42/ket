@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"ket/internal/snapshot"
-	"ket/schemas/v1"
+	"ket/schemas/v2"
 )
 
 var strictDatePattern = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
@@ -104,7 +104,7 @@ func (v *validation) validateQuestions() {
 				return nil
 			}
 			var item questionRecord
-			if err := v.decode(v1.Question, data.Bytes, &item); err != nil {
+			if err := v.decode(v2.Question, data.Bytes, &item); err != nil {
 				v.schemaError(1, "KET_SCHEMA_INVALID", entry.Path, err)
 				return nil
 			}

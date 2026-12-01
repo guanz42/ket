@@ -7,7 +7,7 @@
 | SnapshotReader | SHA-1 和 SHA-256 仓固定 HEAD 或显式完整提交；HEAD 在读取期间前移、索引与工作树分别修改同一路径时，旧 Reader 仍读出原提交字节。工作树返回实际字节的 SHA-256 和 best-effort 标识。遍历保持稳定顺序，并挡住链接、嵌套仓、Gitlink 和越界路径。 | [Reader](../internal/snapshot) |
 | Git 离线与外部执行 | 真实 partial clone 缺 blob 时 Git 退出 128，HTTP 探针收到 0 个请求，pack 列表保持一致。继承的仓库路径和配置变量、replace refs 均未改写读取对象。配置 clean/process filter 的工作树状态检查被拒绝，fsmonitor 和外部 diff 探针未执行，索引字节保持一致。 | [Git 适配](../internal/gitlocal) |
 | 原子文件操作 | APFS 和 Linux overlayfs 上，8 个独立进程竞争同一任务目录，恰有 1 个成功且发布物完整。同名配置文件保留原始字节。8 个独立进程的读改写全部保留；强制结束持锁进程后，旧值完整且后续进程可重新取得锁。 | [文件系统适配](../internal/atomicfs) |
-| Schema 契约 | Draft 2020-12 校验共享配置、任务元数据、本机绑定和 JSON Envelope。Go 序列化样例与 fixture 一致。拒绝重复键、UTF-8 错误、尾随对象、未知版本和字段、无效关闭记录以及未打包的 Schema 引用。 | [Schema 和 fixture](../schemas/v1) |
+| Schema 契约 | Draft 2020-12 校验共享配置、任务元数据、本机绑定和 JSON Envelope。Go 序列化样例与 fixture 一致。拒绝重复键、UTF-8 错误、尾随对象、未知版本和字段、无效关闭记录以及未打包的 Schema 引用。 | [Schema 和 fixture](../schemas/v2) |
 
 组合用例将符合 Schema 的任务文件原子发布到临时仓。Git 提交前，旧快照读不到任务；提交后，固定 Reader 仍可验证已提交版本，工作树 Reader 则拒绝改为未来 Schema 版本的记录。
 
@@ -55,7 +55,7 @@ docker run --rm --network none \
 go test -run '^$' -bench '^BenchmarkSnapshotWalk$' -benchtime=1x -count=12 -benchmem ./internal/snapshot
 ```
 
-固定 fixture 包含 10 个目录和 1,000 个 Markdown 文件。每组执行 12 次，p95 取最近秩。新 Reader 测量构建与首次遍历，复用 Reader 在预热一次遍历后计时。fixture 生成和仓库打开在计时外，操作系统磁盘缓存未清空。测试只枚举条目，CLI 启动、正文读取、校验和 Context 总耗时需要随 MVP-A 再测。
+固定 fixture 包含 10 个目录和 1,000 个 Markdown 文件。每组执行 12 次，p95 取最近秩。新 Reader 测量构建与首次遍历，复用 Reader 在预热一次遍历后计时。fixture 生成和仓库打开在计时外，操作系统磁盘缓存未清空。测试只枚举条目，CLI 启动、正文读取、校验和 Context 总耗时需按当前 CLI 单独测量。
 
 | 平台 | Reader 与场景 | p50（ms） | p95（ms） | 最大分配（KiB/op） | Git 子进程/次 |
 | --- | --- | ---: | ---: | ---: | ---: |
