@@ -18,4 +18,7 @@
 
 ## 收尾状态评估
 
-- 当前代码与长期知识回写已完成并位于工作树待提交评审；待本次提交合入取得固定提交 SHA 后，可按 `closure.disposition: "updated"` 填回 `knowledge_revision` 并刷新 `knowledge-lifecycle/rules.meta.json` 的 `verified_against` 核对点完成关单。
+- **收尾结论（`closure.disposition`）：** `updated`（任务状态已置为 `closed`）。
+- **已提交知识回写证据：**
+  - `6718d745fd057cfa1df1a13901e4c92a22159534` — `knowledge/references/knowledge-lifecycle/rules.md`（及配对 `rules.meta.json`）
+- **核对点刷新：** 已将 `knowledge/references/knowledge-lifecycle/rules.meta.json`（及 `rules.md`）的 `verified_against` 刷新至 `main` 提交 `6718d745fd057cfa1df1a13901e4c92a22159534`（`2026-12-03`）。

@@ -33,4 +33,4 @@
 
 ## 已提交更新证据或收尾理由
 
-- 代码实现、回归测试与 `knowledge/references/knowledge-lifecycle/rules.{md,meta.json}` 回写已完成（详见 [00-knowledge-changes.md](00-knowledge-changes.md)），待提交后补录 `closure.knowledge_refs` 并刷新 `verified_against` 完成关单。
+- 已通过提交 `6718d745fd057cfa1df1a13901e4c92a22159534` 完成代码实现、回归测试与 `knowledge/references/knowledge-lifecycle/rules.md`（及 `rules.meta.json`）回写，任务已以 `status: "closed"`（`disposition: "updated"`）收尾（详见 [00-knowledge-changes.md](00-knowledge-changes.md) 与 [iteration.json](iteration.json)）。

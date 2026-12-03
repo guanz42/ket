@@ -5,7 +5,7 @@
   "source_type": "self_driven",
   "source": "https://github.com/guanz42/ket/issues/2",
   "owner": "guanz42",
-  "status": "in_progress",
+  "status": "closed",
   "stages": [
     "design",
     "review"
@@ -21,5 +21,15 @@
   ],
   "related_contracts": [],
   "related_questions": [],
-  "knowledge_refs": []
+  "knowledge_refs": [],
+  "closure": {
+    "disposition": "updated",
+    "summary": "已按评审确认的方案 A 与隔离/标注规范完成 ket context --task 默认模式及 --knowledge-rev --include-worktree 模式下当前任务 related_questions 工作树新建/修改 Q-ID 定向加载、单条替代、CANDIDATE 分区保持、首屏 [worktree]/source_kind 标注及权威资格隔离，补充回归测试并回写至 knowledge-lifecycle 能力规则，全量 Go 测试与 KET 校验通过。",
+    "knowledge_refs": [
+      {
+        "knowledge_revision": "6718d745fd057cfa1df1a13901e4c92a22159534",
+        "path": "knowledge/references/knowledge-lifecycle/rules.md"
+      }
+    ]
+  }
 }
