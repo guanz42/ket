@@ -34,4 +34,4 @@
 
 ## 已提交更新证据或收尾理由
 
-- 代码改动、回归测试与知识回写（`ADR-005`、`cross-repo-governance/rules.md`、`knowledge-lifecycle/rules.md`、`Q-003`）已在工作树就绪并通过全量测试与 `ket validate`（详见 [00-knowledge-changes.md](00-knowledge-changes.md)）；待提交 Commit 1 后于 Commit 2 填回提交 SHA 与刷新 `verified_against` 完成任务 `closed` 收尾。
+- 已通过提交 `eb221c9654f8b98184111097e6c21443845f1b4d` 完成 `knowledge/decisions/ADR-005.md`、`knowledge/references/cross-repo-governance/rules.md` 与 `knowledge/references/knowledge-lifecycle/rules.md` 回写，任务已以 `status: "closed"`（`disposition: "updated"`）收尾（详见 [00-knowledge-changes.md](00-knowledge-changes.md) 与 [iteration.json](iteration.json)）。

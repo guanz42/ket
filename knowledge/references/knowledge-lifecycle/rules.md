@@ -38,4 +38,4 @@
 ## 来源与未知项
 
 - **权威来源（`written` / `oral_recorded`）：** `docs/spec-v2.md`、`docs/agent-integration.md`、提交 `8dddbd9c8d3d6611791090b36220dca8ee5b5c41`、`064efd68951bab12eeb81124fa2cf3e1c10ecfbf`、`bfcc528ec2ca5e95d943f4500a6f22aa3323be95`，以及已答复问题 `Q-001`（`guanz42` 于 `2026-12-03` 确认）与 `Q-003`（`guanz42` 于 `2026-12-03` 确认，`ADR-005`）。
-- 核对基线：`main` 提交 `3fe9fef091c4eacf015d7ee2eec8ce5a01a4a29f`（`2026-12-03`）。
+- 核对基线：`main` 提交 `eb221c9654f8b98184111097e6c21443845f1b4d`（`2026-12-03`）。
