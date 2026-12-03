@@ -142,8 +142,36 @@ func (a *invocation) impact() {
 		for _, item := range analysis.result["candidate_impacts"].([]candidateImpact) {
 			fmt.Fprintf(&body, "%s\t%s\n", item.Type, item.ID)
 		}
+		if unmapped, ok := analysis.result["unmapped_files"].([]string); ok && len(unmapped) > 0 {
+			const maxUnmappedDisplay = 10
+			fmt.Fprintf(&body, "Unmapped files (%d):\n", len(unmapped))
+			for i, p := range unmapped {
+				if i >= maxUnmappedDisplay {
+					fmt.Fprintf(&body, "  - ... and %d more (run with --json for full list)\n", len(unmapped)-maxUnmappedDisplay)
+					break
+				}
+				fmt.Fprintf(&body, "  - %s\n", p)
+			}
+		}
 		if tableText := formatTableImpactText(tableImpact); tableText != "" {
 			body.WriteString(tableText)
+		}
+		unmappedCount := 0
+		if unmapped, ok := analysis.result["unmapped_files"].([]string); ok {
+			unmappedCount = len(unmapped)
+		}
+		unknownTableCount := 0
+		if tableImpact != nil {
+			unknownTableCount = len(tableImpact.UnknownTables)
+		}
+		if unmappedCount > 0 || unknownTableCount > 0 {
+			body.WriteString("Next steps:\n")
+			if unmappedCount > 0 {
+				body.WriteString("  - Review unmapped files and add missing impact_rules in ket.json if they affect managed capabilities\n")
+			}
+			if unknownTableCount > 0 {
+				body.WriteString("  - Inspect unknown table references directly in baseline SQL/migrations\n")
+			}
 		}
 		a.body = body.String()
 	}
@@ -183,13 +211,18 @@ func (a *invocation) analyzeImpact(
 	if a.revision != "" || a.governanceRev != "" {
 		rulesSource = "explicit"
 	}
+	baseSource := "explicit"
+	if a.base == "" {
+		baseSource = "head"
+	}
 	result := map[string]any{
 		"repository_id": entry.ID, "repository_source": source, "git_version": repo.Version,
 		"compare_mode": "commits", "snapshot_consistency": "fixed_git_commits",
 		"rules_revision": tree.Identity().Revision, "rules_revision_source": rulesSource,
 		"requested_revision": optional(a.revision), "resolved_revision": tree.Identity().Revision,
 		"revision_source": rulesSource, "base_revision": base, "head_revision": head,
-		"base_requested_revision": a.base, "head_requested_revision": optional(a.compareHead),
+		"base_requested_revision": optional(a.base), "base_revision_source": baseSource,
+		"head_requested_revision": optional(a.compareHead),
 		"impact_assessment": "UNDETERMINED", "mapping_coverage": nil,
 		"changed_files": []changedFile{}, "candidate_impacts": []candidateImpact{},
 		"knowledge_files": []string{}, "unmapped_files": []string{}, "unknowns": []impactUnknown{},
@@ -226,7 +259,11 @@ func (a *invocation) codeEndpoints(ctx context.Context, repo *gitlocal.Repositor
 			return id, err
 		}
 	}
-	base, baseErr := resolve(ctx, a.base)
+	baseRef := a.base
+	if baseRef == "" && a.scanWorktree {
+		baseRef = "HEAD"
+	}
+	base, baseErr := resolve(ctx, baseRef)
 	head, headErr := resolve(ctx, a.compareHead)
 	if baseErr != nil {
 		a.problem(2, "KET_GIT_REV_UNAVAILABLE", "", fmt.Errorf("code base for %q: %w", a.repoID, baseErr))

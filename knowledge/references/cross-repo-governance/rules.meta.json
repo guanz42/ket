@@ -32,6 +32,11 @@
       "type": "question",
       "ref": "Q-005",
       "note": "确认 location=self 仓允许省略 verified_against[].revision 并由 ket stale 动态锚定最后修改提交与浅克隆安全降级（ADR-007）"
+    },
+    {
+      "type": "issue",
+      "ref": "https://github.com/guanz42/ket/issues/6",
+      "note": "确认 ket impact --worktree 省略 --base 默认 HEAD 及 impact/stale 非 --json 终端分组可读输出"
     }
   ],
   "interacting_capabilities": [

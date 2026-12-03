@@ -23,6 +23,7 @@
 
 ## 边界与异常
 
+- **`ket impact --worktree` 智能默认基线与终端可读输出（Issue #6）：** `ket impact --worktree` 省略 `--base` 时自动默认以 `HEAD` 为基线（不带 `--worktree` 仍要求显式 `--base`；显式 `--base` 始终优先），JSON 透明记录 `base_requested_revision`（省略时为 `null`）与 `base_revision_source`（`"head"` | `"explicit"`）。非 `--json` 终端输出保留既有首行与 `type\tid` 兼容格式，并在存在 `unmapped_files` 时直接分组展示具体未映射路径（最多前 10 条及省略计数）与 `Next steps`；`ket stale` 非 `--json` 输出在顶部展示状态计数并将 `STALE_CANDIDATE` / `UNKNOWN` 对象优先分组展示。
 - **自托管仓 `verified_against` 自动锚定与浅克隆降级边界（`Q-005`、`ADR-007`）：** `verified_against[].revision` 对 `location: "external"` 外部代码仓仍强制必填 40/64 位 OID；仅 `location: "self"` 自托管仓库允许省略，由 `ket stale` 在固定 `knowledge_revision` 上通过离线 `git log -n 1 --format=%H <knowledge_rev> -- <meta_path>` 动态锚定该 `.meta.json` 的最后修改提交（兼容单提交更新与 Squash/Rebase 合并流）。若仓库为浅克隆且解析提交落于浅克隆截断边界，安全降级为 `UNKNOWN`（`reason: "shallow_history"`、`REVIEW_REQUIRED KET_STALE_UNKNOWN`）。
 - **受管知识路径归类边界（`ADR-005`）：** `ket impact` 仅在 `location == "self"` 且按知识根前缀（`p.prefix`）归一化后识别受管知识路径（`layout.directories()`、`entrypoints` 与 `knowledge/templates/**`），显式排除 `ket.json` 与外部仓（`location == "external"`）；显式 `impact_rules` 始终优先匹配；受管知识路径继续保留在 `analysis.paths` 中以确保 `policy.ci.declaration_required_paths` 门禁不可绕过。
 - **表来源优先于 `ignore_globs`：** 声明在 `scan.table_sources` 中的路径即使匹配 `scan.ignore_globs` 或 `--runtime-only` 过滤条件，仍始终纳入扫描。

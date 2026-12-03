@@ -1,13 +1,11 @@
 # 知识变更记录
 
-## 可复用发现与回写
+> 收尾状态、处置方式（`closure.disposition`）、摘要与引用路径以 `iteration.json` 为唯一真相源；无需在此重复抄写 JSON 字段。
 
-- 列出本次任务中更新的可复用能力规则、数据契约或 ADR，并记录其已提交的 `knowledge_revision` 与 `path`。
-- 对所有已答复问题（`Q-NNN`），核对 `written_back_to` 已指向已提交的规则或 ADR 目标。
+## 可复用发现与回写理由
 
-## 收尾评估（Closure）
+- 记录本次沉淀到长期规则、数据契约或 ADR 的核心权衡与回写理由（可复用结论才回写，小改动保持克制）。
 
-- **处置方式（Disposition）：** `updated` | `no_update_needed` | `deferred`
-- **摘要与理由（Summary）：** 说明本次收尾结论（与 `iteration.json` 的 `closure` 保持一致）。
-- **预期评审人：** 填写评审人或评审渠道。
-- **延期跟进（如适用）：** 记录 `issue_ref`、`owner`、`target`（`date`/`iteration`/`milestone`）以及遗留 `question_ids`。
+## 遗留风险与后续跟进
+
+- 记录暂未覆盖的边界、观察项或需下一迭代关注的事项（如有 `deferred` 跟进单号见 `iteration.json`）。

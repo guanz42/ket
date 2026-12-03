@@ -25,7 +25,7 @@ Usage: ket [--root DIR] <command> [options]
   repo bind ID ABS_PATH [--replace]
   repo list [--repo-path ID=ABS_PATH]
   repo unbind ID
-  impact --base REV [--repo ID] [--head REV | --worktree] [--knowledge-rev SHA]
+  impact [--base REV] [--repo ID] [--head REV | --worktree] [--knowledge-rev SHA]
                     [--search-repo ID] [--rev ID=SHA] [--no-table-impact]
                     [--repo-path ID=ABS_PATH]
   scan [--knowledge-rev SHA] [--contract ID] [--table NAME] [--repo ID] [--discover]
@@ -35,6 +35,7 @@ Usage: ket [--root DIR] <command> [options]
   task init SLUG [--title TEXT] [--source-type TYPE] [--source REF] [--owner ID]
                  [--stages ID,ID] [--knowledge-rev SHA]
                  [--repo ID] [--capability ID] [--contract ID] [--question Q-NNN]
+  task status SLUG [--knowledge-rev SHA] [--as-of YYYY-MM-DD]
   question init [--capability ID] [--title TEXT] [--owner ID] [--raised-by ID]
                 [--raised-on YYYY-MM-DD] [--asked-to ID] [--due YYYY-MM-DD]
                 [--repo ID] [--task SLUG] [--interim-assumption TEXT]
@@ -175,8 +176,8 @@ func (a *invocation) command(args []string) {
 		return
 	}
 	cmd, args := args[0], args[1:]
-	if cmd == "task" && len(args) > 0 && args[0] == "init" {
-		cmd, args = "task init", args[1:]
+	if cmd == "task" && len(args) > 0 && slices.Contains([]string{"init", "status"}, args[0]) {
+		cmd, args = "task "+args[0], args[1:]
 	}
 	if cmd == "question" && len(args) > 0 && args[0] == "init" {
 		cmd, args = "question init", args[1:]
@@ -308,6 +309,9 @@ func (a *invocation) command(args []string) {
 				return nil
 			},
 		}, "question", "")
+	case "task status":
+		flags.StringVar(&a.revision, "knowledge-rev", "", "")
+		flags.StringVar(&a.asOf, "as-of", "", "")
 	case "question init":
 		flags.StringVar(&a.questionCapability, "capability", "", "")
 		flags.StringVar(&a.title, "title", "", "")
@@ -436,13 +440,13 @@ func (a *invocation) command(args []string) {
 	if a.code != 0 {
 		return
 	}
-	expected := map[string]int{"task init": 1, "repo bind": 2, "repo unbind": 1}[cmd]
+	expected := map[string]int{"task init": 1, "task status": 1, "repo bind": 2, "repo unbind": 1}[cmd]
 	if len(operands) != expected {
 		a.problem(2, "KET_INPUT_REQUIRED", "", fmt.Errorf("invalid operands for %s; see ket --help", cmd))
 		return
 	}
 	switch cmd {
-	case "task init":
+	case "task init", "task status":
 		a.task = operands[0]
 	case "repo bind":
 		a.repoID, a.repoPath = operands[0], operands[1]
@@ -481,6 +485,8 @@ func (a *invocation) command(args []string) {
 		a.stale()
 	case "task init":
 		a.initTask()
+	case "task status":
+		a.taskStatus()
 	case "question init":
 		a.initQuestion()
 	case "adr init":
@@ -497,8 +503,8 @@ func (a *invocation) validOptions(cmd string) bool {
 	switch cmd {
 	case "impact":
 		switch {
-		case a.base == "":
-			why = "impact requires --base REV"
+		case a.base == "" && !a.scanWorktree:
+			why = "impact requires --base REV unless --worktree is set"
 		case a.compareHead != "" && a.scanWorktree:
 			why = "--head and --worktree are mutually exclusive"
 		}
@@ -520,6 +526,10 @@ func (a *invocation) validOptions(cmd string) bool {
 				a.problem(2, "KET_GOVERNANCE_BASELINE_REQUIRED", "", errors.New("supply --governance-baseline SHA"))
 				return false
 			}
+		}
+	case "task status":
+		if a.asOf != "" && !isStrictDate(a.asOf) {
+			why = "--as-of must be a valid YYYY-MM-DD date"
 		}
 	case "question init":
 		switch {

@@ -208,7 +208,7 @@ func TestTaskInitTemplateReuseAndShortcutFlags(t *testing.T) {
 		if strings.Contains(indexText, "<task-slug>") || strings.Contains(indexText, "example-task") || strings.Contains(indexText, "example-capability") {
 			t.Fatalf("embedded template placeholders left unreplaced:\n%s", indexText)
 		}
-		for _, want := range []string{"# fallback-task", "`billing`", "`Q-001`", "ISSUE-42"} {
+		for _, want := range []string{"# fallback-task", "ket task status fallback-task", "## 背景与范围补充", "## 实现取舍与上下文笔记"} {
 			if !strings.Contains(indexText, want) {
 				t.Fatalf("00-index.md missing %q:\n%s", want, indexText)
 			}
@@ -444,4 +444,94 @@ func TestADRInitScaffoldingAndConcurrency(t *testing.T) {
 			t.Fatalf("validate failed after concurrent adr init: %+v", val.Diagnostics)
 		}
 	})
+}
+
+func TestTaskStatusReadOnlySummary(t *testing.T) {
+	root := setupScaffoldProject(t, false)
+	run(t, root, 0, "task", "init", "status-demo",
+		"--title", "Task status summary",
+		"--owner", "@alice",
+		"--stages", "design,review",
+		"--capability", "billing",
+		"--contract", "orders",
+		"--question", "Q-001",
+		"--json",
+	)
+	// Update Q-001 in worktree with a past due date so overdue is visible.
+	testgit.Write(t, root, "knowledge/questions/Q-001.meta.json", `{
+  "schema_version": 2,
+  "question_id": "Q-001",
+  "document": "Q-001.md",
+  "capability": "billing",
+  "status": "open",
+  "raised_by": "@alice",
+  "raised_on": "2026-11-01",
+  "owner": "@alice",
+  "due": "2026-11-15"
+}
+`)
+
+	r, _ := run(t, root, 0, "task", "status", "status-demo", "--as-of", "2026-12-03", "--json")
+	resultField(t, r, "task_slug", "status-demo")
+	resultField(t, r, "status", "in_progress")
+	resultField(t, r, "source_kind", "task_worktree")
+	counts := r.Result["counts"].(map[string]any)
+	if counts["open_questions"].(float64) != 1 || counts["overdue_questions"].(float64) != 1 {
+		t.Fatalf("unexpected counts: %#v", counts)
+	}
+	qs := r.Result["questions"].([]any)
+	q0 := qs[0].(map[string]any)
+	if q0["source_kind"] != "task_worktree" || q0["overdue"] != true {
+		t.Fatalf("unexpected question summary: %#v", q0)
+	}
+
+	_, text := run(t, root, 0, "task", "status", "status-demo", "--as-of", "2026-12-03")
+	for _, want := range []string{
+		"Task status-demo [in_progress] (task_worktree)",
+		"Capabilities (1):",
+		"billing (declared, recorded=1/1",
+		"Contracts (1):",
+		"orders (present)",
+		"Q-001 [open, worktree, OVERDUE]",
+		"Next steps:",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("task status text missing %q:\n%s", want, text)
+		}
+	}
+
+	// Missing task -> exit 1
+	rMiss, _ := run(t, root, 1, "task", "status", "nonexistent", "--json")
+	if !hasDiagnostic(rMiss, "KET_TASK_NOT_FOUND") {
+		t.Fatalf("expected KET_TASK_NOT_FOUND, got %+v", rMiss.Diagnostics)
+	}
+
+	// Commit task and verify pinned --knowledge-rev replay works without reading worktree edits.
+	sha := commit(t, root, "commit status-demo")
+	testgit.Write(t, root, "knowledge/questions/Q-001.meta.json", `{
+  "schema_version": 2,
+  "question_id": "Q-001",
+  "document": "Q-001.md",
+  "capability": "billing",
+  "status": "answered",
+  "raised_by": "@alice",
+  "raised_on": "2026-11-01",
+  "owner": "@alice",
+  "answer": {
+    "summary": "Answered in worktree only",
+    "answered_by": "@pm",
+    "answered_on": "2026-12-03",
+    "channel": "chat",
+    "recorded_by": "@alice"
+  }
+}
+`)
+	rPinned, _ := run(t, root, 0, "task", "status", "status-demo", "--knowledge-rev", sha, "--json")
+	resultField(t, rPinned, "source_kind", "git_tree")
+	if rPinned.Result["counts"].(map[string]any)["open_questions"].(float64) != 1 {
+		t.Fatalf("pinned replay leaked worktree answer: %#v", rPinned.Result["counts"])
+	}
+	if _, hasAsOf := rPinned.Result["as_of"]; hasAsOf {
+		t.Fatalf("pinned replay without --as-of should not inject wall-clock as_of: %#v", rPinned.Result)
+	}
 }

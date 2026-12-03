@@ -270,12 +270,12 @@
     {
       "id": "cli-task",
       "repository": "main",
-      "glob": "internal/cli/task.go",
+      "glob": "internal/cli/task*.go",
       "capabilities": [
         "knowledge-lifecycle"
       ],
       "contracts": [],
-      "reason": "Task workspace initialization, slug rules, and Git isolation policy warnings"
+      "reason": "Task workspace initialization, read-only status summary, slug rules, and Git isolation policy warnings"
     },
     {
       "id": "cli-scaffold",

@@ -126,12 +126,14 @@ claude --append-system-prompt-file /tmp/ket-review-prompt.md
 | 阶段 | 命令示例 | 说明 |
 | --- | --- | --- |
 | 环境与就绪检查 | `ket doctor --json` | 分别报告 `environment_state` 与 `knowledge_readiness`。项目存在至少一份已提交 `recorded`（`written`/`oral_recorded`）能力规则即达 `USABLE`。 |
-| 初始化任务 | `ket task init <slug>` | 创建 `knowledge/iterations/<slug>/` 及 `iteration.json`、`00-index.md`、`00-knowledge-changes.md`。 |
+| 初始化任务 | `ket task init <slug> [--capability ID] [--question Q-NNN]` | 创建 `knowledge/iterations/<slug>/` 及精简模板骨架；单仓自动填充 `repositories`，支持可重复快捷关联参数。 |
+| 实时任务汇总 | `ket task status <slug>` | 严格只读，实时聚合 `iteration.json`、关联能力规则、开放/超期/待回写 `Q-ID` 与收尾状态。 |
+| 脚手架建单 | `ket question init --capability <id>`<br>`ket adr init --title "<结论>"` | 只增不改，自动分配下一个未占用编号并独占创建 `.md` + `.meta.json` 配对文件。 |
 | 读取任务上下文 | `ket context --task <slug> --format markdown` | 默认固定知识仓 `HEAD` + 当前任务工作树草案（隔离其他任务）。回放加 `--knowledge-rev <SHA>`；查看候选加 `--include-candidates`；历史提交同时查看工作树草案加 `--include-worktree`。 |
-| 确定性校验与到期检查 | `ket validate --task <slug> --as-of YYYY-MM-DD --json` | 校验配置、对象配对与 Schema、覆盖缺口、待回写项及超期 open 问题（`due < as-of` 标 `REVIEW_REQUIRED`）。校验固定提交用 `--scope baseline --knowledge-rev <SHA>`。 |
+| 确定性校验与到期检查 | `ket validate --task <slug> [--as-of YYYY-MM-DD] --json` | 校验配置、对象配对与 Schema、覆盖缺口、待回写项及超期 open 问题（worktree 默认本地当天；`--scope baseline` 须显式 `--as-of` 以保证无墙钟确定性）。 |
 | 跨仓表引用静态扫描 | `ket scan --contract <id> --json`<br>`ket scan --discover --json` | 对比人工声明读写方与静态观测，报告 `coverage=PARTIAL`、未检索仓、预算省略与方法局限。支持 `--table`、`--repo`、`--knowledge-rev`、`--rev ID=SHA`。 |
-| 路径级 + 表级变更影响 | `ket impact --repo <id> --base <SHA> --worktree --json` | 保留路径级规则并提取受变更表名，跨仓检索其他已绑定仓。标明 `extraction=heuristic`、`impact_assessment=UNDETERMINED`、`unknown_tables` 与未检索仓；`--no-table-impact` 可关闭表级扩展。 |
-| 核对点过期检查 | `ket stale --json`<br>`ket stale --capability <id> --json` | 对比 `verified_against` 与目标提交的 `impact_rules` 命中情况，输出 `STALE_CANDIDATE`、`NO_MAPPED_CHANGE` 或 `UNKNOWN`。支持 `--contract`、`--knowledge-rev`、`--rev ID=SHA`。 |
+| 路径级 + 表级变更影响 | `ket impact --worktree`<br>`ket impact --repo <id> --base <SHA> --worktree --json` | `--worktree` 省略 `--base` 时默认以 `HEAD` 为基线；保留路径级规则并提取受变更表名，跨仓检索其他已绑定仓。非 `--json` 直接列出具体未映射路径与下一步建议。 |
+| 核对点过期检查 | `ket stale`<br>`ket stale --capability <id> --json` | 对比 `verified_against`（`self` 仓可省略 `revision` 动态锚定最后修改提交）与目标提交的 `impact_rules` 命中情况，按需关注对象优先分组输出 `STALE_CANDIDATE`、`UNKNOWN` 与 `NO_MAPPED_CHANGE`。 |
 
 ### 退出码约定
 

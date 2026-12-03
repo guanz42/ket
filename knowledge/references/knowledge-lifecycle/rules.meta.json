@@ -47,6 +47,16 @@
       "type": "question",
       "ref": "Q-005",
       "note": "确认支持省略 closure.knowledge_refs[].knowledge_revision 实现同提交收尾与 Squash/Rebase 兼容（ADR-007）"
+    },
+    {
+      "type": "issue",
+      "ref": "https://github.com/guanz42/ket/issues/5",
+      "note": "明确 JSON SSOT 分工、瘦身任务模板、同步 Skill 协作定位与 ADR 克制原则，并新增只读 ket task status"
+    },
+    {
+      "type": "issue",
+      "ref": "https://github.com/guanz42/ket/issues/6",
+      "note": "确认 ket validate --scope worktree 省略 --as-of 时默认本地当天执行到期检查，--scope baseline 保持无墙钟确定性 NOT_RUN"
     }
   ],
   "interacting_capabilities": [

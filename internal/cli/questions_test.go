@@ -78,9 +78,10 @@ func TestQuestionLifecycleOpenAnsweredWritebackAndClosure(t *testing.T) {
 	if got := findCheck(t, r, "questions"); got != "PASS" {
 		t.Fatalf("questions = %q, want PASS; diagnostics: %+v", got, r.Diagnostics)
 	}
-	if got := findCheck(t, r, "question_due_dates"); got != "NOT_RUN" {
-		t.Fatalf("question_due_dates = %q, want NOT_RUN without --as-of", got)
+	if got := findCheck(t, r, "question_due_dates"); got == "NOT_RUN" {
+		t.Fatalf("worktree validate without --as-of should run question_due_dates using local today, got NOT_RUN")
 	}
+	resultField(t, r, "as_of_source", "local_today")
 
 	// 2. Question answered orally without trace_ref and without written_back_to -> WARNING + REVIEW_REQUIRED (exit 0).
 	// Rule open scenario referencing answered Q-001 is still allowed during pending writeback.
@@ -807,13 +808,25 @@ func TestValidateAsOfDueDateBoundariesAndScopes(t *testing.T) {
 }`)
 	sha := commit(t, root, "questions with due dates")
 
-	// 1. Omitting --as-of -> NOT_RUN.
-	r, _ := run(t, root, 0, "validate", "--json")
-	if got := findCheck(t, r, "question_due_dates"); got != "NOT_RUN" {
-		t.Fatalf("without --as-of: question_due_dates = %q, want NOT_RUN", got)
+	// 1. Omitting --as-of in baseline mode -> NOT_RUN (deterministic, no wall clock);
+	// omitting --as-of in worktree mode -> defaults to local today and flags past-due open Q-001.
+	rBase, _ := run(t, root, 0, "validate", "--scope", "baseline", "--json")
+	if got := findCheck(t, rBase, "question_due_dates"); got != "NOT_RUN" {
+		t.Fatalf("baseline without --as-of: question_due_dates = %q, want NOT_RUN", got)
 	}
-	if hasDiagnostic(r, "KET_QUESTION_OVERDUE") {
-		t.Fatalf("unexpected overdue diagnostic without --as-of: %+v", r.Diagnostics)
+	if hasDiagnostic(rBase, "KET_QUESTION_OVERDUE") {
+		t.Fatalf("unexpected overdue diagnostic in baseline without --as-of: %+v", rBase.Diagnostics)
+	}
+	if _, hasAsOf := rBase.Result["as_of"]; hasAsOf {
+		t.Fatalf("baseline without --as-of must not record wall-clock as_of: %#v", rBase.Result)
+	}
+	r, _ := run(t, root, 0, "validate", "--json")
+	if got := findCheck(t, r, "question_due_dates"); got != "NEEDS_REVIEW" {
+		t.Fatalf("worktree without --as-of: question_due_dates = %q, want NEEDS_REVIEW for overdue Q-001", got)
+	}
+	resultField(t, r, "as_of_source", "local_today")
+	if !hasDiagnostic(r, "KET_QUESTION_OVERDUE") {
+		t.Fatalf("expected KET_QUESTION_OVERDUE in worktree default due-date check: %+v", r.Diagnostics)
 	}
 
 	// 2. Day before due (2026-11-27) -> PASS, no overdue.

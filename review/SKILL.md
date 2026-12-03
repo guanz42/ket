@@ -7,6 +7,8 @@ description: 结合 context、validate、scan、impact 与基线代码/DDL 核�
 
 在需求评审、技术设计评审或变更/迁移评审前执行本检查，让参会者在会前就能看到权威规则、未决问题、覆盖缺口、基线代码矛盾以及跨仓触点。评审前报告**默认使用简体中文**撰写，同时保留协议诊断码、命令参数、文件路径、表名与代码标识符原样。
 
+> **协作定位（Agent-Executed, Human-Decided）：** 本评审报告（`02-review.md`）是人类评审与拍板的核心入口——由 Coding Agent 执行确定性收集、基线源码核对与探针检查，人类聚焦审阅证据化缺口并决策拍板。无需把 `iteration.json` 字段反复抄写进其他笔记。
+
 ## Step 1 — 收集确定性 KET 输入
 
 1. **任务上下文：** 运行 `ket context --task <slug> --format markdown`（排查 `draft`、`code_derived` 或 `ai_draft` 候选材料时追加 `--include-candidates`）。如需可复现的评审回放，固定 `--knowledge-rev <full-SHA>`（仅在同时审阅当前未提交任务草案时追加 `--include-worktree`）。务必关注摘要中的 `Rule coverage` 与 `Readiness notices` —— `Discovery: COMPLETE` 并不代表数据契约或规则维度覆盖已经齐备。

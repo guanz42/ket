@@ -621,16 +621,44 @@ func formatStaleText(eval staleEvaluation, explicitFilter bool) string {
 			shortOID(eval.KnowledgeRevision))
 		return b.String()
 	}
-	fmt.Fprintf(&b, "Staleness check (knowledge %s, enabled=%t): %d object(s)\n",
-		shortOID(eval.KnowledgeRevision), eval.StalenessEnabled, len(eval.Objects))
+	attentionObjs := []staleObject{}
+	cleanObjs := []staleObject{}
+	candidateCount, unknownCount, cleanCount := 0, 0, 0
 	for _, obj := range eval.Objects {
+		needsAttention := false
+		for _, c := range obj.Comparisons {
+			switch c.Verdict {
+			case staleVerdictCandidate:
+				candidateCount++
+				needsAttention = true
+			case staleVerdictUnknown:
+				unknownCount++
+				needsAttention = true
+			case staleVerdictNoChange:
+				cleanCount++
+			}
+		}
+		if needsAttention {
+			attentionObjs = append(attentionObjs, obj)
+		} else {
+			cleanObjs = append(cleanObjs, obj)
+		}
+	}
+	fmt.Fprintf(&b, "Staleness check (knowledge %s, enabled=%t): %d object(s) (%d stale candidate(s), %d unknown, %d up-to-date)\n",
+		shortOID(eval.KnowledgeRevision), eval.StalenessEnabled, len(eval.Objects), candidateCount, unknownCount, cleanCount)
+
+	writeObj := func(obj staleObject) {
 		fmt.Fprintf(&b, "  %s\t%s\t(%s)\n", obj.Type, obj.ID, obj.Path)
 		for _, c := range obj.Comparisons {
 			target := "unavailable"
 			if c.TargetRevision != nil {
 				target = shortOID(*c.TargetRevision)
 			}
-			fmt.Fprintf(&b, "    - %s\t%s..%s\t%s", c.RepositoryID, shortOID(c.VerifiedRevision), target, c.Verdict)
+			verified := shortOID(c.VerifiedRevision)
+			if verified == "" {
+				verified = "unresolved"
+			}
+			fmt.Fprintf(&b, "    - %s\t%s..%s\t%s", c.RepositoryID, verified, target, c.Verdict)
 			if c.MatchedFiles != nil {
 				fmt.Fprintf(&b, "\tmatched_files=%d", *c.MatchedFiles)
 			}
@@ -641,6 +669,30 @@ func formatStaleText(eval staleEvaluation, explicitFilter bool) string {
 				fmt.Fprintf(&b, "\treason=%s", c.Reason)
 			}
 			b.WriteByte('\n')
+		}
+	}
+
+	if len(attentionObjs) > 0 {
+		b.WriteString("Needs attention:\n")
+		for _, obj := range attentionObjs {
+			writeObj(obj)
+		}
+	}
+	if len(cleanObjs) > 0 {
+		if len(attentionObjs) > 0 {
+			b.WriteString("Up to date:\n")
+		}
+		for _, obj := range cleanObjs {
+			writeObj(obj)
+		}
+	}
+	if candidateCount > 0 || unknownCount > 0 {
+		b.WriteString("Next steps:\n")
+		if candidateCount > 0 {
+			b.WriteString("  - Review stale candidate rules/contracts against the listed sample paths and refresh verified_against\n")
+		}
+		if unknownCount > 0 {
+			b.WriteString("  - Resolve UNKNOWN checkpoints (bind missing repos with ket repo bind, add impact_rules, or fetch full Git history for shallow clones)\n")
 		}
 	}
 	return b.String()

@@ -2,24 +2,12 @@
 
 [知识变更记录](00-knowledge-changes.md)
 
-## 需求与 Issue
+> 结构化状态、关联能力/契约/问题与 `knowledge_base_sha` 以 `iteration.json` 为唯一真相源；运行 `ket task status <task-slug>` 可实时查看任务汇总。
 
-- **任务标识（Task slug）：** `example-task`
-- **需求 / Issue：** 链接或概述本次已授权的需求或 Issue。
+## 背景与范围补充
 
-## 关联能力与待决问题
+- 补充需求或 Issue 中未尽的背景、边界与本次不做的范围。
 
-- **关联能力：** `example-capability`
-- **待决问题（`Q-ID`）：** 列出 `iteration.json` 的 `related_questions` 中引用的 `Q-NNN` 列表。
+## 实现取舍与上下文笔记
 
-## 契约与规则版本
-
-- 记录本任务固定的 `knowledge_base_sha`、参考的能力规则路径及数据契约 ID。
-
-## 采用的知识与实现选择
-
-- 概括本次设计与测试采纳了哪些已记录规则、ADR 或先行假设。
-
-## 已提交的更新证据或收尾理由
-
-- 记录已提交回写的 `knowledge_revision` + `path`，或 `no_update_needed` / `deferred` 的收尾说明（同步维护至 `00-knowledge-changes.md` 与 `iteration.json`）。
+- 记录本次采纳的关键规则/ADR、设计权衡与实现注意点（无需重复抄写 `iteration.json` 或 `.meta.json` 字段）。

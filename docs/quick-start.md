@@ -31,12 +31,15 @@ ket doctor
 ## 开发与收尾
 
 ```sh
-ket task init fix-access
+ket task init fix-access --capability access --stages design,review
+ket task status fix-access
 ket context --task fix-access --format markdown
 ket validate --task fix-access
 ```
 
-在本任务的 `iteration.json` 写入已知关联，例如 `"related_capabilities": ["access"]`，再次读取 Context。Markdown 分别呈现合格知识和指定任务内容。候选默认只显示引用，调研时可以加 `--include-candidates`。固定历史回放使用 `--knowledge-rev <完整提交 ID>`。若同一次历史查询还需要当前任务草案，显式传入 `--include-worktree`。
+单仓项目执行 `ket task init` 时会自动填充 `repositories`，并优先读取工作树 `knowledge/templates/task/` 模板（缺失时回退内置模板）。结构化状态与关联列表以 `iteration.json` 及各 `.meta.json` 为唯一真相源，随时可用只读命令 `ket task status <slug>` 查看实时任务进度；新建待决问题或 ADR 可直接使用只增不改脚手架 `ket question init` / `ket adr init`。工作树模式下运行 `ket validate` 未传 `--as-of` 时会自动使用本地当天日期检查 `Q-ID` 超期；固定基线回放（`--scope baseline`）仍须显式传 `--as-of` 以保持无墙钟确定性。
+
+Markdown 上下文分别呈现合格知识和指定任务内容。候选默认只显示引用，调研时可以加 `--include-candidates`。固定历史回放使用 `--knowledge-rev <完整提交 ID>`。若同一次历史查询还需要当前任务草案，显式传入 `--include-worktree`。
 
 按 Knowledge Skill 把可复用的结论写到长期知识，更新对应索引。任务收尾的 `iteration.json` 示例为无需更新。
 
@@ -50,7 +53,7 @@ ket validate --task fix-access
 }
 ```
 
-若有已提交更新，使用 `updated` 并提供 `knowledge_refs` 数组，其中每项含 `knowledge_revision` 和 `path`。延期使用 `deferred` 并提供真实 `issue_ref`、`owner` 和 `target`，目标类型为 `date`、`iteration` 或 `milestone`。完整数据契约见 [iteration Schema](../schemas/v2/iteration.schema.json)。
+若有知识更新，使用 `updated` 并提供 `knowledge_refs` 数组：同提交收尾与 Squash/Rebase 合并流下可省略 `knowledge_revision` 仅填 `path`（由 `ket validate` 在当前校验快照核验目标可读）；引用历史提交时继续填写完整 `knowledge_revision` 与 `path`。延期使用 `deferred` 并提供真实 `issue_ref`、`owner` 和 `target`，目标类型为 `date`、`iteration` 或 `milestone`。完整数据契约见 [iteration Schema](../schemas/v2/iteration.schema.json)。
 
 ## 多仓与影响分析
 
@@ -67,13 +70,14 @@ ket repo unbind backend
 绑定按本机真实知识根分别存储在用户配置目录的 `repo-bindings-v2.json`。首次使用此版本时通过 `ket repo bind` 登记外部仓库。运行时先用显式 `--repo-path ID=ABS_PATH`，其次用本机绑定，最后用共享配置中的 `self`。CI 可直接传临时路径。
 
 ```sh
+ket impact --worktree
 ket impact --repo backend --base HEAD~1
 ket impact --repo backend --base "$CODE_BASE_SHA" --worktree --json
 ket impact --repo backend --repo-path backend=/checkout/backend \
   --base "$CODE_BASE_SHA" --head "$CODE_HEAD_SHA" --knowledge-rev "$KNOWLEDGE_SHA" --json
 ```
 
-`impact` 默认用已提交的知识 HEAD 加载规则，用选定代码仓的 HEAD 作为比较终点。仅登记一个仓库时可省略 `--repo`。规则中的 `*` 匹配单段，独立路径段 `**` 匹配任意层级。重命名的两端各自匹配。工作树模式保留提交、暂存、未暂存及未忽略的新文件。没有映射的文件仍会列出并标记待复核。
+`impact` 默认用已提交的知识 HEAD 加载规则，用选定代码仓的 HEAD 作为比较终点；带 `--worktree` 且省略 `--base` 时默认以 `HEAD` 为基线（显式 `--base` 始终优先）。仅登记一个仓库时可省略 `--repo`。规则中的 `*` 匹配单段，独立路径段 `**` 匹配任意层级。重命名的两端各自匹配。工作树模式保留提交、暂存、未暂存及未忽略的新文件；非 `--json` 终端输出会直接分组列出具体未映射路径与下一步建议。
 
 ## 代码 PR 校验
 

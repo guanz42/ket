@@ -356,10 +356,10 @@ func TestSetupV2AndTaskInitGenerateChineseKnowledgeDocs(t *testing.T) {
 
 	// All four embedded Skills default to Simplified Chinese and keep protocol identifiers intact.
 	chineseSkillChecks := map[string][]string{
-		"SKILL.md":             {"内置 Skill", "对象模板", "文档语言约定", "默认使用简体中文"},
-		"knowledge/SKILL.md":   {"Knowledge Skill（知识建库与维护）", "默认使用简体中文", "严守来源纪律"},
-		"development/SKILL.md": {"Development Skill（任务研发与缺口跟踪）", "默认使用简体中文", "先行假设与 PR 引用"},
-		"review/SKILL.md":      {"Review Skill（评审前检查与风险发现）", "默认使用简体中文", "输出五段式评审前报告"},
+		"SKILL.md":             {"内置 Skill", "Agent-Executed, Human-Decided", "单一真相源（SSOT）", "对象模板", "文档语言约定", "默认使用简体中文"},
+		"knowledge/SKILL.md":   {"Knowledge Skill（知识建库与维护）", "默认使用简体中文", "严守来源纪律", "ADR 沉淀克制原则"},
+		"development/SKILL.md": {"Development Skill（任务研发与缺口跟踪）", "默认使用简体中文", "先行假设与 PR 引用", "ket task status"},
+		"review/SKILL.md":      {"Review Skill（评审前检查与风险发现）", "默认使用简体中文", "输出五段式评审前报告", "Agent-Executed, Human-Decided"},
 	}
 	for file, terms := range chineseSkillChecks {
 		body := read(t, root, file)
@@ -376,8 +376,8 @@ func TestSetupV2AndTaskInitGenerateChineseKnowledgeDocs(t *testing.T) {
 		"knowledge/templates/question/Q-000.md":            {"## 场景与能力", "## 备选理解与影响", "## 先行实现与 PR 引用", "## 实际答复与回写位置"},
 		"knowledge/templates/decision/ADR-001.md":          {"## 背景与来源问题", "## 备选方案与取舍", "## 决定与依据", "## 受影响的场景与复核条件"},
 		"knowledge/templates/contract/contract-id.md":      {"# 数据契约", "## 表、归属仓与维护人（Owner）", "## 字段与状态语义", "## 读写场景", "## 变更通知与验证方式", "## 待复核项"},
-		"knowledge/templates/task/00-index.md":             {"[知识变更记录](00-knowledge-changes.md)", "## 需求与 Issue", "## 关联能力与待决问题"},
-		"knowledge/templates/task/00-knowledge-changes.md": {"# 知识变更记录", "## 可复用发现与回写", "## 收尾评估（Closure）"},
+		"knowledge/templates/task/00-index.md":             {"[知识变更记录](00-knowledge-changes.md)", "iteration.json", "## 背景与范围补充", "## 实现取舍与上下文笔记"},
+		"knowledge/templates/task/00-knowledge-changes.md": {"# 知识变更记录", "closure.disposition", "## 可复用发现与回写理由", "## 遗留风险与后续跟进"},
 	}
 	for file, terms := range chineseTemplateChecks {
 		body := read(t, root, file)

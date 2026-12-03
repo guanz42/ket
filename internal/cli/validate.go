@@ -23,6 +23,7 @@ type validation struct {
 	project   *project
 	reader    snapshot.SnapshotReader
 	cfg       configuration
+	asOf      string
 	checks    []check
 	present   map[string]bool
 	graph     map[string][]string
@@ -57,8 +58,16 @@ func (a *invocation) validate() {
 		defer r.Close()
 		reader = r
 	}
+	effectiveAsOf := a.asOf
+	asOfSource := ""
+	if effectiveAsOf != "" {
+		asOfSource = "explicit"
+	} else if a.scope == "worktree" {
+		effectiveAsOf = time.Now().Format(time.DateOnly)
+		asOfSource = "local_today"
+	}
 	v := validation{
-		invocation: a, project: p, reader: reader, checks: []check{},
+		invocation: a, project: p, reader: reader, asOf: effectiveAsOf, checks: []check{},
 		graph: map[string][]string{}, evidence: map[string]closureSnapshot{},
 	}
 	result := map[string]any{
@@ -66,8 +75,9 @@ func (a *invocation) validate() {
 		"knowledge_revision": optional(reader.Identity().Revision),
 		"governance_status":  "UNVERIFIED",
 	}
-	if a.asOf != "" {
-		result["as_of"] = a.asOf
+	if effectiveAsOf != "" {
+		result["as_of"] = effectiveAsOf
+		result["as_of_source"] = asOfSource
 	}
 	a.response.Result = result
 	v.runCheck("config", func() {
@@ -118,13 +128,58 @@ func (a *invocation) validate() {
 		}
 	}
 	result["summary"] = summary
-	a.body = fmt.Sprintf(
-		"Validated %s: %d error(s), %d warning(s), %d for review\n",
-		a.scope,
-		summary["errors"],
-		summary["warnings"],
-		summary["review_required"],
-	)
+	a.body = formatValidateText(a.scope, effectiveAsOf, asOfSource, summary, v.checks)
+}
+
+func formatValidateText(scope, asOf, asOfSource string, summary map[string]int, checks []check) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Validated %s: %d error(s), %d warning(s), %d for review\n",
+		scope, summary["errors"], summary["warnings"], summary["review_required"])
+	if asOf != "" {
+		fmt.Fprintf(&b, "Due-date check: as_of=%s (%s)\n", asOf, asOfSource)
+	}
+	failed, review, warned := []string{}, []string{}, []string{}
+	dueDatesNotRun := false
+	for _, c := range checks {
+		switch c.Status {
+		case "FAIL":
+			failed = append(failed, c.ID)
+		case "NEEDS_REVIEW":
+			review = append(review, c.ID)
+		case "WARN":
+			warned = append(warned, c.ID)
+		case "NOT_RUN":
+			if c.ID == "question_due_dates" {
+				dueDatesNotRun = true
+			}
+		}
+	}
+	if len(failed) > 0 {
+		fmt.Fprintf(&b, "Failed checks: %s\n", strings.Join(failed, ", "))
+	}
+	if len(review) > 0 {
+		fmt.Fprintf(&b, "Review required: %s\n", strings.Join(review, ", "))
+	}
+	if len(warned) > 0 {
+		fmt.Fprintf(&b, "Warnings: %s\n", strings.Join(warned, ", "))
+	}
+	nextSteps := []string{}
+	if len(failed) > 0 {
+		nextSteps = append(nextSteps, "Fix ERROR diagnostics above and re-run ket validate")
+	}
+	if len(review) > 0 {
+		nextSteps = append(nextSteps, "Address REVIEW_REQUIRED items (overdue questions, pending writebacks, or rule coverage gaps)")
+	}
+	if dueDatesNotRun {
+		nextSteps = append(nextSteps, "Pass --as-of YYYY-MM-DD to evaluate open question due dates in baseline mode")
+	}
+	if len(nextSteps) > 0 {
+		b.WriteString("Next steps:\n")
+		for _, step := range nextSteps {
+			fmt.Fprintf(&b, "  - %s\n", step)
+		}
+	}
+	return b.String()
 }
 
 func (v *validation) runCheck(id string, run func()) {

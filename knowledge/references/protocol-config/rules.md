@@ -15,7 +15,7 @@
 | 场景 ID | 触发条件 | 预期行为 / 待确认内容 | 来源 / Q-ID |
 | --- | --- | --- | --- |
 | `write-managed-valid` | `command_class=write_managed`, `input_state=valid` | 仅 `setup`、`task init`、`question init`、`adr init`、`repo bind/unbind` 使用原子原语写入受管文件；CLI 永不覆盖已有知识文件、永不原地修改既有受管知识文档，也永不执行 `git commit` 或 `git push`。在已配置项目重复执行 `ket setup` 返回 `already_configured` 且不改动任何文件；已存在的自定义 `knowledge/templates/**` 标记 `reuse` 且不被覆盖，并在脚手架初始化时优先读取。 | `docs/spec-v2.md`、`internal/cli/setup.go`、`internal/cli/scaffold.go`、`Q-002`、`Q-004`、`ADR-006` |
-| `read-only-valid` | `command_class=read_only`, `input_state=valid` | `doctor`、`context`、`validate`、`scan`、`impact` 与 `stale` 均为严格只读，绝不修改工作树文件或本机绑定。必要检查完成时退出 `0`，状态为 `completed` 或 `completed_with_issues`（存在 `WARNING` / `REVIEW_REQUIRED`）。 | `docs/spec-v2.md`、`docs/quick-start.md` |
+| `read-only-valid` | `command_class=read_only`, `input_state=valid` | `doctor`、`task status`、`context`、`validate`、`scan`、`impact` 与 `stale` 均为严格只读，绝不修改工作树文件或本机绑定。必要检查完成时退出 `0`，状态为 `completed` 或 `completed_with_issues`（存在 `WARNING` / `REVIEW_REQUIRED`）；非 `--json` 终端输出遵循 `ADR-004` 英文协议边界，在保留首行摘要兼容的同时提供分层明细与 `Next steps`。 | `docs/spec-v2.md`、`docs/quick-start.md`、Issue #5、Issue #6 |
 | `deterministic-error` | `command_class=*`, `input_state=deterministic_error` | 确定性校验失败（Schema 错误、重复键/ID/表声明、缺配对文件、setup 冲突、收尾证据非法、缺少必选 PR 变更声明）退出 `1`（`status: "failed"`）。 | `docs/spec-v2.md`、`internal/cli/cli.go` |
 | `incomplete-precedence` | `command_class=*`, `input_state=unavailable_or_invalid_config` | 非法 CLI 参数、无效或非 v2 的 `ket.json`，或必需 Git 提交/证据不可读时退出 `2`（`status: "incomplete"`）。退出码 `2` 优先于 `1` 和 `0`，同时保留已收集诊断与部分结果。 | `docs/spec-v2.md`、`internal/cli/cli.go` |
 

@@ -32,6 +32,16 @@
       "type": "question",
       "ref": "Q-004",
       "note": "确认扩展 ADR-002 写入边界新增只增不改对象脚手架命令 ket question init / ket adr init（ADR-006）"
+    },
+    {
+      "type": "issue",
+      "ref": "https://github.com/guanz42/ket/issues/5",
+      "note": "新增严格只读命令 ket task status 实时汇总任务进度与 SSOT 元数据"
+    },
+    {
+      "type": "issue",
+      "ref": "https://github.com/guanz42/ket/issues/6",
+      "note": "优化日常 CLI 智能默认值与面向人类的英文协议终端分组输出"
     }
   ],
   "interacting_capabilities": [
