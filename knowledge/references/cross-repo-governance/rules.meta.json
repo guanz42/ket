@@ -22,6 +22,11 @@
       "type": "doc",
       "ref": "examples/github-actions/README.md",
       "note": "Reference protected PR GitHub Actions workflow and approval binding"
+    },
+    {
+      "type": "issue",
+      "ref": "https://github.com/guanz42/ket/issues/1",
+      "note": "ket impact managed knowledge path classification and mapping_coverage semantics (ADR-005)"
     }
   ],
   "interacting_capabilities": [
@@ -114,7 +119,7 @@
         "analysis_mode": "change_impact",
         "evidence_completeness": "partial_or_unmapped"
       },
-      "summary": "Reports unmapped paths, unparseable table_sources changes in unknown_tables (REVIEW_REQUIRED), and unsearched repositories with reasons.",
+      "summary": "Classifies unmatched self-repo managed knowledge paths (excluding ket.json) into knowledge_files (pure-knowledge diffs return NO_CHANGES while preserving policy.ci declaration checks), reports unmapped non-knowledge paths, unparseable table_sources in unknown_tables (REVIEW_REQUIRED), and unsearched repositories.",
       "sources": [
         {
           "type": "doc",

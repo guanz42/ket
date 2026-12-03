@@ -42,7 +42,8 @@ func (s *contextSelection) emit() {
 	s.response.Result = map[string]any{
 		"task_slug": s.task, "requested_revision": requested, "revision_source": source,
 		"resolved_revision": optional(s.pinned), "snapshot_consistency": s.consistent,
-		"discovery_status": s.discovery(), "repository_revisions": commits,
+		"governance_status": "UNVERIFIED",
+		"discovery_status":  s.discovery(), "repository_revisions": commits,
 		"summary": summary,
 		"items":   s.items, "unresolved_references": s.unresolved, "omitted_references": s.omitted,
 		"external_references": s.external,

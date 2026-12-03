@@ -61,7 +61,11 @@ func (a *invocation) validate() {
 		invocation: a, project: p, reader: reader, checks: []check{},
 		graph: map[string][]string{}, evidence: map[string]closureSnapshot{},
 	}
-	result := map[string]any{"scope": a.scope, "knowledge_revision": optional(reader.Identity().Revision)}
+	result := map[string]any{
+		"scope":              a.scope,
+		"knowledge_revision": optional(reader.Identity().Revision),
+		"governance_status":  "UNVERIFIED",
+	}
 	if a.asOf != "" {
 		result["as_of"] = a.asOf
 	}
@@ -394,9 +398,6 @@ func (v *validation) validateDecisions() {
 				v.problem(1, "KET_DECISION_EVIDENCE_MISSING", item.Metadata,
 					fmt.Errorf("accepted product decision %q must have written or oral_recorded provenance, got %q", item.ID, item.Provenance))
 			}
-		}
-		if item.Status == "accepted" {
-			v.review("KET_GOVERNANCE_UNVERIFIED", item.Metadata, "use the Git hosting platform to verify decision approval")
 		}
 		v.document(e.Path, "")
 		return nil

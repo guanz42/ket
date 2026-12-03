@@ -1,0 +1,28 @@
+{
+  "schema_version": 2,
+  "task_slug": "impact-validate-snr",
+  "title": "降低 ket impact 知识自身改动噪声与离线 validate 告警疲劳",
+  "source_type": "self_driven",
+  "source": "https://github.com/guanz42/ket/issues/1",
+  "owner": "guanz42",
+  "status": "in_progress",
+  "stages": [
+    "design",
+    "review"
+  ],
+  "knowledge_base_sha": "f5271178c3eabdb62a09361af0f119eca696956c",
+  "repositories": [
+    {
+      "id": "main"
+    }
+  ],
+  "related_capabilities": [
+    "cross-repo-governance",
+    "knowledge-lifecycle"
+  ],
+  "related_contracts": [],
+  "related_questions": [
+    "Q-003"
+  ],
+  "knowledge_refs": []
+}

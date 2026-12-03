@@ -749,7 +749,6 @@ func (s *contextSelection) selectItem(seed contextSeed) {
 			s.loadContextQuestions()
 			item.RecordingSource = s.formatDecisionRecordingSource(dec)
 		}
-		s.review("KET_GOVERNANCE_UNVERIFIED", seed.path, "decision approval requires verification in the Git hosting platform")
 	}
 	if historical {
 		item.Eligibility, item.EligibilityWhy = "HISTORICAL", "explicit_historical_reference"

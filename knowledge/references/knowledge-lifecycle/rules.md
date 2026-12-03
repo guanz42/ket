@@ -24,6 +24,7 @@
 ## 边界与异常
 
 - **默认中文知识文档生成边界（`Q-001`、`ADR-004`）：** 嵌入式 Skill（`skills/**`）、5 类对象模板（`skills/templates/**`）、`ket task init` 生成的 `00-index.md` / `00-knowledge-changes.md` 及本仓自举知识文档默认面向简体中文用户，同时保留协议字段名、JSON 枚举值、命令行参数与代码标识符原样；`ket context --format markdown` 的协议分区标题/摘要与 CLI 诊断输出保持英文以兼容协议解析与下游自动化。
+- **离线治理未验证降噪边界（`Q-003`、`ADR-005`）：** 离线 `ket validate` 与 `ket context` 在 `result` 中统一报告 `governance_status: "UNVERIFIED"`（Markdown 正文保留 `Governance approval stays UNVERIFIED.` 提示），不再针对每份 `accepted` ADR 逐条发出 `REVIEW_REQUIRED KET_GOVERNANCE_UNVERIFIED` 诊断，使健康的离线检查呈现干净的 `status: "completed"`（`decisions: PASS`）；受保护 PR 门禁（`--governance-baseline`）继续通过 `validatePrerequisiteADR()` 对 `breaking_contract` 前置 ADR 发出 `REVIEW_REQUIRED KET_GOVERNANCE_UNVERIFIED` 进入 `review_items`。
 - **规则覆盖与就绪度告警：** 当 `coverage_check: true` 时，`ket validate` 展开 `dimensions` 笛卡尔积并将缺失组合报告为 `KET_RULE_COVERAGE_GAP`（`REVIEW_REQUIRED`）；组合数超过 `10,000` 时将 `rule_coverage` 标记为 `NOT_RUN`。若 `recorded` 规则关闭覆盖检查、仅含单维度或全通配场景，将发出 `KET_RULE_COVERAGE_DISABLED`、`KET_RULE_COVERAGE_SINGLE_DIMENSION` 或 `KET_RULE_COVERAGE_TRIVIAL` 告警，同时 `ket context` 在摘要中呈现 `rule_coverage_summary` 与 `readiness_notices`。
 - **到期检查边界（`--as-of YYYY-MM-DD`）：** `due < as-of` 的 `open` 问题触发 `KET_QUESTION_OVERDUE`（`REVIEW_REQUIRED`）；`due == as-of` 仍处于有效窗口期内；未传 `--as-of` 时该检查为 `NOT_RUN`。
 - **任务收尾约束：** `updated` 要求所有 `related_questions` 为 `answered` 或 `dropped`，且每条已答复问题的 `written_back_to` 目标被可读的已提交 `closure.knowledge_refs` 覆盖；`no_update_needed` 要求 `knowledge_refs` 为空且已答复问题已完成有效回写；`deferred` 要求填写非空 `issue_ref`、`owner` 与带类型 `target`（`date` | `iteration` | `milestone`）。
@@ -36,5 +37,5 @@
 
 ## 来源与未知项
 
-- **权威来源（`written` / `oral_recorded`）：** `docs/spec-v2.md`、`docs/agent-integration.md`、提交 `8dddbd9c8d3d6611791090b36220dca8ee5b5c41`、`064efd68951bab12eeb81124fa2cf3e1c10ecfbf`、`bfcc528ec2ca5e95d943f4500a6f22aa3323be95`，以及已答复问题 `Q-001`（`guanz42` 于 `2026-12-03` 确认）。
+- **权威来源（`written` / `oral_recorded`）：** `docs/spec-v2.md`、`docs/agent-integration.md`、提交 `8dddbd9c8d3d6611791090b36220dca8ee5b5c41`、`064efd68951bab12eeb81124fa2cf3e1c10ecfbf`、`bfcc528ec2ca5e95d943f4500a6f22aa3323be95`，以及已答复问题 `Q-001`（`guanz42` 于 `2026-12-03` 确认）与 `Q-003`（`guanz42` 于 `2026-12-03` 确认，`ADR-005`）。
 - 核对基线：`main` 提交 `3fe9fef091c4eacf015d7ee2eec8ce5a01a4a29f`（`2026-12-03`）。

@@ -34,6 +34,7 @@ type changedFile struct {
 	Similarity   *int                `json:"similarity,omitempty"`
 	Sources      []string            `json:"sources"`
 	Mapped       bool                `json:"mapped"`
+	Knowledge    bool                `json:"knowledge,omitempty"`
 	Observations []changeObservation `json:"observations"`
 }
 
@@ -127,8 +128,17 @@ func (a *invocation) impact() {
 			coverage = "incomplete"
 		}
 		var body strings.Builder
-		fmt.Fprintf(&body, "%s impact | %d paths | mapping %s\n",
-			a.repoID, len(analysis.paths), coverage)
+		knowledgeCount := 0
+		if kf, ok := analysis.result["knowledge_files"].([]string); ok {
+			knowledgeCount = len(kf)
+		}
+		if knowledgeCount > 0 {
+			fmt.Fprintf(&body, "%s impact | %d paths (%d knowledge) | mapping %s\n",
+				a.repoID, len(analysis.paths)-knowledgeCount, knowledgeCount, coverage)
+		} else {
+			fmt.Fprintf(&body, "%s impact | %d paths | mapping %s\n",
+				a.repoID, len(analysis.paths), coverage)
+		}
 		for _, item := range analysis.result["candidate_impacts"].([]candidateImpact) {
 			fmt.Fprintf(&body, "%s\t%s\n", item.Type, item.ID)
 		}
@@ -182,7 +192,7 @@ func (a *invocation) analyzeImpact(
 		"base_requested_revision": a.base, "head_requested_revision": optional(a.compareHead),
 		"impact_assessment": "UNDETERMINED", "mapping_coverage": nil,
 		"changed_files": []changedFile{}, "candidate_impacts": []candidateImpact{},
-		"unmapped_files": []string{}, "unknowns": []impactUnknown{},
+		"knowledge_files": []string{}, "unmapped_files": []string{}, "unknowns": []impactUnknown{},
 	}
 	if a.governanceRev != "" {
 		result["requested_revision"] = a.governanceRev
@@ -195,7 +205,7 @@ func (a *invocation) analyzeImpact(
 
 	changes, diffErr := repo.Changes(ctx, base, head, a.scanWorktree)
 	analysis := impactAnalysis{result: result, repoID: entry.ID, base: base, head: head, repo: repo, changes: changes}
-	complete := a.mapChanges(&analysis, cfg, changes)
+	complete := a.mapChanges(&analysis, p, entry, cfg, changes)
 	if diffErr != nil {
 		a.problem(2, "KET_IMPACT_INCOMPLETE", "", fmt.Errorf("repository %q: %w", entry.ID, diffErr))
 		unknown := result["unknowns"].([]impactUnknown)
@@ -227,7 +237,7 @@ func (a *invocation) codeEndpoints(ctx context.Context, repo *gitlocal.Repositor
 	return base, head, baseErr == nil && headErr == nil
 }
 
-func (a *invocation) mapChanges(analysis *impactAnalysis, cfg configuration, changes []gitlocal.Change) bool {
+func (a *invocation) mapChanges(analysis *impactAnalysis, p *project, entry repository, cfg configuration, changes []gitlocal.Change) bool {
 	files := map[string]*changedFile{}
 	mapped := map[string]bool{}
 	submodules := map[string]bool{}
@@ -273,19 +283,28 @@ func (a *invocation) mapChanges(analysis *impactAnalysis, cfg configuration, cha
 		return false
 	}
 	result["candidate_impacts"] = candidates
+	knowledgeFiles := []string{}
+	knowledge := map[string]bool{}
 	unmapped := []string{}
 	for _, name := range analysis.paths {
 		if !mapped[name] {
-			unmapped = append(unmapped, name)
-			a.review("KET_IMPACT_UNMAPPED", name, "the changed path has no knowledge mapping")
+			if isManagedKnowledgePath(p.prefix, entry, cfg, name) {
+				knowledge[name] = true
+				knowledgeFiles = append(knowledgeFiles, name)
+			} else {
+				unmapped = append(unmapped, name)
+				a.review("KET_IMPACT_UNMAPPED", name, "the changed path has no knowledge mapping")
+			}
 		}
 		if submodules[name] {
 			a.review("KET_IMPACT_SUBMODULE", name, "Gitlink change covers only the parent repository path")
 		}
 	}
+	result["knowledge_files"] = knowledgeFiles
 	result["unmapped_files"] = unmapped
-	result["mapping_coverage"] = mappingCoverage(len(analysis.paths), len(unmapped))
-	result["changed_files"] = finalizeChanges(files, mapped)
+	codePaths := len(analysis.paths) - len(knowledgeFiles)
+	result["mapping_coverage"] = mappingCoverage(codePaths, len(unmapped))
+	result["changed_files"] = finalizeChanges(files, mapped, knowledge)
 	if len(invalid) == 0 {
 		return true
 	}
@@ -314,16 +333,47 @@ func sameChange(a, b changeObservation) bool {
 	return a.Similarity == b.Similarity || a.Similarity != nil && b.Similarity != nil && *a.Similarity == *b.Similarity
 }
 
-func finalizeChanges(files map[string]*changedFile, mapped map[string]bool) []changedFile {
+func isManagedKnowledgePath(prefix string, entry repository, cfg configuration, name string) bool {
+	if entry.Location != "self" {
+		return false
+	}
+	rel := name
+	if prefix != "" && prefix != "." {
+		if !inside(name, prefix) {
+			return false
+		}
+		rel = strings.TrimPrefix(name, prefix+"/")
+	}
+	if rel == configFile {
+		return false
+	}
+	for _, dir := range cfg.Knowledge.directories() {
+		if inside(rel, dir) {
+			return true
+		}
+	}
+	if slices.Contains(cfg.Knowledge.Entrypoints, rel) {
+		return true
+	}
+	return inside(rel, "knowledge/templates")
+}
+
+func finalizeChanges(files map[string]*changedFile, mapped, knowledge map[string]bool) []changedFile {
 	result := make([]changedFile, 0, len(files))
 	for _, name := range sortedKeys(files) {
 		file := files[name]
 		file.Mapped = mapped[name]
+		file.Knowledge = knowledge[name]
 		first := file.Observations[0]
 		uniform := true
 		for _, obs := range file.Observations {
-			if obs.OldPath != "" && !mapped[obs.OldPath] {
-				file.Mapped = false
+			if obs.OldPath != "" {
+				if !mapped[obs.OldPath] {
+					file.Mapped = false
+				}
+				if !knowledge[obs.OldPath] {
+					file.Knowledge = false
+				}
 			}
 			uniform = uniform && sameChange(first, obs)
 		}

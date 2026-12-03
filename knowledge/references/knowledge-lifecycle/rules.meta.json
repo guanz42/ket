@@ -27,6 +27,11 @@
       "type": "question",
       "ref": "Q-001",
       "note": "确认面向中文用户的知识文档生成覆盖范围与 CLI 协议英文边界"
+    },
+    {
+      "type": "question",
+      "ref": "Q-003",
+      "note": "确认离线 ket validate 与 ket context 统一报告 governance_status: UNVERIFIED 且不再逐条报 KET_GOVERNANCE_UNVERIFIED（ADR-005）"
     }
   ],
   "interacting_capabilities": [
