@@ -1,0 +1,168 @@
+{
+  "schema_version": 2,
+  "document": "rules.md",
+  "capability": "snapshot-storage",
+  "owners": [
+    "guanz42"
+  ],
+  "status": "recorded",
+  "provenance": "written",
+  "sources": [
+    {
+      "type": "doc",
+      "ref": "docs/stage-0.md",
+      "note": "Stage 0 verification of SnapshotReader, offline Git isolation, and atomicfs primitives"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/v2-acceptance.md",
+      "note": "macOS and Linux offline regression results"
+    },
+    {
+      "type": "code",
+      "ref": "485777a6007d5fe3175af64ca91aebe86bcbce47",
+      "note": "Stage 0 technical validation implementation commit"
+    }
+  ],
+  "interacting_capabilities": [
+    "protocol-config",
+    "knowledge-lifecycle",
+    "cross-repo-governance"
+  ],
+  "contracts": [],
+  "verified_against": [
+    {
+      "repository_id": "main",
+      "revision": "bfcc528ec2ca5e95d943f4500a6f22aa3323be95",
+      "verified_on": "2026-12-03"
+    }
+  ],
+  "coverage_check": true,
+  "dimensions": {
+    "reader_mode": [
+      "git_tree_pinned",
+      "worktree",
+      "atomic_publish"
+    ],
+    "boundary_condition": [
+      "normal_file",
+      "violation_or_limit"
+    ]
+  },
+  "scenarios": [
+    {
+      "id": "git-tree-normal",
+      "status": "defined",
+      "when": {
+        "reader_mode": "git_tree_pinned",
+        "boundary_condition": "normal_file"
+      },
+      "summary": "Pinned GitTreeReader reads SHA-1/SHA-256 commits offline via --no-lazy-fetch in deterministic walk order, isolated from concurrent HEAD/index/worktree changes.",
+      "sources": [
+        {
+          "type": "doc",
+          "ref": "docs/stage-0.md"
+        },
+        {
+          "type": "code",
+          "ref": "internal/snapshot/git.go"
+        }
+      ]
+    },
+    {
+      "id": "git-tree-violation",
+      "status": "defined",
+      "when": {
+        "reader_mode": "git_tree_pinned",
+        "boundary_condition": "violation_or_limit"
+      },
+      "summary": "Blocks missing lazy blobs without network fetches, rejects alternates/config includes/replace refs, enforces 4 MiB blob cap without partial output, and rejects symlinks/gitlinks/unsafe paths.",
+      "sources": [
+        {
+          "type": "doc",
+          "ref": "docs/stage-0.md"
+        },
+        {
+          "type": "code",
+          "ref": "internal/gitlocal/git.go"
+        }
+      ]
+    },
+    {
+      "id": "worktree-normal",
+      "status": "defined",
+      "when": {
+        "reader_mode": "worktree",
+        "boundary_condition": "normal_file"
+      },
+      "summary": "WorktreeReader confines reads via os.OpenRoot, returning actual bytes, SHA-256 fingerprint, and best-effort identity in stable order.",
+      "sources": [
+        {
+          "type": "doc",
+          "ref": "docs/stage-0.md"
+        },
+        {
+          "type": "code",
+          "ref": "internal/snapshot/worktree.go"
+        }
+      ]
+    },
+    {
+      "id": "worktree-violation",
+      "status": "defined",
+      "when": {
+        "reader_mode": "worktree",
+        "boundary_condition": "violation_or_limit"
+      },
+      "summary": "Rejects clean/process filters, disables fsmonitor/external diff hooks, and blocks symlinks, nested repos, .git paths, and traversal limits.",
+      "sources": [
+        {
+          "type": "doc",
+          "ref": "docs/stage-0.md"
+        },
+        {
+          "type": "code",
+          "ref": "internal/pathguard/path.go"
+        }
+      ]
+    },
+    {
+      "id": "atomic-publish-normal",
+      "status": "defined",
+      "when": {
+        "reader_mode": "atomic_publish",
+        "boundary_condition": "normal_file"
+      },
+      "summary": "Publishes directories atomically via RENAME_EXCL (macOS) or RENAME_NOREPLACE (Linux) and serializes updates via private lockfile plus flock.",
+      "sources": [
+        {
+          "type": "doc",
+          "ref": "docs/stage-0.md"
+        },
+        {
+          "type": "code",
+          "ref": "internal/atomicfs/publish.go"
+        }
+      ]
+    },
+    {
+      "id": "atomic-publish-violation",
+      "status": "defined",
+      "when": {
+        "reader_mode": "atomic_publish",
+        "boundary_condition": "violation_or_limit"
+      },
+      "summary": "Preserves existing targets on concurrent publish races, rejects unsupported volumes such as procfs, and recovers cleanly if a lock holder crashes.",
+      "sources": [
+        {
+          "type": "doc",
+          "ref": "docs/stage-0.md"
+        },
+        {
+          "type": "code",
+          "ref": "internal/atomicfs/update.go"
+        }
+      ]
+    }
+  ]
+}

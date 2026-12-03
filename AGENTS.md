@@ -1,0 +1,27 @@
+# AGENTS.md — ket
+
+## KET 知识工程工作流
+
+本仓库使用 KET v2（`schema_version: 2`）自举管理项目能力规则、待决问题（`Q-ID`）、决策记录（`ADR`）与任务上下文，共享配置见 `ket.json`。
+
+### 项目能力划分
+
+- `protocol-config`：Schema v2 协议、严格 JSON 校验、`setup`/`doctor`/`repo`、CLI 写入与退出码边界（`cmd/ket/**`、`schemas/v2/**`、`internal/cli/{cli,project,setup,doctor,repo,terminal}.go`）
+- `snapshot-storage`：Git 离线确定性快照读取、路径安全与跨平台原子文件系统操作（`internal/{snapshot,gitlocal,pathguard,atomicfs}/**`）
+- `knowledge-lifecycle`：来源纪律、能力规则覆盖校验、待决问题回写、任务上下文隔离与内置 Skill（`skills/**`、`internal/cli/{context*,rules*,questions*,decisions,task,markdown,validate}.go`）
+- `cross-repo-governance`：数据契约、跨仓表静态扫描、路径/表级影响分析、核对点过期检查与受保护 PR 门禁（`internal/cli/{contracts*,scan*,impact*,stale*,validate_pr*}.go`、`examples/github-actions/**`）
+
+### 按场景加载 Skill
+
+- **需求 / 设计 / 变更评审前**：读取 `review/SKILL.md`。
+- **任务研发、缺口登记、先行假设与答复核对**：读取 `development/SKILL.md`。
+- **建库、规则/契约/ADR 起草、答复回写与任务收尾**：读取 `knowledge/SKILL.md`。
+- 完整导航与模板路径见 `SKILL.md` 与 `knowledge/templates/`。
+
+### 标准执行约束
+
+1. 任务开始时运行 `ket doctor`；按需执行 `ket task init <slug>`，在 `iteration.json` 填写关联能力、契约与问题后运行 `ket context --task <slug> --format markdown`。
+2. 评审前运行 `ket validate --task <slug> --as-of YYYY-MM-DD --json`；涉及代码改动时补充运行 `ket impact --base <SHA> --worktree --json` 与 `ket stale --json`（如涉及共享表则补充 `ket scan --runtime-only --json`）。
+3. 严格区分权威规则（`recorded` + `written`/`oral_recorded`）与候选内容（`draft`/`code_derived`/`ai_draft`）。AI 新提出的场景或待确认问题必须标记 `ai_draft`，不得伪造正式产品答复。
+4. 修改 `skills/` 下的嵌入式 Skill 或模板后，如需同步到本仓自举副本（`SKILL.md`、`knowledge/SKILL.md`、`development/SKILL.md`、`review/SKILL.md`、`knowledge/templates/`），应一并核对并走常规测试。
+5. 提交前运行 `go vet ./...`、`go test -count=1 ./...` 与 `ket validate`，再走项目原 Git 评审流程（KET CLI 永不自动 `git commit` / `git push`）。

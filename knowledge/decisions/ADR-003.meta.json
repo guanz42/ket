@@ -1,0 +1,21 @@
+{
+  "schema_version": 2,
+  "decision_id": "ADR-003",
+  "document": "ADR-003.md",
+  "status": "accepted",
+  "decision_kind": "technical",
+  "provenance": "written",
+  "source_questions": [],
+  "capabilities": [
+    "knowledge-lifecycle",
+    "cross-repo-governance"
+  ],
+  "contracts": [],
+  "review_evidence": [
+    {
+      "system": "git-commit",
+      "reference": "bfcc528ec2ca5e95d943f4500a6f22aa3323be95"
+    }
+  ],
+  "supersedes": []
+}

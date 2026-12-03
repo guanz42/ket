@@ -1,0 +1,150 @@
+{
+  "schema_version": 2,
+  "document": "rules.md",
+  "capability": "knowledge-lifecycle",
+  "owners": [
+    "guanz42"
+  ],
+  "status": "recorded",
+  "provenance": "written",
+  "sources": [
+    {
+      "type": "doc",
+      "ref": "docs/spec-v2.md",
+      "note": "Provenance discipline, rule coverage, Q-ID writeback, task context, and closure specification"
+    },
+    {
+      "type": "code",
+      "ref": "bfcc528ec2ca5e95d943f4500a6f22aa3323be95",
+      "note": "Pre-review gap discovery readiness warnings and context readiness_notices"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/agent-integration.md",
+      "note": "Agent workflow and CLI validation behavior reference"
+    }
+  ],
+  "interacting_capabilities": [
+    "protocol-config",
+    "snapshot-storage",
+    "cross-repo-governance"
+  ],
+  "contracts": [],
+  "verified_against": [
+    {
+      "repository_id": "main",
+      "revision": "bfcc528ec2ca5e95d943f4500a6f22aa3323be95",
+      "verified_on": "2026-12-03"
+    }
+  ],
+  "coverage_check": true,
+  "dimensions": {
+    "object_provenance": [
+      "written_or_oral_recorded",
+      "code_derived_or_ai_draft",
+      "task_draft"
+    ],
+    "context_mode": [
+      "default_head",
+      "pinned_rev_only",
+      "pinned_rev_with_worktree"
+    ]
+  },
+  "scenarios": [
+    {
+      "id": "authoritative-rules",
+      "status": "defined",
+      "when": {
+        "object_provenance": "written_or_oral_recorded",
+        "context_mode": "*"
+      },
+      "summary": "Committed recorded rules (written/oral_recorded) and accepted ADRs enter AUTHORITATIVE from the pinned commit, with oral records preserving answered_by/recorded_by.",
+      "sources": [
+        {
+          "type": "doc",
+          "ref": "docs/spec-v2.md"
+        },
+        {
+          "type": "code",
+          "ref": "internal/cli/context.go"
+        }
+      ]
+    },
+    {
+      "id": "candidate-rules",
+      "status": "defined",
+      "when": {
+        "object_provenance": "code_derived_or_ai_draft",
+        "context_mode": "*"
+      },
+      "summary": "code_derived and ai_draft objects must stay draft; listed as reference-only in CANDIDATE by default and expanded only with --include-candidates in Markdown mode.",
+      "sources": [
+        {
+          "type": "doc",
+          "ref": "docs/spec-v2.md"
+        },
+        {
+          "type": "code",
+          "ref": "internal/cli/context.go"
+        }
+      ]
+    },
+    {
+      "id": "task-draft-default",
+      "status": "defined",
+      "when": {
+        "object_provenance": "task_draft",
+        "context_mode": "default_head"
+      },
+      "summary": "Default ket context pins long-term knowledge at HEAD and loads only the current task's worktree drafts into TASK_ONLY while isolating all other tasks.",
+      "sources": [
+        {
+          "type": "doc",
+          "ref": "docs/spec-v2.md"
+        },
+        {
+          "type": "code",
+          "ref": "internal/cli/context.go"
+        }
+      ]
+    },
+    {
+      "id": "task-draft-pinned-only",
+      "status": "defined",
+      "when": {
+        "object_provenance": "task_draft",
+        "context_mode": "pinned_rev_only"
+      },
+      "summary": "Explicit --knowledge-rev replays only that immutable commit without reading worktree drafts.",
+      "sources": [
+        {
+          "type": "doc",
+          "ref": "docs/spec-v2.md"
+        },
+        {
+          "type": "code",
+          "ref": "internal/cli/context.go"
+        }
+      ]
+    },
+    {
+      "id": "task-draft-pinned-worktree",
+      "status": "defined",
+      "when": {
+        "object_provenance": "task_draft",
+        "context_mode": "pinned_rev_with_worktree"
+      },
+      "summary": "--knowledge-rev with --include-worktree overlays only the requested task's worktree drafts onto the pinned commit, tagged with path and SHA-256 fingerprint.",
+      "sources": [
+        {
+          "type": "doc",
+          "ref": "docs/spec-v2.md"
+        },
+        {
+          "type": "code",
+          "ref": "internal/cli/context.go"
+        }
+      ]
+    }
+  ]
+}

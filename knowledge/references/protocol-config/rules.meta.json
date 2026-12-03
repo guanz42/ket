@@ -1,0 +1,130 @@
+{
+  "schema_version": 2,
+  "document": "rules.md",
+  "capability": "protocol-config",
+  "owners": [
+    "guanz42"
+  ],
+  "status": "recorded",
+  "provenance": "written",
+  "sources": [
+    {
+      "type": "doc",
+      "ref": "docs/spec-v2.md",
+      "note": "KET v2 configuration, version, CLI write boundary, and exit-code specification"
+    },
+    {
+      "type": "code",
+      "ref": "d758e76a5623a31148f73a0b1c42562ef9568b7e",
+      "note": "Commit retiring KET v1 schemas and compatibility layer for v2-only protocol"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/quick-start.md",
+      "note": "CLI command, exit-code, and quick-start workflow reference"
+    }
+  ],
+  "interacting_capabilities": [
+    "snapshot-storage",
+    "knowledge-lifecycle",
+    "cross-repo-governance"
+  ],
+  "contracts": [],
+  "verified_against": [
+    {
+      "repository_id": "main",
+      "revision": "bfcc528ec2ca5e95d943f4500a6f22aa3323be95",
+      "verified_on": "2026-12-03"
+    }
+  ],
+  "coverage_check": true,
+  "dimensions": {
+    "command_class": [
+      "write_managed",
+      "read_only"
+    ],
+    "input_state": [
+      "valid",
+      "deterministic_error",
+      "unavailable_or_invalid_config"
+    ]
+  },
+  "scenarios": [
+    {
+      "id": "write-managed-valid",
+      "status": "defined",
+      "when": {
+        "command_class": "write_managed",
+        "input_state": "valid"
+      },
+      "summary": "Only setup, task init, and repo bind/unbind write managed files atomically; CLI never runs git commit/push; repeated setup returns already_configured.",
+      "sources": [
+        {
+          "type": "doc",
+          "ref": "docs/spec-v2.md"
+        },
+        {
+          "type": "code",
+          "ref": "internal/cli/setup.go"
+        }
+      ]
+    },
+    {
+      "id": "read-only-valid",
+      "status": "defined",
+      "when": {
+        "command_class": "read_only",
+        "input_state": "valid"
+      },
+      "summary": "doctor, context, validate, scan, impact, and stale never modify files or bindings and exit 0 when required checks complete (with or without warnings/review items).",
+      "sources": [
+        {
+          "type": "doc",
+          "ref": "docs/spec-v2.md"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/quick-start.md"
+        }
+      ]
+    },
+    {
+      "id": "deterministic-error",
+      "status": "defined",
+      "when": {
+        "command_class": "*",
+        "input_state": "deterministic_error"
+      },
+      "summary": "Deterministic schema, pairing, conflict, closure, or governance declaration failures exit 1 with JSON status failed.",
+      "sources": [
+        {
+          "type": "doc",
+          "ref": "docs/spec-v2.md"
+        },
+        {
+          "type": "code",
+          "ref": "internal/cli/cli.go"
+        }
+      ]
+    },
+    {
+      "id": "incomplete-precedence",
+      "status": "defined",
+      "when": {
+        "command_class": "*",
+        "input_state": "unavailable_or_invalid_config"
+      },
+      "summary": "Invalid arguments, invalid/non-v2 configuration, or unreadable required Git evidence exits 2 (incomplete), taking precedence over 1/0 while preserving partial results and diagnostics.",
+      "sources": [
+        {
+          "type": "doc",
+          "ref": "docs/spec-v2.md"
+        },
+        {
+          "type": "code",
+          "ref": "internal/cli/cli.go"
+        }
+      ]
+    }
+  ]
+}

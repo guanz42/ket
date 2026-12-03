@@ -1,0 +1,176 @@
+{
+  "schema_version": 2,
+  "document": "rules.md",
+  "capability": "cross-repo-governance",
+  "owners": [
+    "guanz42"
+  ],
+  "status": "recorded",
+  "provenance": "written",
+  "sources": [
+    {
+      "type": "doc",
+      "ref": "docs/spec-v2.md",
+      "note": "Cross-repo static scan, table impact, staleness, and protected PR governance specification"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/v2-acceptance.md",
+      "note": "50k-file scan benchmark and protected PR regression verification"
+    },
+    {
+      "type": "doc",
+      "ref": "examples/github-actions/README.md",
+      "note": "Reference protected PR GitHub Actions workflow and approval binding"
+    }
+  ],
+  "interacting_capabilities": [
+    "protocol-config",
+    "snapshot-storage",
+    "knowledge-lifecycle"
+  ],
+  "contracts": [],
+  "verified_against": [
+    {
+      "repository_id": "main",
+      "revision": "bfcc528ec2ca5e95d943f4500a6f22aa3323be95",
+      "verified_on": "2026-12-03"
+    }
+  ],
+  "coverage_check": true,
+  "dimensions": {
+    "analysis_mode": [
+      "table_scan",
+      "change_impact",
+      "stale_and_pr_gate"
+    ],
+    "evidence_completeness": [
+      "complete_bound",
+      "partial_or_unmapped"
+    ]
+  },
+  "scenarios": [
+    {
+      "id": "scan-complete",
+      "status": "defined",
+      "when": {
+        "analysis_mode": "table_scan",
+        "evidence_completeness": "complete_bound"
+      },
+      "summary": "Reports coverage=PARTIAL with static limitations, REVIEW_REQUIRED on undeclared consumers, WARNING on unobserved declared roles, and runtime_only_filter omissions when --runtime-only is used.",
+      "sources": [
+        {
+          "type": "doc",
+          "ref": "docs/spec-v2.md"
+        },
+        {
+          "type": "code",
+          "ref": "internal/cli/scan.go"
+        }
+      ]
+    },
+    {
+      "id": "scan-partial",
+      "status": "defined",
+      "when": {
+        "analysis_mode": "table_scan",
+        "evidence_completeness": "partial_or_unmapped"
+      },
+      "summary": "Lists unsearched repos and budget omissions, suppresses unobserved-role warnings under incomplete scope, and exits 2 on invalid explicit --rev while keeping completed results.",
+      "sources": [
+        {
+          "type": "doc",
+          "ref": "docs/spec-v2.md"
+        },
+        {
+          "type": "code",
+          "ref": "internal/cli/scan.go"
+        }
+      ]
+    },
+    {
+      "id": "impact-complete",
+      "status": "defined",
+      "when": {
+        "analysis_mode": "change_impact",
+        "evidence_completeness": "complete_bound"
+      },
+      "summary": "Matches path rules (both rename ends) plus heuristic cross-repo table extraction across bound repos with extraction=heuristic and impact_assessment=UNDETERMINED.",
+      "sources": [
+        {
+          "type": "doc",
+          "ref": "docs/spec-v2.md"
+        },
+        {
+          "type": "code",
+          "ref": "internal/cli/impact_table.go"
+        }
+      ]
+    },
+    {
+      "id": "impact-partial",
+      "status": "defined",
+      "when": {
+        "analysis_mode": "change_impact",
+        "evidence_completeness": "partial_or_unmapped"
+      },
+      "summary": "Reports unmapped paths, unparseable table_sources changes in unknown_tables (REVIEW_REQUIRED), and unsearched repositories with reasons.",
+      "sources": [
+        {
+          "type": "doc",
+          "ref": "docs/spec-v2.md"
+        },
+        {
+          "type": "code",
+          "ref": "internal/cli/impact.go"
+        }
+      ]
+    },
+    {
+      "id": "stale-pr-complete",
+      "status": "defined",
+      "when": {
+        "analysis_mode": "stale_and_pr_gate",
+        "evidence_completeness": "complete_bound"
+      },
+      "summary": "Classifies mapped changes since verified_against as STALE_CANDIDATE or NO_MAPPED_CHANGE; validates PR declarations against --governance-baseline and requires accepted ADR or emergency exception for breaking_contract.",
+      "sources": [
+        {
+          "type": "doc",
+          "ref": "docs/spec-v2.md"
+        },
+        {
+          "type": "code",
+          "ref": "internal/cli/stale.go"
+        },
+        {
+          "type": "code",
+          "ref": "internal/cli/validate_pr.go"
+        }
+      ]
+    },
+    {
+      "id": "stale-pr-partial",
+      "status": "defined",
+      "when": {
+        "analysis_mode": "stale_and_pr_gate",
+        "evidence_completeness": "partial_or_unmapped"
+      },
+      "summary": "Marks stale comparisons UNKNOWN when bindings, impact_rules, or commits are missing; PR gate exits 1 on missing/stale declaration or ADR and exits 2 on unreadable baseline/commits.",
+      "sources": [
+        {
+          "type": "doc",
+          "ref": "docs/spec-v2.md"
+        },
+        {
+          "type": "code",
+          "ref": "internal/cli/stale.go"
+        },
+        {
+          "type": "code",
+          "ref": "internal/cli/validate_pr.go"
+        }
+      ]
+    }
+  ]
+}
