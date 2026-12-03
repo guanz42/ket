@@ -29,7 +29,7 @@ Usage: ket [--root DIR] <command> [options]
                     [--search-repo ID] [--rev ID=SHA] [--no-table-impact]
                     [--repo-path ID=ABS_PATH]
   scan [--knowledge-rev SHA] [--contract ID] [--table NAME] [--repo ID] [--discover]
-       [--rev ID=SHA] [--repo-path ID=ABS_PATH]
+       [--runtime-only] [--rev ID=SHA] [--repo-path ID=ABS_PATH]
   stale [--knowledge-rev SHA] [--capability ID] [--contract ID]
         [--rev ID=SHA] [--repo-path ID=ABS_PATH]
   task init SLUG [--title TEXT] [--source-type TYPE] [--source REF] [--owner ID]
@@ -57,7 +57,7 @@ type options struct {
 	scanContracts, scanTables, scanRepos                      []string
 	staleCapabilities, staleContracts                         []string
 	searchRepos                                               []string
-	replace, scanWorktree, scanDiscover, noTableImpact        bool
+	replace, scanWorktree, scanDiscover, scanRuntimeOnly, noTableImpact bool
 }
 
 type invocation struct {
@@ -204,6 +204,7 @@ func (a *invocation) command(args []string) {
 		a.repoRevFlag(flags)
 		flags.StringVar(&a.revision, "knowledge-rev", "", "")
 		flags.BoolVar(&a.scanDiscover, "discover", false, "")
+		flags.BoolVar(&a.scanRuntimeOnly, "runtime-only", false, "")
 		flags.Var(&stringSliceFlag{
 			values: &a.scanContracts,
 			validate: func(v string) error {

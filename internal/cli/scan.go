@@ -112,6 +112,7 @@ type scanTableResult struct {
 type scanTableMatch struct {
 	RepositoryID   string `json:"repository_id"`
 	Path           string `json:"path"`
+	PathKind       string `json:"path_kind,omitempty"`
 	Classification string `json:"classification"`
 	Line           int    `json:"line"`
 	Count          int    `json:"count"`
@@ -866,12 +867,17 @@ func (a *invocation) planScanRepositories(
 
 		var candidates []gitlocal.TreeBlob
 		unsafeCount := 0
+		nonRuntimeSkipped := 0
 		listErr := repo.ListTreeFiles(ctx, treeOID, func(b gitlocal.TreeBlob) error {
 			if b.UnsafePath {
 				unsafeCount++
 				return nil
 			}
 			if cfg.isIgnoredScanPath(decl.ID, b.Path) {
+				return nil
+			}
+			if a.scanRuntimeOnly && !cfg.isTableSource(decl.ID, b.Path) && classifyScanPathKind(b.Path) != "runtime" {
+				nonRuntimeSkipped++
 				return nil
 			}
 			candidates = append(candidates, b)
@@ -900,6 +906,12 @@ func (a *invocation) planScanRepositories(
 			omitted = append(omitted, scanOmission{
 				RepositoryID: decl.ID, Scope: "files", Count: unsafeCount, Reason: "unsafe_path",
 				Detail: "skipped files with unsupported paths",
+			})
+		}
+		if nonRuntimeSkipped > 0 {
+			omitted = append(omitted, scanOmission{
+				RepositoryID: decl.ID, Scope: "files", Count: nonRuntimeSkipped, Reason: "runtime_only_filter",
+				Detail: "excluded documentation and test files (--runtime-only)",
 			})
 		}
 
@@ -1034,12 +1046,46 @@ func (a *invocation) scanPlannedRepositories(
 		matchesByTable[k.table] = append(matchesByTable[k.table], scanTableMatch{
 			RepositoryID:   k.repoID,
 			Path:           k.path,
+			PathKind:       classifyScanPathKind(k.path),
 			Classification: k.cls,
 			Line:           agg.firstLine,
 			Count:          agg.count,
 		})
 	}
 	return matchesByTable
+}
+
+func classifyScanPathKind(filePath string) string {
+	lower := strings.ToLower(filePath)
+	base := lower
+	if idx := strings.LastIndexByte(lower, '/'); idx >= 0 {
+		base = lower[idx+1:]
+	}
+	for _, ext := range []string{".md", ".markdown", ".rst", ".adoc", ".txt"} {
+		if strings.HasSuffix(base, ext) {
+			return "doc"
+		}
+	}
+	for _, suffix := range []string{
+		"_test.go", "_test.py", "_test.ts", "_test.tsx", "_test.js", "_test.jsx",
+		".test.ts", ".test.tsx", ".test.js", ".test.jsx",
+		".spec.ts", ".spec.tsx", ".spec.js", ".spec.jsx",
+		"test.java", "tests.java", "it.java", "test.kt",
+	} {
+		if strings.HasSuffix(base, suffix) {
+			return "test"
+		}
+	}
+	if strings.HasPrefix(base, "test_") && strings.HasSuffix(base, ".py") {
+		return "test"
+	}
+	for _, seg := range strings.Split(lower, "/") {
+		switch seg {
+		case "test", "tests", "__tests__", "testdata", "fixtures", "mock", "mocks":
+			return "test"
+		}
+	}
+	return "runtime"
 }
 
 func sortScanTableMatches(matches []scanTableMatch) {

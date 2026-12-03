@@ -364,15 +364,43 @@ func (v *validation) validateRuleCoverage(rules []capabilityRule) {
 	enabledCount := 0
 	anyNotRun := false
 	anyGap := false
+	anyWarn := false
 
 	for _, rule := range rules {
 		if !rule.CoverageCheck {
+			if rule.Status == "recorded" {
+				v.diagnose(
+					"KET_RULE_COVERAGE_DISABLED",
+					"WARNING",
+					rule.Metadata,
+					"recorded capability rule has coverage_check disabled; dimension combinations are not checked",
+				)
+			}
 			continue
 		}
 		enabledCount++
 		if len(rule.Dimensions) == 0 {
 			anyNotRun = true
 			continue
+		}
+		if rule.Status == "recorded" {
+			if len(rule.Dimensions) == 1 {
+				anyWarn = true
+				v.diagnose(
+					"KET_RULE_COVERAGE_SINGLE_DIMENSION",
+					"WARNING",
+					rule.Metadata,
+					"recorded capability rule checks only 1 dimension; add orthogonal dimensions (e.g. subject state, lifecycle action, channel) to detect interaction gaps",
+				)
+			} else if len(rule.Scenarios) > 0 && allScenariosFullWildcard(rule) {
+				anyWarn = true
+				v.diagnose(
+					"KET_RULE_COVERAGE_TRIVIAL",
+					"WARNING",
+					rule.Metadata,
+					"recorded capability rule covers all combinations only via full-wildcard scenario(s); specify concrete boundary combinations",
+				)
+			}
 		}
 		dimNames := sortedKeys(rule.Dimensions)
 		total, exceeded := ruleCombinationCount(dimNames, rule.Dimensions)
@@ -431,9 +459,25 @@ func (v *validation) validateRuleCoverage(rules []capabilityRule) {
 		v.checks = append(v.checks, check{ID: "rule_coverage", Status: "NOT_RUN"})
 	case anyGap:
 		v.checks = append(v.checks, check{ID: "rule_coverage", Status: "NEEDS_REVIEW"})
+	case anyWarn:
+		v.checks = append(v.checks, check{ID: "rule_coverage", Status: "WARN"})
 	default:
 		v.checks = append(v.checks, check{ID: "rule_coverage", Status: "PASS"})
 	}
+}
+
+func allScenariosFullWildcard(rule capabilityRule) bool {
+	if len(rule.Scenarios) == 0 || len(rule.Dimensions) == 0 {
+		return false
+	}
+	for _, sc := range rule.Scenarios {
+		for dim := range rule.Dimensions {
+			if val, present := sc.When[dim]; present && val != "*" {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func ruleCombinationCount(dimNames []string, dims map[string][]string) (int, bool) {

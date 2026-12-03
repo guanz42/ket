@@ -1129,6 +1129,8 @@ type contextSummary struct {
 	RelatedRepositories     []string               `json:"related_repositories"`
 	Owners                  []string               `json:"owners"`
 	ProvenanceCounts        map[string]int         `json:"provenance_counts"`
+	RuleCoverageSummary     string                 `json:"rule_coverage_summary,omitempty"`
+	ReadinessNotices        []string               `json:"readiness_notices,omitempty"`
 	OmissionReasons         map[string]int         `json:"omission_reasons"`
 	NavigationHints         []string               `json:"navigation_hints"`
 }
@@ -1337,6 +1339,67 @@ func (s *contextSelection) buildSummary() contextSummary {
 		omissionReasons[om.Reason]++
 	}
 
+	recordedTotal := 0
+	coverageEnabled := 0
+	disabledRulePaths := []string{}
+	singleDimRulePaths := []string{}
+	unverifiedRulePaths := []string{}
+	for _, rulePath := range sortedKeys(s.selectedRules) {
+		r := s.selectedRules[rulePath]
+		if r.Status != "recorded" {
+			continue
+		}
+		recordedTotal++
+		if r.CoverageCheck {
+			coverageEnabled++
+			if len(r.Dimensions) == 1 {
+				singleDimRulePaths = append(singleDimRulePaths, r.Path)
+			}
+		} else {
+			disabledRulePaths = append(disabledRulePaths, r.Path)
+		}
+		if len(r.VerifiedAgainst) == 0 {
+			unverifiedRulePaths = append(unverifiedRulePaths, r.Path)
+		}
+	}
+
+	var ruleCoverageSummary string
+	switch {
+	case recordedTotal == 0:
+		ruleCoverageSummary = ""
+	case coverageEnabled == 0:
+		ruleCoverageSummary = fmt.Sprintf("disabled (0/%d recorded rule(s))", recordedTotal)
+	case coverageEnabled == recordedTotal:
+		ruleCoverageSummary = fmt.Sprintf("enabled (%d/%d recorded rule(s))", coverageEnabled, recordedTotal)
+	default:
+		ruleCoverageSummary = fmt.Sprintf("partial (%d/%d recorded rule(s))", coverageEnabled, recordedTotal)
+	}
+
+	readinessNotices := []string{}
+	if len(disabledRulePaths) > 0 {
+		readinessNotices = append(readinessNotices, fmt.Sprintf(
+			"Rule coverage check disabled on %s; dimension combinations are unchecked",
+			strings.Join(disabledRulePaths, ", "),
+		))
+	}
+	if len(singleDimRulePaths) > 0 {
+		readinessNotices = append(readinessNotices, fmt.Sprintf(
+			"Rule coverage uses only 1 dimension on %s; cross-dimension boundary gaps may be missed",
+			strings.Join(singleDimRulePaths, ", "),
+		))
+	}
+	if len(tables) == 0 && (len(capSet) > 0 || len(repoSet) > 0) {
+		readinessNotices = append(readinessNotices,
+			"No data contracts linked (Related tables: none); inspect baseline DDL, table ownership/cardinality, column precision, and soft-delete semantics directly",
+		)
+	}
+	if len(unverifiedRulePaths) > 0 {
+		readinessNotices = append(readinessNotices, fmt.Sprintf(
+			"Missing verified_against baseline commit on %s; cross-check against current code",
+			strings.Join(unverifiedRulePaths, ", "),
+		))
+	}
+
 	navHints := []string{}
 	if s.limited || s.code != 0 {
 		if len(s.taskCapabilities) == 0 && len(s.taskContracts) == 0 && len(s.directQuestions) == 0 {
@@ -1376,6 +1439,8 @@ func (s *contextSelection) buildSummary() contextSummary {
 		RelatedRepositories:     sortedKeys(repoSet),
 		Owners:                  sortedKeys(ownerSet),
 		ProvenanceCounts:        provCounts,
+		RuleCoverageSummary:     ruleCoverageSummary,
+		ReadinessNotices:        readinessNotices,
 		OmissionReasons:         omissionReasons,
 		NavigationHints:         navHints,
 	}

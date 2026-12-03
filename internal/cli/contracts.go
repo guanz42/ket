@@ -205,6 +205,23 @@ func (v *validation) validateContracts() {
 		})
 	}
 
+	// Flag projects that register external repositories without declaring any data contracts.
+	hasExternalRepo := false
+	for _, r := range v.cfg.Repositories {
+		if r.Location == "external" {
+			hasExternalRepo = true
+			break
+		}
+	}
+	if hasExternalRepo && len(contractsByID) == 0 {
+		v.diagnose(
+			"KET_CONTRACTS_UNDECLARED",
+			"WARNING",
+			configFile,
+			"project registers external repository/repositories but declares no data contracts; table ownership, cardinality, column precision, and soft-delete semantics are undocumented",
+		)
+	}
+
 	// Flag contracts referenced by impact_rules that have no documented contract file.
 	undocumented := map[string][]string{}
 	for _, rule := range v.cfg.ImpactRules {

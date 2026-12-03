@@ -16,27 +16,51 @@
   ],
   "interacting_capabilities": [],
   "contracts": [],
-  "coverage_check": false,
+  "coverage_check": true,
   "dimensions": {
     "channel": [
       "app",
       "web"
+    ],
+    "subject_state": [
+      "active",
+      "future",
+      "soft_deleted"
     ]
   },
   "scenarios": [
     {
-      "id": "default-case",
+      "id": "active-default",
       "status": "defined",
       "when": {
-        "channel": "*"
+        "channel": "*",
+        "subject_state": "active"
       },
-      "summary": "Describe the expected behavior for this scenario.",
+      "summary": "Describe the expected behavior for active subjects across channels.",
       "sources": [
         {
           "type": "doc",
           "ref": "docs/example-spec.md"
         }
       ]
+    },
+    {
+      "id": "future-pending",
+      "status": "undefined",
+      "when": {
+        "channel": "*",
+        "subject_state": "future"
+      },
+      "summary": "Confirm whether future-effective records participate in eligibility or cleanup."
+    },
+    {
+      "id": "soft-deleted-subject",
+      "status": "undefined",
+      "when": {
+        "channel": "*",
+        "subject_state": "soft_deleted"
+      },
+      "summary": "Confirm how locking and cleanup handle soft-deleted subjects."
     }
   ]
 }

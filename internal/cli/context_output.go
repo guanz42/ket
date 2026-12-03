@@ -175,6 +175,15 @@ func (s *contextSelection) markdownHeader() string {
 		summary.ProvenanceCounts["code_derived"],
 		summary.ProvenanceCounts["ai_draft"],
 	)
+	if summary.RuleCoverageSummary != "" {
+		fmt.Fprintf(&b, "- Rule coverage: %s\n", summary.RuleCoverageSummary)
+	}
+	if len(summary.ReadinessNotices) > 0 {
+		b.WriteString("- Readiness notices:\n")
+		for _, notice := range summary.ReadinessNotices {
+			fmt.Fprintf(&b, "  - %s\n", notice)
+		}
+	}
 	fmt.Fprintf(&b, "- Open questions: %d\n", summary.OpenQuestionCount)
 	if summary.DesignConvergencePrompt != "" {
 		fmt.Fprintf(&b, "  - %s\n", summary.DesignConvergencePrompt)
