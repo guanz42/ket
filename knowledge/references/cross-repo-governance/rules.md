@@ -37,4 +37,4 @@
 ## 来源与未知项
 
 - **权威来源（`written`）：** `docs/spec-v2.md`、`docs/v2-acceptance.md`、`examples/github-actions/README.md`，以及提交 `b9ac207d74a6660735f500dcaaabe2f18019152a`、`da83500237b609482c4ef5a518e48fe56d5ce60f`、`8ac1fe52abdbbf29cd76c425baec8cdc2d59bb2c`、`bfcc528ec2ca5e95d943f4500a6f22aa3323be95`。
-- 核对基线：`main` 提交 `bfcc528ec2ca5e95d943f4500a6f22aa3323be95`（`2026-12-03`）。
+- 核对基线：`main` 提交 `3fe9fef091c4eacf015d7ee2eec8ce5a01a4a29f`（`2026-12-03`）。

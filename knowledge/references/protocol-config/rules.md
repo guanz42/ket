@@ -35,4 +35,4 @@
 ## 来源与未知项
 
 - **权威来源（`written` / `oral_recorded`）：** `docs/spec-v2.md`、`docs/stage-0.md`、`docs/quick-start.md`、提交 `d758e76a5623a31148f73a0b1c42562ef9568b7e`（v2 单协议）与 `bfcc528ec2ca5e95d943f4500a6f22aa3323be95`，以及已答复问题 `Q-002`（`guanz42` 于 `2026-12-03` 确认）。
-- 核对基线：`main` 提交 `bfcc528ec2ca5e95d943f4500a6f22aa3323be95`（`2026-12-03`）。
+- 核对基线：`main` 提交 `3fe9fef091c4eacf015d7ee2eec8ce5a01a4a29f`（`2026-12-03`）。

@@ -5,7 +5,7 @@
   "source_type": "unspecified",
   "source": null,
   "owner": "guanz42",
-  "status": "in_progress",
+  "status": "closed",
   "stages": [
     "design",
     "review"
@@ -25,5 +25,23 @@
     "Q-001",
     "Q-002"
   ],
-  "knowledge_refs": []
+  "knowledge_refs": [],
+  "closure": {
+    "disposition": "updated",
+    "summary": "已按 Q-001 与 Q-002 确认结论完成面向中文用户的嵌入式 Skill、5 类模板、ket task init 脚手架及本仓自举知识文档中文化，沉淀 ADR-004 并回写至 knowledge-lifecycle 与 protocol-config 能力规则，全量 Go 测试与 KET 校验通过。",
+    "knowledge_refs": [
+      {
+        "knowledge_revision": "3fe9fef091c4eacf015d7ee2eec8ce5a01a4a29f",
+        "path": "knowledge/decisions/ADR-004.md"
+      },
+      {
+        "knowledge_revision": "3fe9fef091c4eacf015d7ee2eec8ce5a01a4a29f",
+        "path": "knowledge/references/knowledge-lifecycle/rules.md"
+      },
+      {
+        "knowledge_revision": "3fe9fef091c4eacf015d7ee2eec8ce5a01a4a29f",
+        "path": "knowledge/references/protocol-config/rules.md"
+      }
+    ]
+  }
 }

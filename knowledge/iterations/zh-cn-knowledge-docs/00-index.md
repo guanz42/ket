@@ -29,4 +29,4 @@
 
 ## 已提交更新证据或收尾理由
 
-- 知识回写文件已全部落盘（`ADR-004`、`knowledge-lifecycle/rules.md`、`protocol-config/rules.md`、`Q-001`、`Q-002`），待常规 Git 提交获得目标提交 SHA 后，可按 `00-knowledge-changes.md` 将 `iteration.json` 标记为 `status: "closed"`（`disposition: "updated"`）。
+- 已通过提交 `3fe9fef091c4eacf015d7ee2eec8ce5a01a4a29f` 完成 `knowledge/decisions/ADR-004.md`、`knowledge/references/knowledge-lifecycle/rules.md` 与 `knowledge/references/protocol-config/rules.md` 回写，任务已以 `status: "closed"`（`disposition: "updated"`）收尾（详见 [00-knowledge-changes.md](00-knowledge-changes.md) 与 [iteration.json](iteration.json)）。
