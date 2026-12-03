@@ -17,11 +17,13 @@
 | --- | --- | --- | --- |
 | `authoritative-rules` | `object_provenance=written_or_oral_recorded`, `context_mode=*` | 固定知识提交（`HEAD` 或 `--knowledge-rev`）中已提交的 `recorded` 规则（`written`/`oral_recorded`）与 `accepted` ADR 进入 `AUTHORITATIVE` 分区，其中 `oral_recorded` 规则保留 `answered_by`/`recorded_by` 归属记录。 | `docs/spec-v2.md`、`internal/cli/context.go` |
 | `candidate-rules` | `object_provenance=code_derived_or_ai_draft`, `context_mode=*` | `code_derived` 与 `ai_draft` 对象必须保持 `status: "draft"`；`ket context` 默认仅在 `CANDIDATE` 分区列出引用，仅当 `--format markdown` 且显式传入 `--include-candidates` 时展开其 Markdown 正文。 | `docs/spec-v2.md`、`internal/cli/context.go` |
-| `task-draft-default` | `object_provenance=task_draft`, `context_mode=default_head` | 默认 `ket context --task <slug>` 将长期知识固定在 `HEAD`，并仅将当前任务的工作树草案载入 `TASK_ONLY` 分区；其他任务的工作树草案严格隔离。 | `docs/spec-v2.md`、`internal/cli/context.go` |
-| `task-draft-pinned-only` | `object_provenance=task_draft`, `context_mode=pinned_rev_only` | 显式 `--knowledge-rev <full-SHA>` 仅回放该不可变提交，不包含任何工作树草案，以支持可复现的评审回放。 | `docs/spec-v2.md`、`internal/cli/context.go` |
-| `task-draft-pinned-worktree` | `object_provenance=task_draft`, `context_mode=pinned_rev_with_worktree` | `--knowledge-rev <full-SHA> --include-worktree` 仅将当前任务的工作树草案叠加到固定提交之上，并记录路径与 SHA-256 内容指纹。 | `docs/spec-v2.md`、`internal/cli/context.go` |
+| `task-draft-default` | `object_provenance=task_draft`, `context_mode=default_head` | 默认 `ket context --task <slug>` 将长期知识固定在 `HEAD`，仅将当前任务的工作树草案载入 `TASK_ONLY` 分区，并定向叠加当前任务 `related_questions` 引用且在工作树新建或实质修改的 `Q-ID`（`source_kind: "task_worktree"`、`CANDIDATE` 分区）；其他任务及未关联的工作树 `Q-ID` 严格隔离。 | `docs/spec-v2.md`、`internal/cli/context.go`、Issue #2 |
+| `task-draft-pinned-only` | `object_provenance=task_draft`, `context_mode=pinned_rev_only` | 显式 `--knowledge-rev <full-SHA>` 仅回放该不可变提交，不包含任何工作树任务草案或工作树 `Q-ID`，以支持可复现的评审回放。 | `docs/spec-v2.md`、`internal/cli/context.go` |
+| `task-draft-pinned-worktree` | `object_provenance=task_draft`, `context_mode=pinned_rev_with_worktree` | `--knowledge-rev <full-SHA> --include-worktree` 仅将当前任务的工作树草案及其 `related_questions` 引用的工作树新建/修改 `Q-ID` 叠加到固定提交之上，并记录路径、`task_worktree` 来源与 SHA-256 内容指纹。 | `docs/spec-v2.md`、`internal/cli/context.go`、Issue #2 |
 
 ## 边界与异常
+
+- **工作树 `Q-ID` 叠加与隔离边界（Issue #2）：** 在默认模式及 `--knowledge-rev <SHA> --include-worktree` 模式下，`ket context --task <slug>` 仅按当前任务 `related_questions` 定向读取工作树 `<questions_directory>/<Q-ID>.meta.json`（不扫描同能力下其他未关联的工作树 `Q-ID`）。若 `Q-ID` 在固定提交已存在且 `.meta.json` 与 `.md` 的 SHA-256 均未变化，继续保持 `git_tree` / `VERIFIED`；仅当固定提交缺失或任一文件发生实质修改时才激活工作树版本，采用单条替代（`source_kind: "task_worktree"`、`verification_scope: "worktree"`、`evidence_status: "UNVERIFIED"`、`content_sha256`、`overrides_snapshot`、`snapshot_consistency: "best_effort"`），同时保持 `CANDIDATE` 分区与默认折叠行为，在 `summary.open_questions[]`/`pending_writebacks[]` 补充 `source_kind: "task_worktree"` 并在 Markdown 首屏附加 `[worktree]` 标签。工作树 `Q-ID` 物理隔离于固定提交 `questionsByID`，绝不参与固定提交 ADR/规则的 `lacksOralEvidence()` 或 `recording_source` 权威资格判定；工作树元数据畸形时直接报 `KET_SCHEMA_INVALID`/`KET_QUESTION_INVALID`（不再误报 `missing_question`）。
 
 - **默认中文知识文档生成边界（`Q-001`、`ADR-004`）：** 嵌入式 Skill（`skills/**`）、5 类对象模板（`skills/templates/**`）、`ket task init` 生成的 `00-index.md` / `00-knowledge-changes.md` 及本仓自举知识文档默认面向简体中文用户，同时保留协议字段名、JSON 枚举值、命令行参数与代码标识符原样；`ket context --format markdown` 的协议分区标题/摘要与 CLI 诊断输出保持英文以兼容协议解析与下游自动化。
 - **离线治理未验证降噪边界（`Q-003`、`ADR-005`）：** 离线 `ket validate` 与 `ket context` 在 `result` 中统一报告 `governance_status: "UNVERIFIED"`（Markdown 正文保留 `Governance approval stays UNVERIFIED.` 提示），不再针对每份 `accepted` ADR 逐条发出 `REVIEW_REQUIRED KET_GOVERNANCE_UNVERIFIED` 诊断，使健康的离线检查呈现干净的 `status: "completed"`（`decisions: PASS`）；受保护 PR 门禁（`--governance-baseline`）继续通过 `validatePrerequisiteADR()` 对 `breaking_contract` 前置 ADR 发出 `REVIEW_REQUIRED KET_GOVERNANCE_UNVERIFIED` 进入 `review_items`。
@@ -37,5 +39,5 @@
 
 ## 来源与未知项
 
-- **权威来源（`written` / `oral_recorded`）：** `docs/spec-v2.md`、`docs/agent-integration.md`、提交 `8dddbd9c8d3d6611791090b36220dca8ee5b5c41`、`064efd68951bab12eeb81124fa2cf3e1c10ecfbf`、`bfcc528ec2ca5e95d943f4500a6f22aa3323be95`，以及已答复问题 `Q-001`（`guanz42` 于 `2026-12-03` 确认）与 `Q-003`（`guanz42` 于 `2026-12-03` 确认，`ADR-005`）。
+- **权威来源（`written` / `oral_recorded`）：** `docs/spec-v2.md`、`docs/agent-integration.md`、提交 `8dddbd9c8d3d6611791090b36220dca8ee5b5c41`、`064efd68951bab12eeb81124fa2cf3e1c10ecfbf`、`bfcc528ec2ca5e95d943f4500a6f22aa3323be95`、Issue #2（`guanz42` 于 `2026-12-03` 确认），以及已答复问题 `Q-001`（`guanz42` 于 `2026-12-03` 确认）与 `Q-003`（`guanz42` 于 `2026-12-03` 确认，`ADR-005`）。
 - 核对基线：`main` 提交 `eb221c9654f8b98184111097e6c21443845f1b4d`（`2026-12-03`）。

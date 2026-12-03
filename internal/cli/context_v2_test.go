@@ -820,3 +820,349 @@ func TestV2ContextManyUnrelatedMetaFilesDoNotExhaustDocumentBudget(t *testing.T)
 		}
 	}
 }
+
+func TestV2ContextWorktreeNewAndModifiedQuestions(t *testing.T) {
+	root := setupV2ContextRepo(t)
+
+	testgit.Write(t, root, "knowledge/references/subscription/rules.md", "# Subscription Rules\n\nCOMMITTED RULE BODY.\n")
+	testgit.Write(t, root, "knowledge/references/subscription/rules.meta.json", `{
+  "schema_version": 2,
+  "document": "rules.md",
+  "capability": "subscription",
+  "owners": ["@alice"],
+  "status": "recorded",
+  "provenance": "written",
+  "sources": [{"type": "doc", "ref": "PRD-300"}],
+  "dimensions": {"channel": ["ios", "web"]},
+  "scenarios": [
+    {"id": "ios-grace", "status": "open", "when": {"channel": "ios"}, "question_id": "Q-001"}
+  ]
+}`)
+	// Q-001 starts open in HEAD; later answered in worktree.
+	testgit.Write(t, root, "knowledge/questions/Q-001.md", "# Q-001\n\nCOMMITTED OPEN Q-001 BODY.\n")
+	testgit.Write(t, root, "knowledge/questions/Q-001.meta.json", `{
+  "schema_version": 2,
+  "question_id": "Q-001",
+  "document": "Q-001.md",
+  "capability": "subscription",
+  "status": "open",
+  "raised_by": "@alice",
+  "raised_on": "2026-03-01",
+  "owner": "@alice",
+  "due": "2026-04-15"
+}`)
+	// Q-002 starts open in HEAD and stays untouched in worktree.
+	testgit.Write(t, root, "knowledge/questions/Q-002.md", "# Q-002\n\nCOMMITTED UNTOUCHED Q-002 BODY.\n")
+	testgit.Write(t, root, "knowledge/questions/Q-002.meta.json", `{
+  "schema_version": 2,
+  "question_id": "Q-002",
+  "document": "Q-002.md",
+  "capability": "subscription",
+  "status": "open",
+  "raised_by": "@bob",
+  "raised_on": "2026-03-02",
+  "owner": "@bob",
+  "due": "2026-04-20"
+}`)
+	// Oral product ADR citing Q-001 with no review_evidence: must stay CANDIDATE in HEAD even after Q-001 is answered only in worktree.
+	testgit.Write(t, root, "knowledge/decisions/ADR-020.md", "# ADR-020\n\nORAL PRODUCT ADR BODY.\n")
+	testgit.Write(t, root, "knowledge/decisions/ADR-020.meta.json", `{
+  "schema_version": 2,
+  "decision_id": "ADR-020",
+  "document": "ADR-020.md",
+  "status": "accepted",
+  "decision_kind": "product",
+  "provenance": "oral_recorded",
+  "source_questions": ["Q-001"],
+  "capabilities": ["subscription"],
+  "contracts": [],
+  "review_evidence": [],
+  "supersedes": []
+}`)
+
+	run(t, root, 0, "task", "init", "wt-q-task", "--owner", "@alice", "--json")
+	editJSON(t, root, "knowledge/iterations/wt-q-task/iteration.json", func(rec map[string]any) {
+		rec["related_capabilities"] = []string{"subscription"}
+		rec["related_questions"] = []string{"Q-001", "Q-002"}
+	})
+	run(t, root, 0, "task", "init", "other-q-task", "--owner", "@bob", "--json")
+	baseSHA := commit(t, root, "baseline with committed open questions and task")
+
+	// Worktree updates (uncommitted):
+	// 1. Add new Q-010 and link it in wt-q-task iteration.json and 00-index.md.
+	const q010Body = "# Q-010\n\nWORKTREE NEW Q-010 BODY.\n"
+	testgit.Write(t, root, "knowledge/questions/Q-010.md", q010Body)
+	testgit.Write(t, root, "knowledge/questions/Q-010.meta.json", `{
+  "schema_version": 2,
+  "question_id": "Q-010",
+  "document": "Q-010.md",
+  "capability": "subscription",
+  "status": "open",
+  "raised_by": "@alice",
+  "raised_on": "2026-03-10",
+  "owner": "@alice",
+  "due": "2026-04-25",
+  "interim_assumption": "Use 3-day grace window"
+}`)
+	editJSON(t, root, "knowledge/iterations/wt-q-task/iteration.json", func(rec map[string]any) {
+		rec["related_questions"] = []string{"Q-001", "Q-002", "Q-010"}
+	})
+	testgit.Write(t, root, "knowledge/iterations/wt-q-task/00-index.md", "# wt-q-task\n\nSee [Q-010](../../questions/Q-010.md) and [Q-001](../../questions/Q-001.md).\n")
+
+	// 2. Answer committed Q-001 in worktree (pending writeback).
+	const q001UpdatedBody = "# Q-001\n\nWORKTREE ANSWERED Q-001 BODY.\n"
+	testgit.Write(t, root, "knowledge/questions/Q-001.md", q001UpdatedBody)
+	testgit.Write(t, root, "knowledge/questions/Q-001.meta.json", `{
+  "schema_version": 2,
+  "question_id": "Q-001",
+  "document": "Q-001.md",
+  "capability": "subscription",
+  "status": "answered",
+  "raised_by": "@alice",
+  "raised_on": "2026-03-01",
+  "owner": "@alice",
+  "due": "2026-04-15",
+  "answer": {
+    "summary": "Clamp grace period to UTC midnight",
+    "answered_by": "@pm-lead",
+    "answered_on": "2026-03-11",
+    "channel": "oral",
+    "recorded_by": "@alice",
+    "trace_ref": "sync-2026-03-11"
+  }
+}`)
+
+	// 3. Create unrelated uncommitted Q-011 in the SAME capability (referenced only by other-q-task): must NEVER leak.
+	testgit.Write(t, root, "knowledge/questions/Q-011.md", "# Q-011\n\nUNRELATED WORKTREE Q-011 MUST NOT LEAK.\n")
+	testgit.Write(t, root, "knowledge/questions/Q-011.meta.json", `{
+  "schema_version": 2,
+  "question_id": "Q-011",
+  "document": "Q-011.md",
+  "capability": "subscription",
+  "status": "open",
+  "raised_by": "@bob",
+  "raised_on": "2026-03-10",
+  "owner": "@bob"
+}`)
+	editJSON(t, root, "knowledge/iterations/other-q-task/iteration.json", func(rec map[string]any) {
+		rec["related_capabilities"] = []string{"subscription"}
+		rec["related_questions"] = []string{"Q-011"}
+	})
+
+	q010Sum := sha256.Sum256([]byte(q010Body))
+	wantQ010Hex := hex.EncodeToString(q010Sum[:])
+	q001Sum := sha256.Sum256([]byte(q001UpdatedBody))
+	wantQ001Hex := hex.EncodeToString(q001Sum[:])
+
+	verifyWorktreeOverlay := func(label string, extraArgs ...string) {
+		t.Helper()
+		jsonArgs := append([]string{"context", "--task", "wt-q-task"}, extraArgs...)
+		jsonArgs = append(jsonArgs, "--json")
+		r, raw := run(t, root, 0, jsonArgs...)
+		resultField(t, r, "resolved_revision", baseSHA)
+		resultField(t, r, "snapshot_consistency", "best_effort")
+		resultField(t, r, "discovery_status", "COMPLETE")
+		if hasDiagnostic(r, "KET_EVIDENCE_INCOMPLETE") || hasDiagnostic(r, "KET_LINK_BROKEN") {
+			t.Fatalf("%s: unexpected diagnostics: %+v", label, r.Diagnostics)
+		}
+
+		itemsByPath := map[string][]map[string]any{}
+		for _, rawItem := range r.Result["items"].([]any) {
+			it := rawItem.(map[string]any)
+			p := it["path"].(string)
+			itemsByPath[p] = append(itemsByPath[p], it)
+		}
+
+		// Q-011 must never leak.
+		if _, leaked := itemsByPath["knowledge/questions/Q-011.md"]; leaked || strings.Contains(raw, "Q-011") {
+			t.Fatalf("%s: unrelated worktree Q-011 leaked:\n%s", label, raw)
+		}
+
+		// Q-010: single task_worktree CANDIDATE entry, overrides_snapshot=false.
+		q010Items := itemsByPath["knowledge/questions/Q-010.md"]
+		if len(q010Items) != 1 {
+			t.Fatalf("%s: expected 1 Q-010 item, got %d (%s)", label, len(q010Items), raw)
+		}
+		q010 := q010Items[0]
+		if q010["source_kind"] != "task_worktree" || q010["verification_scope"] != "worktree" || q010["evidence_status"] != "UNVERIFIED" {
+			t.Fatalf("%s: unexpected Q-010 provenance fields: %+v", label, q010)
+		}
+		if q010["revision"] != nil || q010["content_sha256"] != wantQ010Hex || q010["overrides_snapshot"] != false {
+			t.Fatalf("%s: unexpected Q-010 fingerprint/override fields: %+v", label, q010)
+		}
+		if q010["eligibility"] != "CANDIDATE" || q010["eligibility_reason"] != "open_question" {
+			t.Fatalf("%s: unexpected Q-010 eligibility: %+v", label, q010)
+		}
+
+		// Q-001: single replacement task_worktree CANDIDATE entry, overrides_snapshot=true, answered_pending_writeback.
+		q001Items := itemsByPath["knowledge/questions/Q-001.md"]
+		if len(q001Items) != 1 {
+			t.Fatalf("%s: expected single replacement Q-001 item, got %d (%+v)", label, len(q001Items), q001Items)
+		}
+		q001 := q001Items[0]
+		if q001["source_kind"] != "task_worktree" || q001["overrides_snapshot"] != true || q001["content_sha256"] != wantQ001Hex {
+			t.Fatalf("%s: unexpected Q-001 worktree override fields: %+v", label, q001)
+		}
+		if q001["object_status"] != "answered" || q001["eligibility"] != "CANDIDATE" || q001["eligibility_reason"] != "answered_pending_writeback" {
+			t.Fatalf("%s: unexpected Q-001 status/eligibility: %+v", label, q001)
+		}
+
+		// Q-002: untouched committed question stays git_tree VERIFIED without overrides_snapshot.
+		q002Items := itemsByPath["knowledge/questions/Q-002.md"]
+		if len(q002Items) != 1 {
+			t.Fatalf("%s: expected 1 Q-002 item, got %d", label, len(q002Items))
+		}
+		if q002Items[0]["source_kind"] != "git_tree" || q002Items[0]["evidence_status"] != "VERIFIED" || q002Items[0]["overrides_snapshot"] != nil {
+			t.Fatalf("%s: untouched committed Q-002 should remain git_tree VERIFIED: %+v", label, q002Items[0])
+		}
+
+		// ADR-020: must NOT be elevated to AUTHORITATIVE by uncommitted worktree answer on Q-001.
+		adrItems := itemsByPath["knowledge/decisions/ADR-020.md"]
+		if len(adrItems) != 1 || adrItems[0]["eligibility"] != "CANDIDATE" || adrItems[0]["eligibility_reason"] != "missing_oral_decision_evidence" {
+			t.Fatalf("%s: worktree Q-001 answer must not elevate committed oral ADR: %+v", label, adrItems)
+		}
+
+		// Summary counts and source_kind tags.
+		summary := r.Result["summary"].(map[string]any)
+		if summary["open_question_count"] != float64(2) || summary["design_converged"] != false {
+			t.Fatalf("%s: unexpected open question summary: %+v", label, summary)
+		}
+		openByID := map[string]map[string]any{}
+		for _, entry := range summary["open_questions"].([]any) {
+			m := entry.(map[string]any)
+			openByID[m["question_id"].(string)] = m
+		}
+		if openByID["Q-010"]["source_kind"] != "task_worktree" {
+			t.Fatalf("%s: summary open_questions Q-010 missing source_kind=task_worktree: %+v", label, openByID["Q-010"])
+		}
+		if _, hasSource := openByID["Q-002"]["source_kind"]; hasSource {
+			t.Fatalf("%s: untouched committed Q-002 should omit summary source_kind: %+v", label, openByID["Q-002"])
+		}
+		if summary["pending_writeback_count"] != float64(1) {
+			t.Fatalf("%s: pending_writeback_count = %v, want 1", label, summary["pending_writeback_count"])
+		}
+		wb := summary["pending_writebacks"].([]any)[0].(map[string]any)
+		if wb["question_id"] != "Q-001" || wb["source_kind"] != "task_worktree" || wb["provenance"] != "oral_recorded" {
+			t.Fatalf("%s: unexpected pending_writebacks[0]: %+v", label, wb)
+		}
+
+		// Default Markdown: shows [worktree] tags and SHA-256 headers, keeps CANDIDATE bodies collapsed.
+		mdArgs := append([]string{"context", "--task", "wt-q-task"}, extraArgs...)
+		mdArgs = append(mdArgs, "--format", "markdown")
+		_, md := run(t, root, 0, mdArgs...)
+		for _, want := range []string{
+			"Discovery: COMPLETE",
+			"Open questions: 2",
+			"Q-010 [direct] [worktree]",
+			"Q-002 [direct] (subscription)",
+			"Pending writebacks: 1",
+			"Q-001 (subscription) owner=@alice [worktree] [oral_recorded]",
+			wantQ010Hex,
+			wantQ001Hex,
+		} {
+			if !strings.Contains(md, want) {
+				t.Fatalf("%s: markdown missing %q:\n%s", label, want, md)
+			}
+		}
+		for _, forbidden := range []string{
+			"Q-002 [direct] [worktree]",
+			"WORKTREE NEW Q-010 BODY.",
+			"WORKTREE ANSWERED Q-001 BODY.",
+			"Q-011",
+		} {
+			if strings.Contains(md, forbidden) {
+				t.Fatalf("%s: default markdown should not contain %q:\n%s", label, forbidden, md)
+			}
+		}
+
+		// With --include-candidates: expands worktree Q-ID bodies while still isolating Q-011.
+		candArgs := append(mdArgs, "--include-candidates")
+		_, mdCand := run(t, root, 0, candArgs...)
+		for _, want := range []string{"WORKTREE NEW Q-010 BODY.", "WORKTREE ANSWERED Q-001 BODY."} {
+			if !strings.Contains(mdCand, want) {
+				t.Fatalf("%s: --include-candidates missing %q:\n%s", label, want, mdCand)
+			}
+		}
+		if strings.Contains(mdCand, "Q-011") {
+			t.Fatalf("%s: --include-candidates leaked Q-011:\n%s", label, mdCand)
+		}
+	}
+
+	// 1. Default mode (HEAD + current task worktree).
+	verifyWorktreeOverlay("default mode")
+
+	// 2. Explicit --knowledge-rev WITH --include-worktree.
+	verifyWorktreeOverlay("pinned + include-worktree", "--knowledge-rev", baseSHA, "--include-worktree")
+
+	// 3. Explicit --knowledge-rev WITHOUT --include-worktree must replay immutable commit only.
+	rFixed, rawFixed := run(t, root, 0, "context", "--task", "wt-q-task", "--knowledge-rev", baseSHA, "--json")
+	resultField(t, rFixed, "snapshot_consistency", "fixed_git_commits")
+	resultField(t, rFixed, "discovery_status", "COMPLETE")
+	if strings.Contains(rawFixed, "task_worktree") || strings.Contains(rawFixed, "Q-010") || strings.Contains(rawFixed, "Q-011") {
+		t.Fatalf("pinned --knowledge-rev leaked worktree question data:\n%s", rawFixed)
+	}
+	fixedSummary := rFixed.Result["summary"].(map[string]any)
+	if fixedSummary["open_question_count"] != float64(2) || fixedSummary["pending_writeback_count"] != float64(0) {
+		t.Fatalf("pinned --knowledge-rev should see committed open Q-001 and Q-002 only: %+v", fixedSummary)
+	}
+	_, mdFixed := run(t, root, 0, "context", "--task", "wt-q-task", "--knowledge-rev", baseSHA, "--format", "markdown")
+	if strings.Contains(mdFixed, "[worktree]") || strings.Contains(mdFixed, "Q-010") {
+		t.Fatalf("pinned markdown leaked worktree marker or Q-010:\n%s", mdFixed)
+	}
+}
+
+func TestV2ContextWorktreeQuestionBodyEditAndInvalidMeta(t *testing.T) {
+	root := setupV2ContextRepo(t)
+
+	testgit.Write(t, root, "knowledge/questions/Q-001.md", "# Q-001\n\nCOMMITTED BODY.\n")
+	testgit.Write(t, root, "knowledge/questions/Q-001.meta.json", `{
+  "schema_version": 2,
+  "question_id": "Q-001",
+  "document": "Q-001.md",
+  "capability": "subscription",
+  "status": "open",
+  "raised_by": "@alice",
+  "raised_on": "2026-03-01",
+  "owner": "@alice"
+}`)
+	run(t, root, 0, "task", "init", "body-edit-task", "--json")
+	editJSON(t, root, "knowledge/iterations/body-edit-task/iteration.json", func(rec map[string]any) {
+		rec["related_questions"] = []string{"Q-001"}
+	})
+	commit(t, root, "baseline for body edit test")
+
+	// 1. Editing only Q-001.md (keeping Q-001.meta.json unchanged) still activates task_worktree override.
+	const editedBody = "# Q-001\n\nEDITED BODY ONLY.\n"
+	testgit.Write(t, root, "knowledge/questions/Q-001.md", editedBody)
+	sum := sha256.Sum256([]byte(editedBody))
+	wantHex := hex.EncodeToString(sum[:])
+
+	r, raw := run(t, root, 0, "context", "--task", "body-edit-task", "--json")
+	resultField(t, r, "discovery_status", "COMPLETE")
+	found := false
+	for _, rawItem := range r.Result["items"].([]any) {
+		it := rawItem.(map[string]any)
+		if it["path"] == "knowledge/questions/Q-001.md" {
+			found = true
+			if it["source_kind"] != "task_worktree" || it["overrides_snapshot"] != true || it["content_sha256"] != wantHex {
+				t.Fatalf("expected task_worktree override on body-only edit, got %+v", it)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("missing Q-001 item:\n%s", raw)
+	}
+
+	// 2. Malformed worktree Q-099.meta.json fails loud with KET_SCHEMA_INVALID and does not emit misleading missing_question.
+	testgit.Write(t, root, "knowledge/questions/Q-099.md", "# Q-099\n")
+	testgit.Write(t, root, "knowledge/questions/Q-099.meta.json", `{"schema_version": 2, "question_id": "Q-099"`)
+	editJSON(t, root, "knowledge/iterations/body-edit-task/iteration.json", func(rec map[string]any) {
+		rec["related_questions"] = []string{"Q-001", "Q-099"}
+	})
+	rBad, rawBad := run(t, root, 1, "context", "--task", "body-edit-task", "--json")
+	resultField(t, rBad, "discovery_status", "LIMITED")
+	expectDiagnostic(t, rBad, "KET_SCHEMA_INVALID")
+	if strings.Contains(rawBad, "missing_question") {
+		t.Fatalf("malformed worktree question should not also report missing_question:\n%s", rawBad)
+	}
+}

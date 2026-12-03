@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"ket/internal/snapshot"
-	"ket/schemas/v2"
+	v2 "ket/schemas/v2"
 )
 
 const (
@@ -89,64 +89,70 @@ type contextRead struct {
 
 type contextSelection struct {
 	*invocation
-	project           *project
-	fixed             *contextSource
-	draft             *contextSource
-	pinned            string
-	consistent        string
-	taskRecords       []taskRecord
-	taskCapabilities  map[string]bool
-	taskContracts     map[string]bool
-	directQuestions   map[string]bool
-	decisionsByPath   map[string]decision
-	rulesByPath       map[string]capabilityRule
-	rulesByCap        map[string][]capabilityRule
-	contractsByID     map[string]dataContract
-	contractsByPath   map[string]dataContract
-	questionsByID     map[string]questionRecord
-	questionsByPath   map[string]questionRecord
-	loadedRules       bool
-	loadedContracts   bool
-	loadedQuestions   bool
-	selectedRules     map[string]capabilityRule
-	selectedContracts map[string]dataContract
-	selectedQuestions map[string]questionRecord
-	items             []*contextItem
-	byKey             map[contextKey]*contextItem
-	considered        map[contextKey]bool
-	reads             map[snapshot.SnapshotReader]map[string]contextRead
-	queue             []contextSeed
-	taskDocuments     []contextSeed
-	graph             map[string][]string
-	omitted           []referenceIssue
-	unresolved        []referenceIssue
-	external          []externalReference
-	skipped           map[string]bool
-	omittedCount      int
-	readBytes         int
-	documentCount     int
-	metaReadBytes     int
-	metaFileCount     int
-	limited           bool
+	project              *project
+	fixed                *contextSource
+	draft                *contextSource
+	pinned               string
+	consistent           string
+	taskRecords          []taskRecord
+	taskCapabilities     map[string]bool
+	taskContracts        map[string]bool
+	directQuestions      map[string]bool
+	decisionsByPath      map[string]decision
+	rulesByPath          map[string]capabilityRule
+	rulesByCap           map[string][]capabilityRule
+	contractsByID        map[string]dataContract
+	contractsByPath      map[string]dataContract
+	questionsByID        map[string]questionRecord
+	questionsByPath      map[string]questionRecord
+	draftQuestionsByID   map[string]questionRecord
+	draftQuestionsByPath map[string]questionRecord
+	questionSourceByID   map[string]string
+	loadedRules          bool
+	loadedContracts      bool
+	loadedQuestions      bool
+	selectedRules        map[string]capabilityRule
+	selectedContracts    map[string]dataContract
+	selectedQuestions    map[string]questionRecord
+	items                []*contextItem
+	byKey                map[contextKey]*contextItem
+	considered           map[contextKey]bool
+	reads                map[snapshot.SnapshotReader]map[string]contextRead
+	queue                []contextSeed
+	taskDocuments        []contextSeed
+	graph                map[string][]string
+	omitted              []referenceIssue
+	unresolved           []referenceIssue
+	external             []externalReference
+	skipped              map[string]bool
+	omittedCount         int
+	readBytes            int
+	documentCount        int
+	metaReadBytes        int
+	metaFileCount        int
+	limited              bool
 }
 
 func newContextSelection(a *invocation, p *project) contextSelection {
 	return contextSelection{
 		invocation: a, project: p,
-		consistent:        "fixed_git_commits",
-		taskCapabilities:  map[string]bool{},
-		taskContracts:     map[string]bool{},
-		directQuestions:   map[string]bool{},
-		rulesByPath:       map[string]capabilityRule{},
-		rulesByCap:        map[string][]capabilityRule{},
-		contractsByID:     map[string]dataContract{},
-		contractsByPath:   map[string]dataContract{},
-		questionsByID:     map[string]questionRecord{},
-		questionsByPath:   map[string]questionRecord{},
-		selectedRules:     map[string]capabilityRule{},
-		selectedContracts: map[string]dataContract{},
-		selectedQuestions: map[string]questionRecord{},
-		items:             []*contextItem{}, byKey: map[contextKey]*contextItem{},
+		consistent:           "fixed_git_commits",
+		taskCapabilities:     map[string]bool{},
+		taskContracts:        map[string]bool{},
+		directQuestions:      map[string]bool{},
+		rulesByPath:          map[string]capabilityRule{},
+		rulesByCap:           map[string][]capabilityRule{},
+		contractsByID:        map[string]dataContract{},
+		contractsByPath:      map[string]dataContract{},
+		questionsByID:        map[string]questionRecord{},
+		questionsByPath:      map[string]questionRecord{},
+		draftQuestionsByID:   map[string]questionRecord{},
+		draftQuestionsByPath: map[string]questionRecord{},
+		questionSourceByID:   map[string]string{},
+		selectedRules:        map[string]capabilityRule{},
+		selectedContracts:    map[string]dataContract{},
+		selectedQuestions:    map[string]questionRecord{},
+		items:                []*contextItem{}, byKey: map[contextKey]*contextItem{},
 		considered: map[contextKey]bool{},
 		reads:      map[snapshot.SnapshotReader]map[string]contextRead{}, queue: []contextSeed{},
 		taskDocuments: []contextSeed{},
@@ -185,6 +191,7 @@ func (a *invocation) taskContext() {
 	links := slices.Clone(s.queue[initial:])
 	s.queue = s.queue[:0]
 	s.seedRelated(records)
+	s.rebindDraftQuestionLinks(links)
 	s.queue = append(s.queue, s.taskDocuments...)
 	s.queue = append(s.queue, links...)
 	for i := 0; i < len(s.queue); i++ {
@@ -287,11 +294,13 @@ func (s *contextSelection) seedRelated(records []taskRecord) {
 	s.taskContracts = contracts
 	s.directQuestions = questions
 
+	var draftQuestionFailed map[string]bool
 	hasAnyInput := len(capabilities)+len(contracts)+len(questions)+len(refs) > 0
 	if hasAnyInput {
 		s.loadContextRules()
 		s.loadContextContracts()
 		s.loadContextQuestions()
+		draftQuestionFailed = s.loadDraftTaskQuestions(sortedKeys(questions))
 		s.loadDecisions()
 	}
 
@@ -352,7 +361,15 @@ func (s *contextSelection) seedRelated(records []taskRecord) {
 
 	// Related questions: explicit related_questions, rule scenario questions, and capability questions.
 	for _, qid := range sortedKeys(questions) {
-		if q, ok := s.questionsByID[qid]; ok {
+		if q, ok := s.draftQuestionsByID[qid]; ok {
+			s.consistent = "best_effort"
+			s.queue = append(s.queue, contextSeed{
+				path: q.Path, reason: "task_question", scope: q.Capability, source: s.draft, explicit: true,
+			})
+			resolvedAny = true
+		} else if draftQuestionFailed[qid] {
+			s.limited = true
+		} else if q, ok := s.questionsByID[qid]; ok {
 			s.queue = append(s.queue, contextSeed{
 				path: q.Path, reason: "task_question", scope: q.Capability, source: s.fixed, explicit: true,
 			})
@@ -367,13 +384,25 @@ func (s *contextSelection) seedRelated(records []taskRecord) {
 		}
 	}
 	for _, qid := range sortedKeys(scenarioQuestions) {
-		if q, ok := s.questionsByID[qid]; ok {
+		if q, ok := s.draftQuestionsByID[qid]; ok {
+			s.queue = append(s.queue, contextSeed{
+				path: q.Path, reason: "rule_scenario_question", scope: scenarioQuestions[qid], source: s.draft, explicit: true,
+			})
+		} else if q, ok := s.questionsByID[qid]; ok {
 			s.queue = append(s.queue, contextSeed{
 				path: q.Path, reason: "rule_scenario_question", scope: scenarioQuestions[qid], source: s.fixed, explicit: true,
 			})
 		}
 	}
 	for _, qid := range sortedKeys(s.questionsByID) {
+		if q, overridden := s.draftQuestionsByID[qid]; overridden {
+			if capabilities[q.Capability] && q.Status != "dropped" {
+				s.queue = append(s.queue, contextSeed{
+					path: q.Path, reason: "capability_question", scope: q.Capability, source: s.draft, explicit: true,
+				})
+			}
+			continue
+		}
 		q := s.questionsByID[qid]
 		if capabilities[q.Capability] && q.Status != "dropped" {
 			s.queue = append(s.queue, contextSeed{
@@ -613,6 +642,119 @@ func (s *contextSelection) loadContextQuestions() {
 	})
 }
 
+func (s *contextSelection) loadDraftTaskQuestions(directIDs []string) map[string]bool {
+	failed := map[string]bool{}
+	if s.draft == nil || len(directIDs) == 0 {
+		return failed
+	}
+	dir := s.draft.cfg.Knowledge.Questions
+	for _, qid := range directIDs {
+		metaPath := path.Join(dir, qid+".meta.json")
+		if s.draft.cfg.historical(metaPath) {
+			continue
+		}
+		entry, err := s.draft.reader.Stat(s, metaPath)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			s.readProblem(metaPath, err)
+			failed[qid] = true
+			continue
+		}
+		if entry.Kind != snapshot.File {
+			s.problem(1, "KET_PATH_UNSAFE", metaPath, fmt.Errorf("expected question metadata file, found %s", entry.Kind))
+			failed[qid] = true
+			continue
+		}
+		data, err := s.readMeta(s.draft.reader, metaPath)
+		if err != nil {
+			if !errors.Is(err, errContextLimit) {
+				s.readProblem(metaPath, err)
+			}
+			failed[qid] = true
+			continue
+		}
+		if fixedQ, hasFixed := s.questionsByID[qid]; hasFixed && s.sameQuestionSnapshot(fixedQ, metaPath, data) {
+			continue
+		}
+		var item questionRecord
+		if err := s.decode(v2.Question, data.Bytes, &item); err != nil {
+			s.schemaError(1, "KET_SCHEMA_INVALID", metaPath, err)
+			failed[qid] = true
+			continue
+		}
+		expectedDoc := qid + ".md"
+		docPath := path.Join(path.Dir(metaPath), item.Document)
+		if item.ID != qid || item.Document != expectedDoc || !safeDocument(docPath) {
+			s.problem(1, "KET_QUESTION_INVALID", metaPath, fmt.Errorf("question metadata %q must match %q and %q", metaPath, qid, expectedDoc))
+			failed[qid] = true
+			continue
+		}
+		item.Metadata = metaPath
+		item.Path = docPath
+		s.draftQuestionsByID[item.ID] = item
+		s.draftQuestionsByPath[docPath] = item
+	}
+	return failed
+}
+
+func (s *contextSelection) sameQuestionSnapshot(fixedQ questionRecord, draftMetaPath string, draftMeta snapshot.Content) bool {
+	if s.fixed == nil || fixedQ.Metadata != draftMetaPath {
+		return false
+	}
+	fixedMeta, err := s.readMeta(s.fixed.reader, fixedQ.Metadata)
+	if err != nil || fixedMeta.SHA256 != draftMeta.SHA256 {
+		return false
+	}
+	draftDocPath := path.Join(path.Dir(draftMetaPath), fixedQ.Document)
+	fixedDoc, errFixed := s.readMeta(s.fixed.reader, fixedQ.Path)
+	draftDoc, errDraft := s.readMeta(s.draft.reader, draftDocPath)
+	return errFixed == nil && errDraft == nil && fixedDoc.SHA256 == draftDoc.SHA256
+}
+
+func (s *contextSelection) rebindDraftQuestionLinks(links []contextSeed) {
+	if s.draft == nil || len(s.draftQuestionsByPath) == 0 {
+		return
+	}
+	rebound := map[string]string{}
+	fixedSource := ""
+	if s.fixed != nil {
+		fixedSource = s.fixed.reader.Identity().Source
+	}
+	for i := range links {
+		if links[i].reason != "linked_document" {
+			continue
+		}
+		if _, ok := s.draftQuestionsByPath[links[i].path]; ok {
+			links[i].source = s.draft
+			if fixedSource != "" {
+				rebound[links[i].path+"\x00"+fixedSource] = links[i].path + "\x00task_worktree"
+			}
+		}
+	}
+	if len(rebound) == 0 {
+		return
+	}
+	for from, targets := range s.graph {
+		for i, to := range targets {
+			if replacement, ok := rebound[to]; ok {
+				targets[i] = replacement
+			}
+		}
+		s.graph[from] = targets
+	}
+}
+
+func (s *contextSelection) questionByPath(source *contextSource, p string) (questionRecord, bool) {
+	if source != nil && source.task {
+		q, ok := s.draftQuestionsByPath[p]
+		return q, ok
+	}
+	q, ok := s.questionsByPath[p]
+	return q, ok
+}
+
 func (s *contextSelection) scope(seed contextSeed) (category string, historical bool, err error) {
 	name, cfg := seed.path, seed.source.cfg
 	taskDir := path.Join(cfg.Knowledge.Tasks, s.task)
@@ -730,8 +872,11 @@ func (s *contextSelection) selectItem(seed contextSeed) {
 			}
 		}
 	case "question":
-		if q, ok := s.questionsByPath[seed.path]; ok {
+		if q, ok := s.questionByPath(seed.source, seed.path); ok {
 			s.selectedQuestions[q.ID] = q
+			if seed.source.task {
+				s.questionSourceByID[q.ID] = "task_worktree"
+			}
 			item.ObjectID = q.ID
 			item.ObjectStatus = q.Status
 			item.Owners = []string{q.Owner}
@@ -828,6 +973,10 @@ func (s *contextSelection) expand(seed contextSeed, item *contextItem) {
 		taskDir := path.Join(seed.source.cfg.Knowledge.Tasks, s.task)
 		if item.Category == "task" && inside(link.Path, taskDir) {
 			dst.source, dst.reason = seed.source, "task_link"
+		} else if s.draft != nil {
+			if _, ok := s.draftQuestionsByPath[link.Path]; ok {
+				dst.source = s.draft
+			}
 		}
 		if dst.source == nil {
 			s.limited = true
@@ -915,7 +1064,11 @@ func (s *contextSelection) classifyEligibility(item *contextItem) {
 			item.EligibilityWhy = candidateReason(dec.Status, dec.Provenance, "decision")
 		}
 	case "question":
-		item.EligibilityWhy = questionEligibilityReason(s.questionsByPath, item.Path)
+		if item.SourceKind == "task_worktree" {
+			item.EligibilityWhy = questionEligibilityReason(s.draftQuestionsByPath, item.Path)
+		} else {
+			item.EligibilityWhy = questionEligibilityReason(s.questionsByPath, item.Path)
+		}
 	case "entrypoint", "capability_index":
 		item.EligibilityWhy = "navigation_document"
 	default:
@@ -1089,6 +1242,7 @@ type summaryOpenQuestion struct {
 	AskedTo           string `json:"asked_to,omitempty"`
 	Direct            bool   `json:"direct_task_link"`
 	InterimAssumption string `json:"interim_assumption,omitempty"`
+	SourceKind        string `json:"source_kind,omitempty"`
 	Path              string `json:"path"`
 }
 
@@ -1103,6 +1257,7 @@ type summaryWritebackItem struct {
 	RecordedBy string `json:"recorded_by"`
 	TraceRef   string `json:"trace_ref,omitempty"`
 	Provenance string `json:"provenance,omitempty"`
+	SourceKind string `json:"source_kind,omitempty"`
 	Path       string `json:"path"`
 }
 
@@ -1156,6 +1311,7 @@ func (s *contextSelection) buildSummary() contextSummary {
 	pendingWritebacks := []summaryWritebackItem{}
 	for _, qid := range sortedKeys(s.selectedQuestions) {
 		q := s.selectedQuestions[qid]
+		sourceKind := s.questionSourceByID[q.ID]
 		switch q.Status {
 		case "open":
 			direct := s.directQuestions[q.ID]
@@ -1167,6 +1323,7 @@ func (s *contextSelection) buildSummary() contextSummary {
 				AskedTo:           q.AskedTo,
 				Direct:            direct,
 				InterimAssumption: q.InterimAssumption,
+				SourceKind:        sourceKind,
 				Path:              q.Path,
 			})
 			if direct {
@@ -1189,6 +1346,7 @@ func (s *contextSelection) buildSummary() contextSummary {
 					RecordedBy: q.Answer.RecordedBy,
 					TraceRef:   q.Answer.TraceRef,
 					Provenance: prov,
+					SourceKind: sourceKind,
 					Path:       q.Path,
 				})
 			}

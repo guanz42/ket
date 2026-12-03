@@ -192,7 +192,10 @@ func (s *contextSelection) markdownHeader() string {
 	for _, q := range summary.OpenQuestions {
 		tag := ""
 		if q.Direct {
-			tag = " [direct]"
+			tag += " [direct]"
+		}
+		if q.SourceKind == "task_worktree" {
+			tag += " [worktree]"
 		}
 		line := fmt.Sprintf("  - %s%s (%s) owner=%s", q.ID, tag, q.Capability, q.Owner)
 		if q.Due != "" {
@@ -205,12 +208,15 @@ func (s *contextSelection) markdownHeader() string {
 	}
 	fmt.Fprintf(&b, "- Pending writebacks: %d\n", summary.PendingWritebackCount)
 	for _, wb := range summary.PendingWritebacks {
-		provTag := ""
+		tags := ""
+		if wb.SourceKind == "task_worktree" {
+			tags += " [worktree]"
+		}
 		if wb.Provenance != "" {
-			provTag = " [" + wb.Provenance + "]"
+			tags += " [" + wb.Provenance + "]"
 		}
 		line := fmt.Sprintf("  - %s (%s) owner=%s%s answered_by=%s on %s via %s (recorded_by=%s",
-			wb.ID, wb.Capability, wb.Owner, provTag, wb.AnsweredBy, wb.AnsweredOn, wb.Channel, wb.RecordedBy)
+			wb.ID, wb.Capability, wb.Owner, tags, wb.AnsweredBy, wb.AnsweredOn, wb.Channel, wb.RecordedBy)
 		if wb.TraceRef != "" {
 			line += ", trace=" + wb.TraceRef
 		}
