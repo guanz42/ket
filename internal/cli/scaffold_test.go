@@ -1,0 +1,447 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"ket/internal/testgit"
+	"ket/schemas/v2"
+)
+
+func setupScaffoldProject(t *testing.T, multiRepo bool) string {
+	t.Helper()
+	root := testgit.Init(t, "sha1")
+	temporaryConfig(t, t.TempDir())
+	run(t, root, 0, "setup", "--yes")
+
+	repos := []map[string]any{
+		{"id": "main", "role": "service", "location": "self"},
+	}
+	if multiRepo {
+		repos = append(repos, map[string]any{"id": "billing", "role": "service", "location": "external"})
+	}
+	cfg := map[string]any{
+		"schema_version": 2,
+		"project":        map[string]any{"id": "demo"},
+		"knowledge": map[string]any{
+			"task_directory":       "knowledge/iterations",
+			"references_directory": "knowledge/references",
+			"decisions_directory":  "knowledge/decisions",
+			"questions_directory":  "knowledge/questions",
+			"contracts_directory":  "knowledge/contracts/data",
+			"archive_directory":    "knowledge/archive",
+			"entrypoints": []string{
+				"SKILL.md",
+				"knowledge/SKILL.md",
+				"development/SKILL.md",
+				"review/SKILL.md",
+			},
+		},
+		"capabilities": []map[string]any{
+			{"id": "billing", "owners": []string{"@alice"}, "description": "Billing rules"},
+			{"id": "auth", "owners": []string{"@bob"}, "description": "Auth rules"},
+		},
+		"repositories": repos,
+		"impact_rules": []any{},
+		"stages": map[string]any{
+			"design": "01-design.md",
+			"review": "02-review.md",
+		},
+		"policy": map[string]any{},
+	}
+	raw, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	testgit.Write(t, root, "ket.json", string(raw)+"\n")
+	testgit.Write(t, root, "knowledge/references/billing/index.md", "# billing\n\n[rules](rules.md)\n")
+	testgit.Write(t, root, "knowledge/references/billing/rules.md", "# Billing Rules\n")
+	testgit.Write(t, root, "knowledge/references/billing/rules.meta.json", `{
+  "schema_version": 2,
+  "document": "rules.md",
+  "capability": "billing",
+  "owners": ["@alice"],
+  "status": "recorded",
+  "provenance": "written",
+  "sources": [{"type": "doc", "ref": "docs/billing.md"}],
+  "coverage_check": true,
+  "dimensions": {
+    "plan": ["standard"],
+    "cycle": ["monthly"]
+  },
+  "scenarios": [
+    {
+      "id": "standard-monthly",
+      "status": "defined",
+      "when": {"plan": "standard", "cycle": "monthly"},
+      "sources": [{"type": "doc", "ref": "docs/billing.md"}]
+    }
+  ]
+}
+`)
+	testgit.Write(t, root, "knowledge/references/auth/index.md", "# auth\n")
+	testgit.Write(t, root, "knowledge/contracts/data/orders.md", "# orders\n")
+	testgit.Write(t, root, "knowledge/contracts/data/orders.meta.json", `{
+  "schema_version": 2,
+  "contract_id": "orders",
+  "document": "orders.md",
+  "kind": "data_table",
+  "status": "recorded",
+  "provenance": "written",
+  "tables": [{"name": "orders"}],
+  "owner_repository": "main",
+  "owners": ["@alice"],
+  "declared_writers": [{"repository_id": "main"}],
+  "declared_readers": [{"repository_id": "main"}],
+  "capabilities": ["billing"],
+  "change_rules": "Notify billing owners"
+}
+`)
+	testgit.Write(t, root, "knowledge/questions/Q-001.md", "# Q-001: Existing\n")
+	testgit.Write(t, root, "knowledge/questions/Q-001.meta.json", `{
+  "schema_version": 2,
+  "question_id": "Q-001",
+  "document": "Q-001.md",
+  "capability": "billing",
+  "status": "open",
+  "raised_by": "@alice",
+  "raised_on": "2026-12-01",
+  "owner": "@alice"
+}
+`)
+	testgit.Write(t, root, "knowledge/decisions/ADR-001.md", "# ADR-001: Existing\n")
+	testgit.Write(t, root, "knowledge/decisions/ADR-001.meta.json", `{
+  "schema_version": 2,
+  "decision_id": "ADR-001",
+  "document": "ADR-001.md",
+  "status": "accepted",
+  "decision_kind": "technical",
+  "provenance": "written",
+  "capabilities": ["billing"],
+  "contracts": [],
+  "review_evidence": [{"system": "git-pr", "reference": "PR-1"}],
+  "supersedes": []
+}
+`)
+	commit(t, root, "initial scaffold fixture")
+	return root
+}
+
+func TestTaskInitTemplateReuseAndShortcutFlags(t *testing.T) {
+	t.Run("single repo auto-fills repositories, validates shortcut flags, and prefers worktree templates", func(t *testing.T) {
+		root := setupScaffoldProject(t, false)
+		testgit.Write(t, root, "knowledge/templates/task/00-index.md",
+			"# Custom <task-slug>\n\n[知识变更记录](00-knowledge-changes.md)\n\nSlug: `example-task`\nCaps: `example-capability`\n")
+		testgit.Write(t, root, "knowledge/templates/task/00-knowledge-changes.md",
+			"# Custom Changes\n\nCustom worktree template body.\n")
+
+		r, _ := run(t, root, 0,
+			"task", "init", "billing-renewal",
+			"--title", "Billing renewal",
+			"--source-type", "product",
+			"--source", "https://example.invalid/issues/9",
+			"--owner", "@alice",
+			"--stages", "design,review",
+			"--capability", "billing,auth",
+			"--capability", "billing",
+			"--contract", "orders",
+			"--question", "Q-001",
+			"--json",
+		)
+		iter := r.Result["iteration"].(map[string]any)
+		repos := iter["repositories"].([]any)
+		if len(repos) != 1 || repos[0].(map[string]any)["id"] != "main" {
+			t.Fatalf("repositories = %#v, want [{id: main}]", repos)
+		}
+		if got := stringSliceField(t, iter, "related_capabilities"); !slices.Equal(got, []string{"billing", "auth"}) {
+			t.Fatalf("related_capabilities = %v, want [billing auth]", got)
+		}
+		if got := stringSliceField(t, iter, "related_contracts"); !slices.Equal(got, []string{"orders"}) {
+			t.Fatalf("related_contracts = %v, want [orders]", got)
+		}
+		if got := stringSliceField(t, iter, "related_questions"); !slices.Equal(got, []string{"Q-001"}) {
+			t.Fatalf("related_questions = %v, want [Q-001]", got)
+		}
+
+		indexRaw, err := os.ReadFile(filepath.Join(root, "knowledge/iterations/billing-renewal/00-index.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		indexText := string(indexRaw)
+		for _, want := range []string{"# Custom billing-renewal", "Slug: `billing-renewal`", "Caps: `billing`、`auth`"} {
+			if !strings.Contains(indexText, want) {
+				t.Fatalf("00-index.md missing %q:\n%s", want, indexText)
+			}
+		}
+		changesRaw, err := os.ReadFile(filepath.Join(root, "knowledge/iterations/billing-renewal/00-knowledge-changes.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(changesRaw), "Custom worktree template body.") {
+			t.Fatalf("expected custom worktree 00-knowledge-changes.md, got:\n%s", changesRaw)
+		}
+
+		val, _ := run(t, root, 0, "validate", "--task", "billing-renewal", "--json")
+		if val.Status != "completed" {
+			t.Fatalf("validate status = %q, diagnostics = %+v", val.Status, val.Diagnostics)
+		}
+	})
+
+	t.Run("falls back to embedded templates when worktree templates are absent", func(t *testing.T) {
+		root := setupScaffoldProject(t, false)
+		if err := os.RemoveAll(filepath.Join(root, "knowledge/templates/task")); err != nil {
+			t.Fatal(err)
+		}
+		run(t, root, 0, "task", "init", "fallback-task", "--capability", "billing", "--question", "Q-001", "--source", "ISSUE-42", "--json")
+		indexRaw, err := os.ReadFile(filepath.Join(root, "knowledge/iterations/fallback-task/00-index.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		indexText := string(indexRaw)
+		if strings.Contains(indexText, "<task-slug>") || strings.Contains(indexText, "example-task") || strings.Contains(indexText, "example-capability") {
+			t.Fatalf("embedded template placeholders left unreplaced:\n%s", indexText)
+		}
+		for _, want := range []string{"# fallback-task", "`billing`", "`Q-001`", "ISSUE-42"} {
+			if !strings.Contains(indexText, want) {
+				t.Fatalf("00-index.md missing %q:\n%s", want, indexText)
+			}
+		}
+		val, _ := run(t, root, 0, "validate", "--task", "fallback-task", "--json")
+		if val.Status != "completed" {
+			t.Fatalf("validate failed on embedded fallback: %+v", val.Diagnostics)
+		}
+	})
+
+	t.Run("multi-repo keeps repositories empty unless --repo passed and validates inputs", func(t *testing.T) {
+		root := setupScaffoldProject(t, true)
+		r, _ := run(t, root, 0, "task", "init", "multi-empty", "--json")
+		repos := r.Result["iteration"].(map[string]any)["repositories"].([]any)
+		if len(repos) != 0 {
+			t.Fatalf("expected empty repositories in multi-repo project without --repo, got %#v", repos)
+		}
+
+		r2, _ := run(t, root, 0, "task", "init", "multi-explicit", "--repo", "billing,main", "--json")
+		repos2 := r2.Result["iteration"].(map[string]any)["repositories"].([]any)
+		if len(repos2) != 2 || repos2[0].(map[string]any)["id"] != "billing" || repos2[1].(map[string]any)["id"] != "main" {
+			t.Fatalf("repositories = %#v, want [billing main]", repos2)
+		}
+
+		// Invalid flag syntax -> exit 2
+		run(t, root, 2, "task", "init", "bad-q", "--question", "NOT-A-Q", "--json")
+		run(t, root, 2, "task", "init", "bad-cap", "--capability", "bad cap", "--json")
+		// Unknown declared / missing objects -> exit 1
+		rRepo, _ := run(t, root, 1, "task", "init", "unknown-repo", "--repo", "ghost", "--json")
+		if !hasDiagnostic(rRepo, "KET_REPOSITORY_UNKNOWN") {
+			t.Fatalf("expected KET_REPOSITORY_UNKNOWN, got %+v", rRepo.Diagnostics)
+		}
+		rCap, _ := run(t, root, 1, "task", "init", "unknown-cap", "--capability", "ghost", "--json")
+		if !hasDiagnostic(rCap, "KET_TASK_METADATA_INVALID") {
+			t.Fatalf("expected KET_TASK_METADATA_INVALID, got %+v", rCap.Diagnostics)
+		}
+		rContract, _ := run(t, root, 1, "task", "init", "missing-contract", "--contract", "ghost", "--json")
+		if !hasDiagnostic(rContract, "KET_TASK_METADATA_INVALID") {
+			t.Fatalf("expected KET_TASK_METADATA_INVALID, got %+v", rContract.Diagnostics)
+		}
+		rQ, _ := run(t, root, 1, "task", "init", "missing-q", "--question", "Q-999", "--json")
+		if !hasDiagnostic(rQ, "KET_QUESTION_NOT_FOUND") {
+			t.Fatalf("expected KET_QUESTION_NOT_FOUND, got %+v", rQ.Diagnostics)
+		}
+	})
+}
+
+func TestQuestionInitScaffoldingAndConcurrency(t *testing.T) {
+	t.Run("allocates next ID across HEAD and worktree, skips orphan md, and keeps iteration.json unmodified", func(t *testing.T) {
+		root := setupScaffoldProject(t, false)
+		run(t, root, 0, "task", "init", "q-task", "--capability", "billing", "--json")
+		iterPath := filepath.Join(root, "knowledge/iterations/q-task/iteration.json")
+		iterBefore, err := os.ReadFile(iterPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Orphan Q-002.md in worktree (no meta): allocation scans both .md and .meta.json so next is Q-003.
+		testgit.Write(t, root, "knowledge/questions/Q-002.md", "# orphan\n")
+
+		r, _ := run(t, root, 0,
+			"question", "init",
+			"--capability", "billing",
+			"--title", "Short month accrual rule",
+			"--asked-to", "@pm",
+			"--due", "2026-12-20",
+			"--task", "q-task",
+			"--interim-assumption", "Use calendar end of month",
+			"--json",
+		)
+		resultField(t, r, "question_id", "Q-003")
+		qObj := r.Result["question"].(map[string]any)
+		if qObj["owner"] != "@alice" || qObj["raised_by"] != "@alice" || qObj["source_task"] != "q-task" {
+			t.Fatalf("unexpected question metadata: %#v", qObj)
+		}
+		if repos := stringSliceField(t, qObj, "impact_repositories"); !slices.Equal(repos, []string{"main"}) {
+			t.Fatalf("impact_repositories = %v, want [main]", repos)
+		}
+		mdRaw, err := os.ReadFile(filepath.Join(root, "knowledge/questions/Q-003.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"# Q-003: Short month accrual rule", "`billing`", "`q-task`"} {
+			if !strings.Contains(string(mdRaw), want) {
+				t.Fatalf("Q-003.md missing %q:\n%s", want, mdRaw)
+			}
+		}
+		// Ensure create-only boundary: iteration.json and orphan Q-002.md are untouched.
+		iterAfter, err := os.ReadFile(iterPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(iterBefore, iterAfter) {
+			t.Fatal("question init mutated existing iteration.json")
+		}
+		orphanRaw, err := os.ReadFile(filepath.Join(root, "knowledge/questions/Q-002.md"))
+		if err != nil || string(orphanRaw) != "# orphan\n" {
+			t.Fatalf("orphan Q-002.md changed: %q %v", orphanRaw, err)
+		}
+		// Remove orphan so validate checks our generated Q-003 cleanly.
+		if err := os.Remove(filepath.Join(root, "knowledge/questions/Q-002.md")); err != nil {
+			t.Fatal(err)
+		}
+		val, _ := run(t, root, 0, "validate", "--as-of", "2026-12-03", "--json")
+		if val.Status != "completed" {
+			t.Fatalf("validate failed after question init: %+v", val.Diagnostics)
+		}
+	})
+
+	t.Run("validates options and rejects bad dates or unknown capability/task", func(t *testing.T) {
+		root := setupScaffoldProject(t, false)
+		run(t, root, 2, "question", "init", "--json") // multi-capability requires --capability
+		run(t, root, 2, "question", "init", "--capability", "billing", "--due", "2026-02-30", "--json")
+		run(t, root, 1, "question", "init", "--capability", "ghost", "--json")
+		run(t, root, 1, "question", "init", "--capability", "billing", "--task", "missing-task", "--json")
+	})
+
+	t.Run("concurrent invocations allocate distinct question IDs", func(t *testing.T) {
+		root := setupScaffoldProject(t, false)
+		const n = 4
+		var wg sync.WaitGroup
+		ids := make([]string, n)
+		errs := make([]int, n)
+		for i := range n {
+			wg.Add(1)
+			go func(idx int) {
+				defer wg.Done()
+				var out, errBuf bytes.Buffer
+				code := Run(context.Background(), []string{
+					"--root", root, "question", "init",
+					"--capability", "billing", "--title", "Concurrent", "--json",
+				}, strings.NewReader(""), &out, &errBuf)
+				errs[idx] = code
+				if code == 0 {
+					var resp v2.Response
+					if err := json.Unmarshal(out.Bytes(), &resp); err == nil {
+						ids[idx], _ = resp.Result["question_id"].(string)
+					}
+				}
+			}(i)
+		}
+		wg.Wait()
+		for i, code := range errs {
+			if code != 0 {
+				t.Fatalf("worker %d exited with %d", i, code)
+			}
+		}
+		slices.Sort(ids)
+		want := []string{"Q-002", "Q-003", "Q-004", "Q-005"}
+		if !slices.Equal(ids, want) {
+			t.Fatalf("concurrent IDs = %v, want %v", ids, want)
+		}
+		val, _ := run(t, root, 0, "validate", "--json")
+		if val.Status != "completed" {
+			t.Fatalf("validate failed after concurrent question init: %+v", val.Diagnostics)
+		}
+	})
+}
+
+func TestADRInitScaffoldingAndConcurrency(t *testing.T) {
+	t.Run("allocates next ADR ID, validates references, and supports custom worktree template", func(t *testing.T) {
+		root := setupScaffoldProject(t, false)
+		testgit.Write(t, root, "knowledge/templates/decision/ADR-001.md", "# Custom ADR-001 — <决策结论>\n")
+
+		r, _ := run(t, root, 0,
+			"adr", "init",
+			"--title", "Extend CLI write boundary",
+			"--kind", "technical",
+			"--provenance", "written",
+			"--status", "proposed",
+			"--capability", "billing",
+			"--contract", "orders",
+			"--question", "Q-001",
+			"--supersedes", "ADR-001",
+			"--json",
+		)
+		resultField(t, r, "decision_id", "ADR-002")
+		mdRaw, err := os.ReadFile(filepath.Join(root, "knowledge/decisions/ADR-002.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(mdRaw) != "# Custom ADR-002 — Extend CLI write boundary\n" {
+			t.Fatalf("ADR-002.md = %q", mdRaw)
+		}
+		val, _ := run(t, root, 0, "validate", "--json")
+		if val.Status != "completed" {
+			t.Fatalf("validate failed after adr init: %+v", val.Diagnostics)
+		}
+
+		// Validation errors
+		run(t, root, 2, "adr", "init", "--kind", "invalid", "--json")
+		run(t, root, 1, "adr", "init", "--kind", "product", "--provenance", "oral_recorded", "--json")
+		run(t, root, 1, "adr", "init", "--supersedes", "ADR-999", "--json")
+	})
+
+	t.Run("concurrent invocations allocate distinct ADR IDs", func(t *testing.T) {
+		root := setupScaffoldProject(t, false)
+		const n = 4
+		var wg sync.WaitGroup
+		ids := make([]string, n)
+		errs := make([]int, n)
+		for i := range n {
+			wg.Add(1)
+			go func(idx int) {
+				defer wg.Done()
+				var out, errBuf bytes.Buffer
+				code := Run(context.Background(), []string{
+					"--root", root, "adr", "init",
+					"--title", "Concurrent ADR", "--capability", "billing", "--json",
+				}, strings.NewReader(""), &out, &errBuf)
+				errs[idx] = code
+				if code == 0 {
+					var resp v2.Response
+					if err := json.Unmarshal(out.Bytes(), &resp); err == nil {
+						ids[idx], _ = resp.Result["decision_id"].(string)
+					}
+				}
+			}(i)
+		}
+		wg.Wait()
+		for i, code := range errs {
+			if code != 0 {
+				t.Fatalf("worker %d exited with %d", i, code)
+			}
+		}
+		slices.Sort(ids)
+		want := []string{"ADR-002", "ADR-003", "ADR-004", "ADR-005"}
+		if !slices.Equal(ids, want) {
+			t.Fatalf("concurrent ADR IDs = %v, want %v", ids, want)
+		}
+		val, _ := run(t, root, 0, "validate", "--json")
+		if val.Status != "completed" {
+			t.Fatalf("validate failed after concurrent adr init: %+v", val.Diagnostics)
+		}
+	})
+}

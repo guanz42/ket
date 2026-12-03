@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "decision_id": "ADR-006",
+  "document": "ADR-006.md",
+  "status": "accepted",
+  "decision_kind": "product",
+  "provenance": "oral_recorded",
+  "source_questions": [
+    "Q-004"
+  ],
+  "capabilities": [
+    "protocol-config",
+    "knowledge-lifecycle"
+  ],
+  "contracts": [],
+  "review_evidence": [],
+  "supersedes": []
+}

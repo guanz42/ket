@@ -331,3 +331,79 @@ func privateDir(t *testing.T) string {
 	}
 	return dir
 }
+
+func TestPublishFilePairAndRollback(t *testing.T) {
+	root := t.TempDir()
+	d := openTestDir(t, root)
+
+	if err := d.PublishFilePair("Q-001.meta.json", []byte(`{"id":"Q-001"}`), "Q-001.md", []byte("# Q-001\n")); err != nil {
+		t.Fatalf("PublishFilePair: %v", err)
+	}
+	if got := string(read(t, root, "Q-001.meta.json")); got != `{"id":"Q-001"}` {
+		t.Fatalf("meta = %q", got)
+	}
+	if got := string(read(t, root, "Q-001.md")); got != "# Q-001\n" {
+		t.Fatalf("md = %q", got)
+	}
+
+	// First file already exists: must fail with ErrExist and leave both untouched.
+	if err := d.PublishFilePair("Q-001.meta.json", []byte("overwrite"), "Q-001-new.md", []byte("new")); !errors.Is(err, fs.ErrExist) {
+		t.Fatalf("first collision: got %v, want ErrExist", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "Q-001-new.md")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("unexpected second file after first collision: %v", err)
+	}
+
+	// Second file already exists (orphan doc): must fail with ErrExist and rollback first file.
+	if err := d.PublishFile("Q-002.md", []byte("# orphan\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.PublishFilePair("Q-002.meta.json", []byte(`{"id":"Q-002"}`), "Q-002.md", []byte("overwrite")); !errors.Is(err, fs.ErrExist) {
+		t.Fatalf("second collision: got %v, want ErrExist", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "Q-002.meta.json")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("first file was not rolled back after second collision: %v", err)
+	}
+	if got := string(read(t, root, "Q-002.md")); got != "# orphan\n" {
+		t.Fatalf("orphan doc modified: %q", got)
+	}
+
+	// Invalid inputs: case-folded duplicate, path traversal, oversize.
+	if err := d.PublishFilePair("Q-003.md", []byte("a"), "q-003.md", []byte("b")); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatalf("duplicate case-folded pair: %v", err)
+	}
+	if err := d.PublishFilePair("../escape", []byte("a"), "Q-003.md", []byte("b")); !errors.Is(err, fs.ErrInvalid) {
+		t.Fatalf("unsafe first name: %v", err)
+	}
+	if err := d.PublishFilePair("Q-003.meta.json", []byte("a"), "Q-003.md", make([]byte, maxBytes+1)); err == nil {
+		t.Fatal("accepted oversize second file")
+	}
+	if _, err := os.Stat(filepath.Join(root, "Q-003.meta.json")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("oversize check left partial first file: %v", err)
+	}
+
+	// Concurrent pair publication on same names: exactly one winner.
+	const workers = 6
+	results := make(chan error, workers)
+	for i := range workers {
+		payload := fmt.Appendf(nil, "worker-%d", i)
+		go func() {
+			results <- d.PublishFilePair("Q-010.meta.json", payload, "Q-010.md", payload)
+		}()
+	}
+	winners := 0
+	for range workers {
+		err := <-results
+		if err == nil {
+			winners++
+		} else if !errors.Is(err, fs.ErrExist) {
+			t.Fatalf("unexpected concurrent error: %v", err)
+		}
+	}
+	if winners != 1 {
+		t.Fatalf("concurrent winners = %d, want 1", winners)
+	}
+	if !bytes.Equal(read(t, root, "Q-010.meta.json"), read(t, root, "Q-010.md")) {
+		t.Fatal("concurrent PublishFilePair produced mismatched pair")
+	}
+}

@@ -27,6 +27,11 @@
       "type": "issue",
       "ref": "https://github.com/guanz42/ket/issues/1",
       "note": "ket impact managed knowledge path classification and mapping_coverage semantics (ADR-005)"
+    },
+    {
+      "type": "question",
+      "ref": "Q-005",
+      "note": "确认 location=self 仓允许省略 verified_against[].revision 并由 ket stale 动态锚定最后修改提交与浅克隆安全降级（ADR-007）"
     }
   ],
   "interacting_capabilities": [
@@ -38,7 +43,6 @@
   "verified_against": [
     {
       "repository_id": "main",
-      "revision": "eb221c9654f8b98184111097e6c21443845f1b4d",
       "verified_on": "2026-12-03"
     }
   ],

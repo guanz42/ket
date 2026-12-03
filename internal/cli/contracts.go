@@ -168,10 +168,12 @@ func (v *validation) validateContracts() {
 				if !ok {
 					v.problem(1, "KET_REPOSITORY_UNKNOWN", entry.Path, fmt.Errorf("unknown verified_against repository_id %q", va.RepositoryID))
 				}
-				if ok && repo.Location == "self" && v.project != nil && v.project.repo != nil {
-					if !v.project.repo.ValidOID(va.Revision) {
+				if ok && repo.Location == "self" {
+					if va.Revision != "" && v.project != nil && v.project.repo != nil && !v.project.repo.ValidOID(va.Revision) {
 						v.problem(1, "KET_CONTRACT_INVALID", entry.Path, fmt.Errorf("verified_against revision %q does not match repository %q object format", va.Revision, va.RepositoryID))
 					}
+				} else if va.Revision == "" {
+					v.problem(1, "KET_CONTRACT_INVALID", entry.Path, fmt.Errorf("verified_against revision is required for non-self repository %q", va.RepositoryID))
 				} else if !validContractOID(va.Revision) {
 					v.problem(1, "KET_CONTRACT_INVALID", entry.Path, fmt.Errorf("verified_against revision %q must be a full Git object ID", va.Revision))
 				}

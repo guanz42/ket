@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -62,6 +63,7 @@ type staleCandidateObject struct {
 	Type        string
 	ID          string
 	Path        string
+	MetaPath    string
 	Checkpoints []staleCheckpoint
 }
 
@@ -214,6 +216,7 @@ func (a *invocation) evaluateStaleness(
 				Type:        staleObjectTypeRule,
 				ID:          rule.Capability,
 				Path:        rule.Path,
+				MetaPath:    rule.Metadata,
 				Checkpoints: normalizeCheckpoints(cps),
 			})
 		}
@@ -233,6 +236,7 @@ func (a *invocation) evaluateStaleness(
 				Type:        staleObjectTypeContract,
 				ID:          contract.ID,
 				Path:        contract.Path,
+				MetaPath:    contract.Metadata,
 				Checkpoints: normalizeCheckpoints(cps),
 			})
 		}
@@ -275,6 +279,10 @@ func (a *invocation) evaluateStaleness(
 	}
 
 	diffCache := map[staleDiffKey]staleDiffOutcome{}
+	selfRevCache := map[string]struct {
+		rev    string
+		reason string
+	}{}
 
 	for _, cand := range candidates {
 		obj := staleObject{
@@ -287,7 +295,7 @@ func (a *invocation) evaluateStaleness(
 
 		for _, cp := range cand.Checkpoints {
 			st := repoStates[cp.RepositoryID]
-			comp := a.compareStaleCheckpoint(ctx, cfg, cand, cp, st, diffCache, opts)
+			comp := a.compareStaleCheckpoint(ctx, p, cfg, eval.KnowledgeRevision, cand, cp, st, diffCache, selfRevCache, opts)
 			if comp.Verdict == staleVerdictCandidate {
 				hasCandidate = true
 			}
@@ -392,11 +400,17 @@ func (a *invocation) resolveStaleRepository(
 
 func (a *invocation) compareStaleCheckpoint(
 	ctx context.Context,
+	p *project,
 	cfg configuration,
+	knowledgeRev string,
 	obj staleCandidateObject,
 	cp staleCheckpoint,
 	st resolvedStaleRepo,
 	diffCache map[staleDiffKey]staleDiffOutcome,
+	selfRevCache map[string]struct {
+		rev    string
+		reason string
+	},
 	opts staleOptions,
 ) staleComparison {
 	comp := staleComparison{
@@ -421,6 +435,49 @@ func (a *invocation) compareStaleCheckpoint(
 	targetRev := *st.summary.TargetRevision
 	comp.TargetRevision = &targetRev
 
+	verifiedRev := cp.Revision
+	if verifiedRev == "" {
+		decl, ok := cfg.repository(cp.RepositoryID)
+		if !ok || decl.Location != "self" {
+			comp.Verdict = staleVerdictUnknown
+			comp.Reason = "verified_revision_missing"
+			if opts.emitUnknownReview {
+				a.review("KET_STALE_UNKNOWN", obj.Path,
+					fmt.Sprintf("%s %q is missing verified_against revision for %q (%s)", obj.Type, obj.ID, cp.RepositoryID, comp.Reason))
+			}
+			return comp
+		}
+		repoMetaPath := obj.MetaPath
+		if p != nil && p.prefix != "" && p.prefix != "." {
+			repoMetaPath = path.Join(p.prefix, obj.MetaPath)
+		}
+		resolved, cached := selfRevCache[repoMetaPath]
+		if !cached {
+			oid, err := st.repo.LastCommitForPath(ctx, knowledgeRev, repoMetaPath)
+			if err != nil {
+				if errors.Is(err, gitlocal.ErrShallowHistory) {
+					resolved.reason = "shallow_history"
+				} else {
+					resolved.reason = "verified_revision_unavailable"
+				}
+			} else {
+				resolved.rev = oid
+			}
+			selfRevCache[repoMetaPath] = resolved
+		}
+		if resolved.reason != "" {
+			comp.Verdict = staleVerdictUnknown
+			comp.Reason = resolved.reason
+			if opts.emitUnknownReview {
+				a.review("KET_STALE_UNKNOWN", obj.Path,
+					fmt.Sprintf("%s %q cannot resolve self verified_against commit in %q (%s)", obj.Type, obj.ID, cp.RepositoryID, comp.Reason))
+			}
+			return comp
+		}
+		verifiedRev = resolved.rev
+		comp.VerifiedRevision = verifiedRev
+	}
+
 	rules := matchingImpactRules(cfg.ImpactRules, obj.Type, obj.ID, cp.RepositoryID)
 	if len(rules) == 0 {
 		comp.Verdict = staleVerdictUnknown
@@ -432,10 +489,10 @@ func (a *invocation) compareStaleCheckpoint(
 		return comp
 	}
 
-	key := staleDiffKey{repoID: cp.RepositoryID, verifiedRev: cp.Revision, targetRev: targetRev}
+	key := staleDiffKey{repoID: cp.RepositoryID, verifiedRev: verifiedRev, targetRev: targetRev}
 	diffOut, cached := diffCache[key]
 	if !cached {
-		diffOut = computeStaleDiff(ctx, st.repo, cp.Revision, targetRev)
+		diffOut = computeStaleDiff(ctx, st.repo, verifiedRev, targetRev)
 		diffCache[key] = diffOut
 	}
 	if diffOut.reason != "" {
@@ -443,7 +500,7 @@ func (a *invocation) compareStaleCheckpoint(
 		comp.Reason = diffOut.reason
 		if opts.emitUnknownReview {
 			a.review("KET_STALE_UNKNOWN", obj.Path,
-				fmt.Sprintf("%s %q cannot compare %s..%s in %q (%s)", obj.Type, obj.ID, shortOID(cp.Revision), shortOID(targetRev), cp.RepositoryID, diffOut.reason))
+				fmt.Sprintf("%s %q cannot compare %s..%s in %q (%s)", obj.Type, obj.ID, shortOID(verifiedRev), shortOID(targetRev), cp.RepositoryID, diffOut.reason))
 		}
 		return comp
 	}
@@ -469,7 +526,7 @@ func (a *invocation) compareStaleCheckpoint(
 		comp.MatchedFiles = &count
 		comp.SamplePaths = samples
 		a.review("KET_STALE_CANDIDATE", obj.Path,
-			fmt.Sprintf("%s %q has %d mapped file change(s) in %q (%s..%s)", obj.Type, obj.ID, count, cp.RepositoryID, shortOID(cp.Revision), shortOID(targetRev)))
+			fmt.Sprintf("%s %q has %d mapped file change(s) in %q (%s..%s)", obj.Type, obj.ID, count, cp.RepositoryID, shortOID(verifiedRev), shortOID(targetRev)))
 		return comp
 	}
 

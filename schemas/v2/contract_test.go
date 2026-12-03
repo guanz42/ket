@@ -169,7 +169,9 @@ func TestDeferredAndUpdatedClosure(t *testing.T) {
 		`{"issue_ref":"ISSUE-987","owner":"team-a","target":{"type":"milestone","value":"release-Q4"}}}`
 	updated := `{"disposition":"updated","summary":"Published","knowledge_refs":[{"knowledge_revision":"` +
 		strings.Repeat("a", 40) + `","path":"knowledge/points.md"}]}`
-	for _, closure := range []string{deferred, updated, `{"disposition":"no_update_needed","summary":"Reviewed"}`} {
+	updatedSameCommit := `{"disposition":"updated","summary":"Published in same commit","knowledge_refs":[{"path":"knowledge/points.md"}]}`
+	updatedNullRev := `{"disposition":"updated","summary":"Published null rev","knowledge_refs":[{"knowledge_revision":null,"path":"knowledge/points.md"}]}`
+	for _, closure := range []string{deferred, updated, updatedSameCommit, updatedNullRev, `{"disposition":"no_update_needed","summary":"Reviewed"}`} {
 		data := change(t, Iteration, `"status": "in_progress"`, prefix+closure)
 		if err := contracts.Validate(Iteration, data); err != nil {
 			t.Fatalf("valid closure: %v", err)
@@ -177,7 +179,8 @@ func TestDeferredAndUpdatedClosure(t *testing.T) {
 	}
 	noOwner := strings.Replace(deferred, `"owner":"team-a",`, "", 1)
 	noRefs := `{"disposition":"updated","summary":"Published","knowledge_refs":[]}`
-	for _, closure := range []string{noOwner, noRefs, "null"} {
+	badRev := `{"disposition":"updated","summary":"Bad rev","knowledge_refs":[{"knowledge_revision":"same_commit","path":"knowledge/points.md"}]}`
+	for _, closure := range []string{noOwner, noRefs, badRev, "null"} {
 		data := change(t, Iteration, `"status": "in_progress"`, prefix+closure)
 		if err := contracts.Validate(Iteration, data); err == nil {
 			t.Fatalf("accepted invalid closure: %s", closure)
@@ -330,6 +333,8 @@ func TestCommonV2Definitions(t *testing.T) {
 		`{"provenance":"code_derived"}`,
 		`{"provenance":"ai_draft"}`,
 		`{"verified_against":{"repository_id":"main","revision":"` + strings.Repeat("a", 40) + `","verified_on":"2026-11-30"}}`,
+		`{"verified_against":{"repository_id":"main","verified_on":"2026-11-30"}}`,
+		`{"verified_against":{"repository_id":"main","revision":null,"verified_on":"2026-11-30"}}`,
 		`{"source_ref":{"type":"doc","ref":"docs/spec.md"}}`,
 		`{"source_ref":{"type":"question","ref":"Q-001","note":"Clarified in review"}}`,
 	}

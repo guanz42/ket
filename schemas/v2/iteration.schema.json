@@ -51,10 +51,10 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["knowledge_revision", "path"],
+            "required": ["path"],
             "additionalProperties": false,
             "properties": {
-              "knowledge_revision": {"$ref": "common.schema.json#/$defs/oid"},
+              "knowledge_revision": {"anyOf": [{"type": "null"}, {"$ref": "common.schema.json#/$defs/oid"}]},
               "path": {"$ref": "common.schema.json#/$defs/path"}
             }
           },

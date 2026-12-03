@@ -56,11 +56,11 @@
     },
     "verifiedAgainst": {
       "type": "object",
-      "required": ["repository_id", "revision", "verified_on"],
+      "required": ["repository_id", "verified_on"],
       "additionalProperties": false,
       "properties": {
         "repository_id": {"$ref": "#/$defs/id"},
-        "revision": {"$ref": "#/$defs/oid"},
+        "revision": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/oid"}]},
         "verified_on": {"$ref": "#/$defs/date"}
       }
     },

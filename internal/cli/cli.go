@@ -34,6 +34,14 @@ Usage: ket [--root DIR] <command> [options]
         [--rev ID=SHA] [--repo-path ID=ABS_PATH]
   task init SLUG [--title TEXT] [--source-type TYPE] [--source REF] [--owner ID]
                  [--stages ID,ID] [--knowledge-rev SHA]
+                 [--repo ID] [--capability ID] [--contract ID] [--question Q-NNN]
+  question init [--capability ID] [--title TEXT] [--owner ID] [--raised-by ID]
+                [--raised-on YYYY-MM-DD] [--asked-to ID] [--due YYYY-MM-DD]
+                [--repo ID] [--task SLUG] [--interim-assumption TEXT]
+  adr init [--title TEXT] [--kind technical|product]
+           [--provenance written|oral_recorded|code_derived|ai_draft]
+           [--status proposed|accepted|superseded]
+           [--capability ID] [--contract ID] [--question Q-NNN] [--supersedes ADR-NNN]
   validate [--scope worktree|baseline] [--task SLUG] [--knowledge-rev SHA] [--as-of YYYY-MM-DD]
   validate --repo ID --base SHA --head SHA --governance-baseline SHA
            [--change-declaration PATH|-] [--search-repo ID] [--rev ID=SHA]
@@ -57,6 +65,11 @@ type options struct {
 	scanContracts, scanTables, scanRepos                      []string
 	staleCapabilities, staleContracts                         []string
 	searchRepos                                               []string
+	initRepos, initCapabilities, initContracts, initQuestions []string
+	questionCapability, raisedBy, raisedOn, askedTo, due      string
+	interimAssumption                                         string
+	adrKind, adrProvenance, adrStatus                         string
+	adrSupersedes                                             []string
 	replace, scanWorktree, scanDiscover, scanRuntimeOnly, noTableImpact bool
 }
 
@@ -165,6 +178,12 @@ func (a *invocation) command(args []string) {
 	if cmd == "task" && len(args) > 0 && args[0] == "init" {
 		cmd, args = "task init", args[1:]
 	}
+	if cmd == "question" && len(args) > 0 && args[0] == "init" {
+		cmd, args = "question init", args[1:]
+	}
+	if cmd == "adr" && len(args) > 0 && args[0] == "init" {
+		cmd, args = "adr init", args[1:]
+	}
 	if cmd == "repo" && len(args) > 0 && slices.Contains([]string{"bind", "list", "unbind"}, args[0]) {
 		cmd, args = "repo "+args[0], args[1:]
 	}
@@ -253,6 +272,102 @@ func (a *invocation) command(args []string) {
 		flags.StringVar(&a.owner, "owner", "", "")
 		flags.StringVar(&a.stages, "stages", "", "")
 		flags.StringVar(&a.revision, "knowledge-rev", "", "")
+		flags.Var(&csvSliceFlag{
+			values: &a.initRepos,
+			validate: func(v string) error {
+				if !validRepoID(v) {
+					return fmt.Errorf("invalid repository ID %q", v)
+				}
+				return nil
+			},
+		}, "repo", "")
+		flags.Var(&csvSliceFlag{
+			values: &a.initCapabilities,
+			validate: func(v string) error {
+				if !idPattern.MatchString(v) {
+					return fmt.Errorf("invalid capability ID %q", v)
+				}
+				return nil
+			},
+		}, "capability", "")
+		flags.Var(&csvSliceFlag{
+			values: &a.initContracts,
+			validate: func(v string) error {
+				if !idPattern.MatchString(v) {
+					return fmt.Errorf("invalid contract ID %q", v)
+				}
+				return nil
+			},
+		}, "contract", "")
+		flags.Var(&csvSliceFlag{
+			values: &a.initQuestions,
+			validate: func(v string) error {
+				if !questionIDPattern.MatchString(v) {
+					return fmt.Errorf("invalid question ID %q", v)
+				}
+				return nil
+			},
+		}, "question", "")
+	case "question init":
+		flags.StringVar(&a.questionCapability, "capability", "", "")
+		flags.StringVar(&a.title, "title", "", "")
+		flags.StringVar(&a.owner, "owner", "", "")
+		flags.StringVar(&a.raisedBy, "raised-by", "", "")
+		flags.StringVar(&a.raisedOn, "raised-on", "", "")
+		flags.StringVar(&a.askedTo, "asked-to", "", "")
+		flags.StringVar(&a.due, "due", "", "")
+		flags.StringVar(&a.task, "task", "", "")
+		flags.StringVar(&a.interimAssumption, "interim-assumption", "", "")
+		flags.Var(&csvSliceFlag{
+			values: &a.initRepos,
+			validate: func(v string) error {
+				if !validRepoID(v) {
+					return fmt.Errorf("invalid repository ID %q", v)
+				}
+				return nil
+			},
+		}, "repo", "")
+	case "adr init":
+		flags.StringVar(&a.title, "title", "", "")
+		flags.StringVar(&a.adrKind, "kind", "technical", "")
+		flags.StringVar(&a.adrProvenance, "provenance", "written", "")
+		flags.StringVar(&a.adrStatus, "status", "proposed", "")
+		flags.Var(&csvSliceFlag{
+			values: &a.initCapabilities,
+			validate: func(v string) error {
+				if !idPattern.MatchString(v) {
+					return fmt.Errorf("invalid capability ID %q", v)
+				}
+				return nil
+			},
+		}, "capability", "")
+		flags.Var(&csvSliceFlag{
+			values: &a.initContracts,
+			validate: func(v string) error {
+				if !idPattern.MatchString(v) {
+					return fmt.Errorf("invalid contract ID %q", v)
+				}
+				return nil
+			},
+		}, "contract", "")
+		flags.Var(&csvSliceFlag{
+			values: &a.initQuestions,
+			validate: func(v string) error {
+				if !questionIDPattern.MatchString(v) {
+					return fmt.Errorf("invalid question ID %q", v)
+				}
+				return nil
+			},
+		}, "question", "")
+		flags.Var(&csvSliceFlag{
+			values: &a.adrSupersedes,
+			validate: func(v string) error {
+				if !idPattern.MatchString(v) {
+					return fmt.Errorf("invalid decision ID %q", v)
+				}
+				return nil
+			},
+		}, "supersedes", "")
 	case "validate":
 		a.diffFlags(flags)
 		a.repoRevFlag(flags)
@@ -366,6 +481,10 @@ func (a *invocation) command(args []string) {
 		a.stale()
 	case "task init":
 		a.initTask()
+	case "question init":
+		a.initQuestion()
+	case "adr init":
+		a.initADR()
 	case "validate":
 		a.validate()
 	case "context":
@@ -401,6 +520,24 @@ func (a *invocation) validOptions(cmd string) bool {
 				a.problem(2, "KET_GOVERNANCE_BASELINE_REQUIRED", "", errors.New("supply --governance-baseline SHA"))
 				return false
 			}
+		}
+	case "question init":
+		switch {
+		case a.questionCapability != "" && !idPattern.MatchString(a.questionCapability):
+			why = fmt.Sprintf("invalid capability ID %q", a.questionCapability)
+		case a.raisedOn != "" && !isStrictDate(a.raisedOn):
+			why = "--raised-on must be a valid YYYY-MM-DD date"
+		case a.due != "" && !isStrictDate(a.due):
+			why = "--due must be a valid YYYY-MM-DD date"
+		}
+	case "adr init":
+		switch {
+		case a.adrKind != "technical" && a.adrKind != "product":
+			why = "--kind must be technical or product"
+		case !slices.Contains([]string{"written", "oral_recorded", "code_derived", "ai_draft"}, a.adrProvenance):
+			why = "--provenance must be written, oral_recorded, code_derived or ai_draft"
+		case !slices.Contains([]string{"proposed", "accepted", "superseded"}, a.adrStatus):
+			why = "--status must be proposed, accepted or superseded"
 		}
 	case "context":
 		switch {

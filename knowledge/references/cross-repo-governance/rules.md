@@ -23,6 +23,7 @@
 
 ## 边界与异常
 
+- **自托管仓 `verified_against` 自动锚定与浅克隆降级边界（`Q-005`、`ADR-007`）：** `verified_against[].revision` 对 `location: "external"` 外部代码仓仍强制必填 40/64 位 OID；仅 `location: "self"` 自托管仓库允许省略，由 `ket stale` 在固定 `knowledge_revision` 上通过离线 `git log -n 1 --format=%H <knowledge_rev> -- <meta_path>` 动态锚定该 `.meta.json` 的最后修改提交（兼容单提交更新与 Squash/Rebase 合并流）。若仓库为浅克隆且解析提交落于浅克隆截断边界，安全降级为 `UNKNOWN`（`reason: "shallow_history"`、`REVIEW_REQUIRED KET_STALE_UNKNOWN`）。
 - **受管知识路径归类边界（`ADR-005`）：** `ket impact` 仅在 `location == "self"` 且按知识根前缀（`p.prefix`）归一化后识别受管知识路径（`layout.directories()`、`entrypoints` 与 `knowledge/templates/**`），显式排除 `ket.json` 与外部仓（`location == "external"`）；显式 `impact_rules` 始终优先匹配；受管知识路径继续保留在 `analysis.paths` 中以确保 `policy.ci.declaration_required_paths` 门禁不可绕过。
 - **表来源优先于 `ignore_globs`：** 声明在 `scan.table_sources` 中的路径即使匹配 `scan.ignore_globs` 或 `--runtime-only` 过滤条件，仍始终纳入扫描。
 - **默认扫描预算：** `100,000` 个文件、单文件 `1 MiB`、总计 `256 MiB`（macOS arm64 下 50,000 文件实测 p95 约 0.61 秒，详见 `docs/v2-acceptance.md`）。

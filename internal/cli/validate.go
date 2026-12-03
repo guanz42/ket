@@ -31,7 +31,7 @@ type validation struct {
 }
 
 type closureSnapshot struct {
-	reader *snapshot.GitTreeReader
+	reader snapshot.SnapshotReader
 	cfg    configuration
 	err    error
 }
@@ -295,13 +295,20 @@ func (v *validation) closure(name string, record taskRecord) {
 	validWritebackRefs := map[string]bool{}
 	unreachableRefs := map[string]bool{}
 	for _, ref := range closure.Refs {
-		snap, exists := v.evidence[ref.Revision]
-		if !exists {
-			snap.reader, snap.err = v.gitTree(v.project, ref.Revision)
-			if snap.err == nil {
-				snap.cfg, snap.err = v.loadConfig(snap.reader)
+		var snap closureSnapshot
+		if ref.Revision == "" {
+			// Same-commit / current-snapshot reference: verify target directly in the active validated snapshot.
+			snap = closureSnapshot{reader: v.reader, cfg: v.cfg}
+		} else {
+			var exists bool
+			snap, exists = v.evidence[ref.Revision]
+			if !exists {
+				snap.reader, snap.err = v.gitTree(v.project, ref.Revision)
+				if snap.err == nil {
+					snap.cfg, snap.err = v.loadConfig(snap.reader)
+				}
+				v.evidence[ref.Revision] = snap
 			}
-			v.evidence[ref.Revision] = snap
 		}
 		if snap.err != nil {
 			unreachableRefs[ref.Path] = true

@@ -204,10 +204,14 @@ func validateRuleSemantics(a *invocation, cfg configuration, metaPath string, ru
 	}
 
 	for i, va := range rule.VerifiedAgainst {
-		registered := slices.ContainsFunc(cfg.Repositories, func(r repository) bool { return r.ID == va.RepositoryID })
+		repoDecl, registered := cfg.repository(va.RepositoryID)
 		if !registered {
 			a.problem(1, "KET_REPOSITORY_UNKNOWN", metaPath,
 				fmt.Errorf("unknown repository %q in verified_against[%d]", va.RepositoryID, i))
+			ok = false
+		} else if va.Revision == "" && repoDecl.Location != "self" {
+			a.problem(1, "KET_RULE_INVALID", metaPath,
+				fmt.Errorf("verified_against[%d].revision is required for non-self repository %q", i, va.RepositoryID))
 			ok = false
 		}
 		if _, err := time.Parse(time.DateOnly, va.VerifiedOn); err != nil {

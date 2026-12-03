@@ -27,6 +27,11 @@
       "type": "question",
       "ref": "Q-002",
       "note": "确认中文优先默认模板策略且不扩展 ket.json Schema v2"
+    },
+    {
+      "type": "question",
+      "ref": "Q-004",
+      "note": "确认扩展 ADR-002 写入边界新增只增不改对象脚手架命令 ket question init / ket adr init（ADR-006）"
     }
   ],
   "interacting_capabilities": [
@@ -38,7 +43,6 @@
   "verified_against": [
     {
       "repository_id": "main",
-      "revision": "3fe9fef091c4eacf015d7ee2eec8ce5a01a4a29f",
       "verified_on": "2026-12-03"
     }
   ],
@@ -62,7 +66,7 @@
         "command_class": "write_managed",
         "input_state": "valid"
       },
-      "summary": "Only setup, task init, and repo bind/unbind write managed files atomically; CLI never runs git commit/push; repeated setup returns already_configured.",
+      "summary": "Only setup, task init, question init, adr init, and repo bind/unbind write managed files atomically (create-only for knowledge objects); CLI never runs git commit/push; repeated setup returns already_configured.",
       "sources": [
         {
           "type": "doc",
@@ -71,6 +75,10 @@
         {
           "type": "code",
           "ref": "internal/cli/setup.go"
+        },
+        {
+          "type": "question",
+          "ref": "Q-004"
         }
       ]
     },

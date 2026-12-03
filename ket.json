@@ -278,6 +278,17 @@
       "reason": "Task workspace initialization, slug rules, and Git isolation policy warnings"
     },
     {
+      "id": "cli-scaffold",
+      "repository": "main",
+      "glob": "internal/cli/scaffold*.go",
+      "capabilities": [
+        "protocol-config",
+        "knowledge-lifecycle"
+      ],
+      "contracts": [],
+      "reason": "Create-only question/ADR scaffolding commands, managed template loading, and sequential ID allocation"
+    },
+    {
       "id": "cli-markdown",
       "repository": "main",
       "glob": "internal/cli/markdown.go",

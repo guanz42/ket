@@ -154,6 +154,23 @@ func (d *Directory) PublishFile(name string, data []byte) error {
 	return d.save(name, data, false)
 }
 
+func (d *Directory) PublishFilePair(firstName string, firstData []byte, secondName string, secondData []byte) error {
+	if !validLeaf(firstName) || !validLeaf(secondName) || strings.EqualFold(firstName, secondName) {
+		return fs.ErrInvalid
+	}
+	if len(firstData) > maxBytes || len(secondData) > maxBytes {
+		return fmt.Errorf("publication file exceeds %d bytes", maxBytes)
+	}
+	if err := d.save(firstName, firstData, false); err != nil {
+		return err
+	}
+	if err := d.save(secondName, secondData, false); err != nil {
+		_ = unix.Unlinkat(int(d.dir.Fd()), firstName, 0)
+		return err
+	}
+	return nil
+}
+
 func (d *Directory) PublishDirectory(name string, files map[string][]byte) error {
 	if !validLeaf(name) || len(files) == 0 {
 		return fs.ErrInvalid

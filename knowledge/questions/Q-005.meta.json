@@ -1,0 +1,37 @@
+{
+  "schema_version": 2,
+  "question_id": "Q-005",
+  "document": "Q-005.md",
+  "capability": "knowledge-lifecycle",
+  "status": "answered",
+  "raised_by": "coding-agent",
+  "raised_on": "2026-12-03",
+  "owner": "guanz42",
+  "asked_to": "guanz42",
+  "due": "2026-12-17",
+  "impact_repositories": [
+    "main"
+  ],
+  "source_task": "closure-commit-ergonomics",
+  "answer": {
+    "summary": "采纳方案 B + B1 + V1：保持 schema_version 2 完全向后兼容，将 closure.knowledge_refs[].knowledge_revision 改为可选（省略时 ket validate 在当前校验快照中核验目标路径可读且覆盖 written_back_to，显式填写 SHA 仍走原指定提交树校验）；同时将 verified_against[].revision 改为可选，仅对 location=self 仓库允许省略（ket stale 通过该 .meta.json 在 knowledge_revision 上的最后修改提交动态解析核对基线，浅克隆截断时安全降级为 UNKNOWN，external 仓仍强制显式 40/64 位 OID）。配套新增 ADR-007 与受保护路径 schemas/v2/** 变更声明。",
+    "answered_by": "guanz42",
+    "answered_on": "2026-12-03",
+    "channel": "chat",
+    "recorded_by": "coding-agent",
+    "trace_ref": "chat:closure-commit-ergonomics-2026-12-03"
+  },
+  "written_back_to": [
+    {
+      "path": "knowledge/decisions/ADR-007.md"
+    },
+    {
+      "path": "knowledge/references/knowledge-lifecycle/rules.md",
+      "anchor": "边界与异常"
+    },
+    {
+      "path": "knowledge/references/cross-repo-governance/rules.md",
+      "anchor": "边界与异常"
+    }
+  ]
+}

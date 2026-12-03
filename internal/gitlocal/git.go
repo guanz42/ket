@@ -17,10 +17,11 @@ import (
 )
 
 var (
-	ErrUnavailable = errors.New("local Git operation unavailable")
-	ErrUnsafe      = errors.New("unsupported Git repository or configuration")
-	ErrLimit       = errors.New("Git output exceeds byte limit")
-	versionPattern = regexp.MustCompile(`^git version ([0-9]+\.[0-9]+\.[0-9]+)`)
+	ErrUnavailable    = errors.New("local Git operation unavailable")
+	ErrUnsafe         = errors.New("unsupported Git repository or configuration")
+	ErrLimit          = errors.New("Git output exceeds byte limit")
+	ErrShallowHistory = errors.New("shallow Git history")
+	versionPattern    = regexp.MustCompile(`^git version ([0-9]+\.[0-9]+\.[0-9]+)`)
 )
 
 type Repository struct {
@@ -231,6 +232,48 @@ func (r *Repository) Resolve(ctx context.Context, revision string) (string, stri
 		return "", "", fmt.Errorf("%w: expected a full %s commit ID", ErrUnavailable, r.Format)
 	}
 	return r.resolve(ctx, ref, revision)
+}
+
+// LastCommitForPath returns the most recent commit touching relPath at or before rev.
+// If the repository is shallow and the resolved commit sits on a shallow graft boundary
+// (its raw commit header records parents that are truncated in the shallow graph), it
+// returns ErrShallowHistory so callers can degrade deterministically.
+func (r *Repository) LastCommitForPath(ctx context.Context, rev, relPath string) (string, error) {
+	if !r.ValidOID(rev) {
+		return "", fmt.Errorf("%w: expected a full %s commit ID", ErrUnavailable, r.Format)
+	}
+	if !pathguard.Valid(relPath) || relPath == "." {
+		return "", fmt.Errorf("%w: invalid repository path %q", ErrUnsafe, relPath)
+	}
+	out, err := r.inRepo(ctx, 4096, "log", "-n", "1", "--format=%H", rev, "--", relPath)
+	if err != nil {
+		return "", err
+	}
+	oid := strings.TrimSpace(string(out))
+	if !r.ValidOID(oid) {
+		return "", fmt.Errorf("%w: no commit found for %q at %s", ErrUnavailable, relPath, rev)
+	}
+	shallowOut, err := r.inRepo(ctx, 1024, "rev-parse", "--is-shallow-repository")
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(string(shallowOut)) == "true" {
+		parentsOut, err := r.inRepo(ctx, 4096, "rev-list", "--parents", "-n", "1", oid)
+		if err != nil {
+			return "", err
+		}
+		if len(strings.Fields(string(parentsOut))) == 1 {
+			rawCommit, err := r.inRepo(ctx, 64<<10, "cat-file", "-p", oid)
+			if err != nil {
+				return "", err
+			}
+			header, _, _ := bytes.Cut(rawCommit, []byte("\n\n"))
+			if bytes.Contains(header, []byte("\nparent ")) {
+				return "", fmt.Errorf("%w: %s is truncated at shallow boundary for %q", ErrShallowHistory, oid, relPath)
+			}
+		}
+	}
+	return oid, nil
 }
 
 // Branch returns an empty name for detached HEAD.

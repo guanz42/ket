@@ -33,7 +33,7 @@ type taskClosure struct {
 	Disposition string `json:"disposition"`
 	Summary     string `json:"summary"`
 	Refs        []struct {
-		Revision string `json:"knowledge_revision"`
+		Revision string `json:"knowledge_revision,omitempty"`
 		Path     string `json:"path"`
 	} `json:"knowledge_refs"`
 	Deferred *struct {
@@ -76,7 +76,7 @@ func (a *invocation) initTask() {
 		a.problem(1, "KET_PATH_UNSAFE", dir, err)
 		return
 	}
-	record, files := a.taskFiles(cfg)
+	record, files := a.taskFiles(p, w, cfg)
 	if a.code != 0 {
 		return
 	}
@@ -158,7 +158,7 @@ func (a *invocation) initTask() {
 	a.body = fmt.Sprintf("Created task %s\nContext: ket context --task %s --format markdown\n", dir, a.task)
 }
 
-func (a *invocation) taskFiles(cfg configuration) (v2.TaskInitRecord, map[string][]byte) {
+func (a *invocation) taskFiles(p *project, w *snapshot.WorktreeReader, cfg configuration) (taskRecord, map[string][]byte) {
 	reader := bufio.NewReader(a.in)
 	for _, field := range cfg.Policy.Required {
 		value := map[string]*string{"source": &a.source, "owner": &a.owner, "source_type": &a.sourceType}[field]
@@ -176,18 +176,66 @@ func (a *invocation) taskFiles(cfg configuration) (v2.TaskInitRecord, map[string
 			a.response.Diagnostics[len(a.response.Diagnostics)-1].Location = &location
 		}
 	}
+	repos := []v2.TaskRepository{}
+	if len(a.initRepos) > 0 {
+		for _, id := range a.initRepos {
+			if _, ok := cfg.repository(id); !ok {
+				a.problem(1, "KET_REPOSITORY_UNKNOWN", configFile, fmt.Errorf("unknown repository %q", id))
+				continue
+			}
+			repos = append(repos, v2.TaskRepository{ID: id})
+		}
+	} else if len(cfg.Repositories) == 1 {
+		repos = append(repos, v2.TaskRepository{ID: cfg.Repositories[0].ID})
+	}
+	for _, capID := range a.initCapabilities {
+		if !ruleHasCapability(cfg, capID) {
+			a.problem(1, "KET_TASK_METADATA_INVALID", configFile, fmt.Errorf("capability %q is not declared in ket.json", capID))
+		}
+	}
+	var headTree *snapshot.GitTreeReader
+	if len(a.initContracts) > 0 || len(a.initQuestions) > 0 {
+		headTree = a.optionalHeadTree(p)
+	}
+	for _, contractID := range a.initContracts {
+		metaPath := path.Join(cfg.Knowledge.Contracts, contractID+".meta.json")
+		if !a.pathExistsInReaders(w, headTree, metaPath) {
+			a.problem(1, "KET_TASK_METADATA_INVALID", metaPath, fmt.Errorf("related contract %q does not exist", contractID))
+		}
+	}
+	for _, qid := range a.initQuestions {
+		metaPath := path.Join(cfg.Knowledge.Questions, qid+".meta.json")
+		if !a.pathExistsInReaders(w, headTree, metaPath) {
+			a.problem(1, "KET_QUESTION_NOT_FOUND", metaPath, fmt.Errorf("related question %q does not exist", qid))
+		}
+	}
+
 	title := a.title
 	if title == "" {
 		title = a.task
 	}
-	record := v2.TaskInitRecord{
-		SchemaVersion: v2.Version, TaskSlug: a.task, Title: title, SourceType: a.sourceType,
-		Source: optional(a.source), Owner: optional(a.owner), Status: "in_progress",
-		Stages: []string{}, Repositories: []v2.TaskRepository{},
+	record := taskRecord{
+		TaskInitRecord: v2.TaskInitRecord{
+			SchemaVersion: v2.Version, TaskSlug: a.task, Title: title, SourceType: a.sourceType,
+			Source: optional(a.source), Owner: optional(a.owner), Status: "in_progress",
+			Stages: []string{}, Repositories: repos,
+		},
+		Capabilities: slices.Clone(a.initCapabilities),
+		Contracts:    slices.Clone(a.initContracts),
+		Questions:    slices.Clone(a.initQuestions),
+	}
+
+	indexTpl, err := a.loadManagedTemplate(w, "knowledge/templates/task/00-index.md", "templates/task/00-index.md")
+	if err != nil {
+		return record, nil
+	}
+	changesTpl, err := a.loadManagedTemplate(w, "knowledge/templates/task/00-knowledge-changes.md", "templates/task/00-knowledge-changes.md")
+	if err != nil {
+		return record, nil
 	}
 	files := map[string][]byte{
-		taskIndex:   []byte("# " + a.task + "\n\n[知识变更记录](00-knowledge-changes.md)\n"),
-		taskChanges: []byte("# 知识变更记录\n\n记录可复用发现、来源依据与任务收尾评估（closure）。\n"),
+		taskIndex:   renderTaskIndexTemplate(indexTpl, a.task, a.source, a.initCapabilities, a.initQuestions),
+		taskChanges: changesTpl,
 	}
 	if a.stages == "" {
 		return record, files
@@ -202,4 +250,30 @@ func (a *invocation) taskFiles(cfg configuration) (v2.TaskInitRecord, map[string
 		files[name] = []byte("# " + id + "\n")
 	}
 	return record, files
+}
+
+func renderTaskIndexTemplate(tpl []byte, slug, source string, capabilities, questions []string) []byte {
+	text := string(tpl)
+	text = strings.ReplaceAll(text, "<task-slug>", slug)
+	text = strings.ReplaceAll(text, "`example-task`", "`"+slug+"`")
+	if len(capabilities) > 0 {
+		text = strings.ReplaceAll(text, "`example-capability`", formatInlineCodes(capabilities))
+	} else {
+		text = strings.ReplaceAll(text, "`example-capability`", "待补充")
+	}
+	if source != "" {
+		text = strings.ReplaceAll(text, "链接或概述本次已授权的需求或 Issue。", source)
+	}
+	if len(questions) > 0 {
+		text = strings.ReplaceAll(text, "列出 `iteration.json` 的 `related_questions` 中引用的 `Q-NNN` 列表。", formatInlineCodes(questions))
+	}
+	return []byte(text)
+}
+
+func formatInlineCodes(items []string) string {
+	quoted := make([]string, len(items))
+	for i, item := range items {
+		quoted[i] = "`" + item + "`"
+	}
+	return strings.Join(quoted, "、")
 }

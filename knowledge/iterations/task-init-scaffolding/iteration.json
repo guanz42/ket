@@ -1,0 +1,43 @@
+{
+  "schema_version": 2,
+  "task_slug": "task-init-scaffolding",
+  "title": "ket task init 复用嵌入式模板并支持快捷关联参数（及评估对象脚手架命令）",
+  "source_type": "self_driven",
+  "source": "https://github.com/guanz42/ket/issues/3",
+  "owner": "guanz42",
+  "status": "closed",
+  "stages": [
+    "design",
+    "review"
+  ],
+  "knowledge_base_sha": "6178ae48587735ae9c058984c51c132983bd0cdc",
+  "repositories": [
+    {
+      "id": "main"
+    }
+  ],
+  "related_capabilities": [
+    "knowledge-lifecycle",
+    "protocol-config"
+  ],
+  "related_contracts": [],
+  "related_questions": [
+    "Q-004"
+  ],
+  "knowledge_refs": [],
+  "closure": {
+    "disposition": "updated",
+    "summary": "已按 Q-004 方案 B 及三项设计边界方案 A 完成 ket task init 工作树优先模板复用、单仓默认 repositories 与快捷关联参数强校验，新增只增不改对象脚手架命令 ket question init / ket adr init 与 atomicfs.PublishFilePair 并发原子发布原语，补充回归测试并回写 ADR-006、protocol-config 与 knowledge-lifecycle 能力规则。",
+    "knowledge_refs": [
+      {
+        "path": "knowledge/decisions/ADR-006.md"
+      },
+      {
+        "path": "knowledge/references/protocol-config/rules.md"
+      },
+      {
+        "path": "knowledge/references/knowledge-lifecycle/rules.md"
+      }
+    ]
+  }
+}
