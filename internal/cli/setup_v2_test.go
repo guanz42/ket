@@ -349,3 +349,70 @@ func TestAgentIntegrationDocsCoverCodexAndClaudeCode(t *testing.T) {
 		}
 	}
 }
+
+func TestSetupV2AndTaskInitGenerateChineseKnowledgeDocs(t *testing.T) {
+	root := testgit.Init(t, "sha1")
+	run(t, root, 0, "setup", "--yes", "--project-id", "zh-demo", "--json")
+
+	// All four embedded Skills default to Simplified Chinese and keep protocol identifiers intact.
+	chineseSkillChecks := map[string][]string{
+		"SKILL.md":             {"内置 Skill", "对象模板", "文档语言约定", "默认使用简体中文"},
+		"knowledge/SKILL.md":   {"Knowledge Skill（知识建库与维护）", "默认使用简体中文", "严守来源纪律"},
+		"development/SKILL.md": {"Development Skill（任务研发与缺口跟踪）", "默认使用简体中文", "先行假设与 PR 引用"},
+		"review/SKILL.md":      {"Review Skill（评审前检查与风险发现）", "默认使用简体中文", "输出五段式评审前报告"},
+	}
+	for file, terms := range chineseSkillChecks {
+		body := read(t, root, file)
+		for _, term := range terms {
+			if !strings.Contains(body, term) {
+				t.Errorf("%s missing Chinese guidance %q", file, term)
+			}
+		}
+	}
+
+	// All five Markdown object templates align with docs/spec-v2.md Chinese skeletons.
+	chineseTemplateChecks := map[string][]string{
+		"knowledge/templates/rules/rules.md":               {"# 能力规则", "## 适用范围与状态流转", "## 决策表", "## 边界与异常", "## 跨能力约束", "## 来源与未知项"},
+		"knowledge/templates/question/Q-000.md":            {"## 场景与能力", "## 备选理解与影响", "## 先行实现与 PR 引用", "## 实际答复与回写位置"},
+		"knowledge/templates/decision/ADR-001.md":          {"## 背景与来源问题", "## 备选方案与取舍", "## 决定与依据", "## 受影响的场景与复核条件"},
+		"knowledge/templates/contract/contract-id.md":      {"# 数据契约", "## 表、归属仓与维护人（Owner）", "## 字段与状态语义", "## 读写场景", "## 变更通知与验证方式", "## 待复核项"},
+		"knowledge/templates/task/00-index.md":             {"[知识变更记录](00-knowledge-changes.md)", "## 需求与 Issue", "## 关联能力与待决问题"},
+		"knowledge/templates/task/00-knowledge-changes.md": {"# 知识变更记录", "## 可复用发现与回写", "## 收尾评估（Closure）"},
+	}
+	for file, terms := range chineseTemplateChecks {
+		body := read(t, root, file)
+		for _, term := range terms {
+			if !strings.Contains(body, term) {
+				t.Errorf("%s missing Chinese skeleton %q", file, term)
+			}
+		}
+	}
+
+	// ket task init generates Chinese 00-index.md and 00-knowledge-changes.md that pass ket validate.
+	commit(t, root, "setup chinese ket workspace")
+	run(t, root, 0, "task", "init", "zh-task", "--title", "中文任务验证", "--json")
+
+	indexBody := read(t, root, "knowledge/iterations/zh-task/00-index.md")
+	if !strings.Contains(indexBody, "[知识变更记录](00-knowledge-changes.md)") {
+		t.Fatalf("task init 00-index.md missing Chinese link:\n%s", indexBody)
+	}
+	changesBody := read(t, root, "knowledge/iterations/zh-task/00-knowledge-changes.md")
+	if !strings.Contains(changesBody, "# 知识变更记录") || !strings.Contains(changesBody, "closure") {
+		t.Fatalf("task init 00-knowledge-changes.md missing expected Chinese scaffold:\n%s", changesBody)
+	}
+
+	val, _ := run(t, root, 0, "validate", "--task", "zh-task", "--json")
+	summary := val.Result["summary"].(map[string]any)
+	if summary["errors"].(float64) != 0 {
+		t.Fatalf("validate failed on Chinese task init output: %+v", val.Diagnostics)
+	}
+
+	// Verify checkSetupNavigation still detects mismatched project IDs with the Chinese SKILL.md template.
+	if err := os.Remove(filepath.Join(root, configFile)); err != nil {
+		t.Fatal(err)
+	}
+	conflict, _ := run(t, root, 1, "setup", "--yes", "--project-id", "other-project", "--json")
+	if !hasDiagnostic(conflict, "KET_SETUP_CONFLICT") {
+		t.Fatalf("expected KET_SETUP_CONFLICT for mismatched project ID on Chinese SKILL.md, got %+v", conflict.Diagnostics)
+	}
+}

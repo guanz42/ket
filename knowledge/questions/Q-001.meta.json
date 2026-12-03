@@ -1,0 +1,33 @@
+{
+  "schema_version": 2,
+  "question_id": "Q-001",
+  "document": "Q-001.md",
+  "capability": "knowledge-lifecycle",
+  "status": "answered",
+  "raised_by": "coding-agent",
+  "raised_on": "2026-12-03",
+  "owner": "guanz42",
+  "asked_to": "guanz42",
+  "due": "2026-12-10",
+  "impact_repositories": [
+    "main"
+  ],
+  "source_task": "zh-cn-knowledge-docs",
+  "answer": {
+    "summary": "全量生成侧（4 份嵌入式 Skill、5 类对象模板、ket task init 任务正文）与本仓自举副本（含已有 4 份能力规则与 ADR-001~003）统一中文化；CLI 协议/诊断输出与 ket context 标题保持英文。",
+    "answered_by": "guanz42",
+    "answered_on": "2026-12-03",
+    "channel": "chat",
+    "recorded_by": "coding-agent",
+    "trace_ref": "chat:zh-cn-knowledge-docs-2026-12-03"
+  },
+  "written_back_to": [
+    {
+      "path": "knowledge/decisions/ADR-004.md"
+    },
+    {
+      "path": "knowledge/references/knowledge-lifecycle/rules.md",
+      "anchor": "边界与异常"
+    }
+  ]
+}

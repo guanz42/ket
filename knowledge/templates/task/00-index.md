@@ -1,25 +1,25 @@
 # <task-slug>
 
-[Knowledge changes](00-knowledge-changes.md)
+[知识变更记录](00-knowledge-changes.md)
 
-## Requirement / Issue
+## 需求与 Issue
 
-- **Task slug:** `example-task`
-- **Requirement / Issue:** Link or summarize the authorized user requirement or issue.
+- **任务标识（Task slug）：** `example-task`
+- **需求 / Issue：** 链接或概述本次已授权的需求或 Issue。
 
-## Related Capabilities & Open Questions
+## 关联能力与待决问题
 
-- **Capabilities:** `example-capability`
-- **Open questions (`Q-ID`):** List `Q-NNN` items referenced in `iteration.json` `related_questions`.
+- **关联能力：** `example-capability`
+- **待决问题（`Q-ID`）：** 列出 `iteration.json` 的 `related_questions` 中引用的 `Q-NNN` 列表。
 
-## Contract & Rule Versions
+## 契约与规则版本
 
-- Record the fixed `knowledge_base_sha`, relevant capability rule paths, and data contract IDs used for this task.
+- 记录本任务固定的 `knowledge_base_sha`、参考的能力规则路径及数据契约 ID。
 
-## Adopted Knowledge & Implementation Choices
+## 采用的知识与实现选择
 
-- Summarize which recorded rules, ADRs, or interim assumptions shaped the design and tests.
+- 概括本次设计与测试采纳了哪些已记录规则、ADR 或先行假设。
 
-## Committed Update Evidence or Closure Rationale
+## 已提交的更新证据或收尾理由
 
-- Record committed writeback `knowledge_revision` + `path` entries, or the `no_update_needed` / `deferred` closure rationale (mirrored in `00-knowledge-changes.md` and `iteration.json`).
+- 记录已提交回写的 `knowledge_revision` + `path`，或 `no_update_needed` / `deferred` 的收尾说明（同步维护至 `00-knowledge-changes.md` 与 `iteration.json`）。

@@ -1,44 +1,46 @@
 ---
 name: ket-development
-description: Use KET task context, fast Q-ID gap tracking, interim assumptions, and answer verification to plan, implement, and hand off development work.
+description: 使用 KET 任务上下文、快速 Q-ID 缺口登记、先行假设与答复核对，以简体中文记录并推进需求研发与交接。
 ---
 
-# Development Skill
+# Development Skill（任务研发与缺口跟踪）
 
-## Start a task and load context
+任务工作区文档（`00-index.md`、`00-knowledge-changes.md`、阶段笔记）与待决问题（`Q-NNN.md`、`answer.summary`、`interim_assumption`）**默认使用简体中文**撰写，同时保留协议字段名、枚举值、命令、文件路径与代码标识符原样。
 
-1. Start from an explicit user task or authorized issue. Run `ket doctor` to check environment and knowledge readiness, and create a scoped workspace with `ket task init <slug>` when needed.
-2. Record explicitly known `related_capabilities`, `related_contracts`, `related_questions`, and `knowledge_refs` in `knowledge/iterations/<slug>/iteration.json`.
-3. Run `ket context --task <slug> --format markdown`. Read authoritative `recorded` rules (`written` and `oral_recorded`), accepted ADRs, declared data contracts, linked open/pending-writeback questions, and this task's local notes.
-   - Keep task drafts isolated to their own task directory.
-   - Use `--include-candidates` only when investigating `draft`, `code_derived`, or `ai_draft` material, and never treat candidates as confirmed rules.
-   - For historical replay, supply a full `--knowledge-rev`; add `--include-worktree` only when inspecting the current task draft alongside a fixed commit.
+## 启动任务与加载上下文
 
-## Fast Q-ID lookup and creation (target <= 2 minutes)
+1. 从明确的用户需求或授权 Issue 启动。运行 `ket doctor` 检查环境与知识就绪度，按需执行 `ket task init <slug>` 创建隔离的任务工作区。
+2. 在 `knowledge/iterations/<slug>/iteration.json` 中填写明确已知的 `related_capabilities`、`related_contracts`、`related_questions` 与 `knowledge_refs`。
+3. 运行 `ket context --task <slug> --format markdown`，阅读权威的 `recorded` 规则（`written` 与 `oral_recorded`）、已采纳 ADR、已声明数据契约、关联的未决/待回写问题及当前任务本地笔记：
+   - 任务草案严格隔离在各自任务目录内，不跨任务互引。
+   - 仅在排查 `draft`、`code_derived` 或 `ai_draft` 候选材料时使用 `--include-candidates`，且绝不可将候选内容当作已确认规则。
+   - 历史回放时显式传入完整 `--knowledge-rev`；仅当需要把当前任务工作树草案叠加到固定提交上查看时再追加 `--include-worktree`。
 
-1. Whenever a rule gap, ambiguity, or edge case surfaces during review, design, or coding, check existing questions in `<questions_directory>/` and the current `ket context` output first so you reuse an existing Q-ID instead of duplicating it.
-2. If no Q-ID exists, copy `knowledge/templates/question/Q-000.md` and `Q-000.meta.json` into `<questions_directory>/Q-NNN.md` and `Q-NNN.meta.json` using the next unused `Q-NNN` ID.
-3. Fill the required fields (`question_id`, `document`, `capability`, `status: "open"`, `raised_by`, `raised_on`, `owner`) plus `asked_to`, `due` (`YYYY-MM-DD`), `impact_repositories`, and `source_task`, and add the Q-ID to `iteration.json` `related_questions`.
+## 快速检索与新建 Q-ID（目标 ≤ 2 分钟）
 
-## Interim assumptions and PR references
+1. 当评审、设计或编码过程中暴露规则缺口、语义歧义或边界问题时，先检查 `<questions_directory>/` 已有问题与当前 `ket context` 输出，优先复用既有 `Q-ID`，避免重复建单。
+2. 若尚无对应 `Q-ID`，从 `knowledge/templates/question/Q-000.md` 与 `Q-000.meta.json` 复制到 `<questions_directory>/Q-NNN.md` 与 `Q-NNN.meta.json`，使用下一个未占用的 `Q-NNN` 编号。
+3. 填写必填字段（`question_id`、`document`、`capability`、`status: "open"`、`raised_by`、`raised_on`、`owner`）以及 `asked_to`、`due`（`YYYY-MM-DD`）、`impact_repositories`、`source_task`，并将该 `Q-ID` 加入 `iteration.json` 的 `related_questions`。
 
-1. If implementation must proceed before product confirms the answer, record the temporary behavior in `interim_assumption` inside `Q-NNN.meta.json` and document the chosen option and trade-off in `Q-NNN.md`.
-2. Reference the `Q-NNN` ID explicitly in the PR description, code comments where helpful, and review notes so code reviewers and follow-ups link directly to the same open gap.
+## 先行假设与 PR 引用
 
-## Record answers and verify implementation
+1. 若研发必须在产品确认前先行编码，在 `Q-NNN.meta.json` 的 `interim_assumption` 中简明记录临时策略，并在 `Q-NNN.md` 中写明所选方案与权衡。
+2. 在 PR 描述、必要的代码注释与评审记录中显式引用该 `Q-NNN` 编号，便于代码评审人和后续跟进直接定位同一缺口。
 
-1. Product and stakeholders continue answering in their existing communication channels; do not ask them to edit KET files directly.
-2. When an answer arrives (via `oral`, `meeting`, `chat`, or `other`), post a concise summary back in the original channel for confirmation when practical, then update `Q-NNN.meta.json`:
-   - Set `status: "answered"` and populate `answer` with `summary`, `answered_by`, `answered_on` (`YYYY-MM-DD`), `channel` (`oral` | `meeting` | `chat` | `other`), `recorded_by`, and `trace_ref` (omitting `trace_ref` emits a `WARNING`).
-   - If the question is no longer relevant, set `status: "dropped"` with a non-blank `dropped_reason`.
-3. Immediately compare the confirmed answer against the current implementation and any `interim_assumption`. If the implementation differs, update the code and tests or file explicit follow-up work before closing.
-4. Keep `status: "answered"` without `written_back_to` until the conclusion is written into a long-term rule or ADR so pending writebacks remain visible.
+## 记录答复与核对实现
 
-## Handoff and task closure
+1. 产品与干系人继续在原沟通渠道答疑，不要求他们直接编辑 KET 文件。
+2. 收到答复（渠道为 `oral`、`meeting`、`chat` 或 `other`）后，在可行时先于原沟通渠道回贴简短摘要供回读确认，随后更新 `Q-NNN.meta.json`：
+   - 将 `status` 设为 `"answered"`，填写 `answer` 对象：`summary`、`answered_by`、`answered_on`（`YYYY-MM-DD`）、`channel`（`oral` | `meeting` | `chat` | `other`）、`recorded_by` 与 `trace_ref`（省略 `trace_ref` 会触发 `WARNING`）。
+   - 若问题已不再适用，将 `status` 设为 `"dropped"` 并填写非空 `dropped_reason`。
+3. 立即将确认后的答复与当前实现及 `interim_assumption` 逐项核对。若实现存在偏差，先更新代码与测试，或在关闭前登记明确的后续修正任务。
+4. 在结论写入长期规则或 ADR 之前，保持 `status: "answered"` 且留空 `written_back_to`，使待回写项保持可见。
 
-1. Use the [Knowledge Skill](../knowledge/SKILL.md) to write back reusable rules/ADRs, update `written_back_to`, and complete `iteration.json` closure (`updated`, `no_update_needed`, or `deferred`).
-2. Run `ket validate --task <slug>` (and `ket validate --as-of YYYY-MM-DD` to verify no open questions are overdue) and deliver changes through normal Git review.
+## 交接与任务收尾
 
-## Minimal example and handoff
+1. 使用 [Knowledge Skill](../knowledge/SKILL.md) 回写可复用规则或 ADR、更新 `written_back_to`，并完成 `iteration.json` 的 `closure`（`updated`、`no_update_needed` 或 `deferred`）。
+2. 运行 `ket validate --task <slug>`（并用 `ket validate --as-of YYYY-MM-DD` 确认无超期未决问题），随后走项目正常 Git 评审流程。
 
-For `billing-v2`, add `"billing"` to `related_capabilities`, run `ket context --task billing-v2 --format markdown`, open `Q-001` for short-month renewal dates with `interim_assumption` and reference `Q-001` in the PR, record the `meeting` answer when confirmed, verify code matches the answer, then hand off changed files, test results, Q-ID/writeback status, and open review items.
+## 最小示例与交接
+
+以 `billing-v2` 任务为例：在 `related_capabilities` 中加入 `"billing"`，运行 `ket context --task billing-v2 --format markdown`，针对短月续费起算日新建 `Q-001` 并登记 `interim_assumption` 且在 PR 中引用 `Q-001`；收到 `meeting` 渠道确认答复后及时记录并核对代码实现；交接时列出改动文件、测试结果、`Q-ID`/回写状态及剩余待评审项。

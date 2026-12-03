@@ -11,7 +11,7 @@
     {
       "type": "doc",
       "ref": "docs/example-spec.md",
-      "note": "Replace with authoritative requirement, PR, issue, or Q-ID source"
+      "note": "替换为权威需求文档、PR、Issue 或 Q-ID 来源"
     }
   ],
   "interacting_capabilities": [],
@@ -36,7 +36,7 @@
         "channel": "*",
         "subject_state": "active"
       },
-      "summary": "Describe the expected behavior for active subjects across channels.",
+      "summary": "描述各渠道下生效中（active）主体的预期业务行为。",
       "sources": [
         {
           "type": "doc",
@@ -51,7 +51,7 @@
         "channel": "*",
         "subject_state": "future"
       },
-      "summary": "Confirm whether future-effective records participate in eligibility or cleanup."
+      "summary": "待确认未来生效（future）记录是否参与资格判定或清理。"
     },
     {
       "id": "soft-deleted-subject",
@@ -60,7 +60,7 @@
         "channel": "*",
         "subject_state": "soft_deleted"
       },
-      "summary": "Confirm how locking and cleanup handle soft-deleted subjects."
+      "summary": "待确认加锁与清理路径如何处理已软删（soft_deleted）主体。"
     }
   ]
 }

@@ -12,5 +12,5 @@
   "impact_repositories": [
     "main"
   ],
-  "interim_assumption": "Replace or remove if not implementing ahead of confirmation."
+  "interim_assumption": "若未在确认前先行实现，请替换或删除此字段。"
 }

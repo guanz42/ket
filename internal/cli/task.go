@@ -186,8 +186,8 @@ func (a *invocation) taskFiles(cfg configuration) (v2.TaskInitRecord, map[string
 		Stages: []string{}, Repositories: []v2.TaskRepository{},
 	}
 	files := map[string][]byte{
-		taskIndex:   []byte("# " + a.task + "\n\n[Knowledge changes](00-knowledge-changes.md)\n"),
-		taskChanges: []byte("# Knowledge changes\n\nRecord reusable findings, sources and the closure assessment.\n"),
+		taskIndex:   []byte("# " + a.task + "\n\n[知识变更记录](00-knowledge-changes.md)\n"),
+		taskChanges: []byte("# 知识变更记录\n\n记录可复用发现、来源依据与任务收尾评估（closure）。\n"),
 	}
 	if a.stages == "" {
 		return record, files

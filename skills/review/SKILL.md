@@ -1,82 +1,82 @@
 ---
 name: ket-review
-description: Run KET pre-review checks using context, validate, scan, impact, and baseline code/DDL inspection to produce an evidence-backed review report with triggers, ai_draft gaps, required participants, owners, and due dates.
+description: 结合 context、validate、scan、impact 与基线代码/DDL 核对执行 KET 评审前检查，输出包含触发范围、ai_draft 缺口、参与人、责任人与截止日期的中文证据化评审报告。
 ---
 
-# Review Skill
+# Review Skill（评审前检查与风险发现）
 
-Run pre-review checks before requirement, design, or migration reviews so participants see authoritative rules, open questions, coverage gaps, baseline code contradictions, and cross-repository touchpoints up front.
+在需求评审、技术设计评审或变更/迁移评审前执行本检查，让参会者在会前就能看到权威规则、未决问题、覆盖缺口、基线代码矛盾以及跨仓触点。评审前报告**默认使用简体中文**撰写，同时保留协议诊断码、命令参数、文件路径、表名与代码标识符原样。
 
-## Step 1 — Gather deterministic KET inputs
+## Step 1 — 收集确定性 KET 输入
 
-1. **Task context:** Run `ket context --task <slug> --format markdown` (add `--include-candidates` when inspecting `draft`, `code_derived`, or `ai_draft` candidates). For reproducible review replay, pin `--knowledge-rev <full-SHA>` (and add `--include-worktree` only when also reviewing the current uncommitted task draft). Pay explicit attention to `Rule coverage` and `Readiness notices` in the summary — `Discovery: COMPLETE` does NOT mean data contracts or dimension coverage exist.
-2. **Validation and due-date check:** Run `ket validate --task <slug> --as-of YYYY-MM-DD --json` (using the review date) to detect:
-   - Schema, pairing, or broken-link errors.
-   - Uncovered scenario combinations from `rule_coverage` (`KET_RULE_COVERAGE_GAP`), or coverage blind spots (`KET_RULE_COVERAGE_DISABLED`, `KET_RULE_COVERAGE_SINGLE_DIMENSION`, `KET_RULE_COVERAGE_TRIVIAL`).
-   - Missing data contracts on projects with external repositories (`KET_CONTRACTS_UNDECLARED`).
-   - Answered questions still pending writeback (`written_back_to` empty).
-   - Overdue open questions (`due < as-of`, flagged `REVIEW_REQUIRED`; items due on `--as-of` remain in-window).
-3. **Cross-repo table scan & change impact (when shared tables or code changes apply):**
-   - Run `ket scan --runtime-only` (optionally `--contract <id>`, `--table <name>`, `--repo <id>`, or `--discover`) to compare declared writers/readers against static runtime code observations without test/doc noise. Note that `scan` always reports `coverage=PARTIAL` and lists `omitted` repositories/filters/budgets and static `limitations` (dynamic SQL, views, triggers, stored procedures, sync/reporting jobs, ORM mappings).
-   - Run `ket impact --repo <id> --base <SHA> --worktree` (or `--head <SHA>`, with `--search-repo` as needed) to see path-level rules plus heuristic table-level touchpoints (`extraction=heuristic`, `impact_assessment=UNDETERMINED`, `unknown_tables`, and unsearched repositories).
-4. **Staleness signal (optional):** Run `ket stale` to check whether mapped code paths (`impact_rules`) changed after a rule or contract's `verified_against` commit (`STALE_CANDIDATE`, `NO_MAPPED_CHANGE`, `UNKNOWN`).
+1. **任务上下文：** 运行 `ket context --task <slug> --format markdown`（排查 `draft`、`code_derived` 或 `ai_draft` 候选材料时追加 `--include-candidates`）。如需可复现的评审回放，固定 `--knowledge-rev <full-SHA>`（仅在同时审阅当前未提交任务草案时追加 `--include-worktree`）。务必关注摘要中的 `Rule coverage` 与 `Readiness notices` —— `Discovery: COMPLETE` 并不代表数据契约或规则维度覆盖已经齐备。
+2. **校验与到期检查：** 运行 `ket validate --task <slug> --as-of YYYY-MM-DD --json`（日期填评审当天），识别以下问题：
+   - Schema、配对文件或失效链接错误。
+   - `rule_coverage` 报告的未覆盖场景组合（`KET_RULE_COVERAGE_GAP`），或覆盖盲区告警（`KET_RULE_COVERAGE_DISABLED`、`KET_RULE_COVERAGE_SINGLE_DIMENSION`、`KET_RULE_COVERAGE_TRIVIAL`）。
+   - 多仓项目缺少数据契约（`KET_CONTRACTS_UNDECLARED`）。
+   - 已答复但尚未回写的问题（`written_back_to` 为空）。
+   - 已超期的未决问题（`due < as-of`，标记 `REVIEW_REQUIRED`；`due == as-of` 仍属窗口期内）。
+3. **跨仓表扫描与变更影响（涉及共享表或代码改动时）：**
+   - 运行 `ket scan --runtime-only`（按需指定 `--contract <id>`、`--table <name>`、`--repo <id>` 或 `--discover`），排除测试/文档噪声后比对声明读写方与静态运行时代码观测。注意 `scan` 恒定报告 `coverage=PARTIAL`，并列出 `omitted`（未检索仓库/过滤/预算省略）与静态方法 `limitations`（动态 SQL、视图、触发器、存储过程、同步/报表任务、ORM 映射）。
+   - 运行 `ket impact --repo <id> --base <SHA> --worktree`（或 `--head <SHA>`，按需配合 `--search-repo`），检查路径级影响规则以及启发式表级触点（`extraction=heuristic`、`impact_assessment=UNDETERMINED`、`unknown_tables` 与未检索仓库）。
+4. **知识过期信号（可选）：** 运行 `ket stale` 检查 `impact_rules` 映射的代码路径在规则或契约的 `verified_against` 提交之后是否已变更（`STALE_CANDIDATE`、`NO_MAPPED_CHANGE`、`UNKNOWN`）。
 
-## Step 2 — Spec-to-Baseline Code & DDL Audit
+## Step 2 — 规格与基线代码/DDL 对照核查（Spec-to-Baseline Code & DDL Audit）
 
-Do NOT review a requirement or design document in isolation when the target repository's baseline commit is available. Whenever the spec or ticket:
-- **Reuses** an existing function or helper (e.g. "reuse `hasRetainedSeat` / `cleanupScopedMainPackage`"),
-- **Expands** an existing branch to a new channel, instance type, or caller (e.g. extending delayed cancellation or lifecycle cleanup),
-- **Modifies** an existing query, aggregation, or filtering function (e.g. splitting order types or adding filters), or
-- **Reads, writes, or migrates** existing database tables,
+当目标代码仓的基线提交可读时，**切勿脱离基线代码孤立评审需求或设计文档**。凡需求/设计中出现以下任一情形：
+- **复用**既有函数或工具方法（例如「复用 `hasRetainedSeat` / `cleanupScopedMainPackage`」），
+- **扩展**既有分支至新渠道、新实例类型或新调用方（例如扩展延迟退订或生命周期清理），
+- **修改**既有查询、聚合或过滤逻辑（例如拆分订单类型或新增过滤条件），或
+- **读写、迁移**既有数据库表，
 
-inspect those exact files, sibling symmetric paths, existing production queries, and table DDL at the pinned baseline commit before proposing `ai_draft` gaps. Re-run this step whenever requirement scope expands mid-iteration with a new design document or revision.
+在提出 `ai_draft` 缺口前，必须先在固定基线提交下核对相关源码文件、对称路径、现有生产查询与表 DDL。若迭代中途需求扩围或设计稿改版，应重新执行本步骤。
 
-## Step 3 — Run the Four Cross-Domain Failure-Mode Probes (P1–P4)
+## Step 3 — 执行四类跨域失效模式探针（P1–P4）
 
-Apply each probe whose trigger matches the requirement, using both KET knowledge objects and Step 2 baseline evidence:
+结合 KET 知识对象与 Step 2 的基线证据，逐一检验命中触发条件的探针：
 
-- **P1 · Ownership Isolation & Query Cardinality:**
-  - Do any queried or joined tables hold shared definitions or cross-tenant/cross-instance rows without a direct isolation key (requiring a join/subquery to scope by tenant, workspace, or instance)?
-  - Do any `LEFT JOIN` / `JOIN` queries touch a 1:N child table (multiple supplies, schedules, or associations per snapshot/entity) that can duplicate rows or inflate `COUNT(*)`?
-- **P2 · Stored Values, Time Precision & Soft-Delete Semantics:**
-  - Do status/enum constants in code match actual stored database values and existing production `WHERE` clauses (case sensitivity, blank strings, `NULL` vs zero/permanent)?
-  - Do written, compared, or readback-checked timestamp columns mix DDL precisions (`DATETIME` vs `DATETIME(3)`/`DATETIME(6)`) or lose sub-second precision across serialization round-trips?
-  - How do uniqueness checks, preflight checks, and row locks behave when historical soft-deleted rows (`is_delete != 0`) or coexisting rows from another tenant/owner exist for the same user/entity?
-- **P3 · Temporal/Lifecycle States & Transaction Lock Discipline:**
-  - Do eligibility and cleanup predicates validate temporal bounds (`effective_at <= now`, `expired_at IS NULL OR expired_at > now`) on BOTH parent records (snapshot/plan) and child records (seat/pool), distinguishing active, future-effective, expired, suspended, and soft-deleted states?
-  - Does every reused or modified write transaction acquire locks in the repository's declared lock order, and re-verify candidate row sets after locking (rolling back/retrying instead of reverse-order lock acquisition when concurrent rows appear)?
-- **P4 · Error/Degradation Paths & Symmetric Path Consistency:**
-  - In every modified function with batch queries, error fallbacks, or empty-set early returns, do failure/degradation branches preserve the same partitioning and fallback semantics as the happy path?
-  - Do symmetric flows (e.g. immediate vs delayed cancel, bind vs unbind, suspend vs resume, multiple read entrypoints) handle edge states (such as soft-deleted members still holding active resources) consistently?
+- **P1 · 归属隔离与查询基数（Ownership Isolation & Query Cardinality）：**
+  - 被查询或关联的表是否存放了共享定义或跨租户/跨实例记录，且缺少直接隔离键（必须通过关联或子查询限定租户、工作空间或实例）？
+  - 是否存在 `LEFT JOIN` / `JOIN` 关联到 1:N 子表（同一快照/主体下存在多条供给、计划或关联记录），从而引发结果行翻倍或 `COUNT(*)` 虚高？
+- **P2 · 落库真实值、时间精度与软删语义（Stored Values, Time Precision & Soft-Delete Semantics）：**
+  - 代码中的状态/枚举常量是否与数据库真实落库值及既有生产 `WHERE` 条件一致（含大小写、空字符串、`NULL` 与零值/永久语义）？
+  - 写入、比较或回读校验的时间字段是否混用不同 DDL 精度（`DATETIME` 与 `DATETIME(3)`/`DATETIME(6)`），或在序列化往返中丢失亚秒精度？
+  - 当同一用户/主体存在历史软删记录（`is_delete != 0`）或跨租户/跨归属共存记录时，唯一性检查、前置校验与行锁是否仍行为正确？
+- **P3 · 时效/生命周期状态与事务锁纪律（Temporal/Lifecycle States & Transaction Lock Discipline）：**
+  - 资格判断与清理条件是否同时校验父记录（快照/方案）与子记录（席位/资源池）的时间边界（`effective_at <= now`、`expired_at IS NULL OR expired_at > now`），并清晰区分生效中、未来生效、已过期、已挂起与已软删状态？
+  - 每个被复用或修改的写事务是否严格遵守仓库约定的加锁顺序，并在加锁后重新校验候选行集合（发现并发新行时回滚/重试，而非逆序补锁）？
+- **P4 · 异常降级路径与对称路径一致性（Error/Degradation Paths & Symmetric Path Consistency）：**
+  - 被修改函数中涉及批量查询、错误降级或空集合早退的分支，是否在失败/降级时保持与主路径一致的分片与回退语义？
+  - 对称业务流（如立即退订与延迟退订、绑定与解绑、挂起与恢复、多处读入口）对边界状态（例如已软删成员仍持有有效资源）的处理是否一致？
 
-## Evidence Gate (Controlling False Positives)
+## 证据门禁（Evidence Gate · 控制误报）
 
-Every `ai_draft` item added to the report MUST include:
-1. A concrete **trigger condition** (specific state, input, or concurrency interleaving),
-2. **Baseline evidence** citing the exact spec section, contract/rule, or baseline `file:line` / DDL column showing why the gap is real or unverified, and
-3. The exact **behavior to confirm**.
+写入评审报告的每一条 `ai_draft` 缺口都**必须**包含：
+1. 具体的**触发条件**（明确的状态、输入或并发交错场景），
+2. **基线证据**（引用具体的规格章节、契约/规则，或基线 `file:line` / DDL 字段，证明缺口真实存在或尚未验证），以及
+3. 明确的**待确认行为**。
 
-Do NOT emit speculative generic checklists without citing a matching trigger in the spec or baseline code. If a probe is triggered and baseline inspection confirms it is already safely handled, record it briefly under Existing Evidence with the `file:line` reference instead of raising an `ai_draft` gap.
+严禁在未命中规格或基线触发条件时输出泛泛的通用检查清单。若某探针被触发但基线代码核查确认已妥善处理，仅在「已有权威依据」中简要记录并附上 `file:line` 即可，不要再提出 `ai_draft` 缺口。
 
-## Step 4 — Structure the pre-review report
+## Step 4 — 输出五段式评审前报告
 
-Always report findings under these five sections:
+始终按以下五个章节组织中文评审前报告：
 
-1. **Triggers & Scope**
-   - List the task slug, fixed knowledge commit SHA, fixed code baseline SHA(s), affected capabilities, data contracts/tables, repositories, `Readiness notices`, and whether discovery was `LIMITED` or any repositories were unsearched/omitted.
-2. **Existing Evidence**
-   - Summarize authoritative `recorded` rules (clearly distinguishing `written` sources from `oral_recorded` sources and citing who answered/recorded them), accepted ADRs, declared data contracts, and any probe checks verified safe in baseline code (`file:line`).
-   - Keep `draft`, `code_derived`, and `ai_draft` items separated from authoritative rules.
-3. **Conflicts, Coverage Gaps & Cross-Repo Touchpoints**
-   - Call out conflicting guidance, missing dimension combinations or coverage warnings reported by `validate`, baseline code/DDL contradictions found in Step 2, undeclared table readers/writers or `unknown_tables` from `scan`/`impact`, and `STALE_CANDIDATE` rules/contracts.
-4. **Questions to Confirm**
-   - List direct and related open Q-IDs (highlighting overdue items and any `interim_assumption` already in code) and answered questions pending writeback.
-   - **Mandatory `ai_draft` marking:** Tag every scenario, edge case, or question newly proposed by the AI/Coding Agent as `ai_draft` (with trigger, baseline citation, and behavior to confirm) so reviewers clearly distinguish existing recorded evidence from newly proposed discussion items. Never present `ai_draft` or `code_derived` proposals as confirmed product rules.
-5. **Required Participants, Owners & Due Dates**
-   - Name the required participants (capability owners, table owners, affected repository maintainers, and product contact).
-   - Assign every unresolved question or action item an explicit `owner` and `due` date (`YYYY-MM-DD`).
+1. **触发条件与范围（Triggers & Scope）**
+   - 列出任务 slug、固定知识提交 SHA、固定代码基线 SHA、受影响能力、数据契约/共享表、关联仓库、`Readiness notices`，以及是否出现 `Discovery: LIMITED` 或未检索/省略范围。
+2. **已有权威依据（Existing Evidence）**
+   - 汇总权威 `recorded` 规则（清晰区分 `written` 与 `oral_recorded` 并注明答复人/记录人）、已采纳 ADR、已声明数据契约，以及基线代码中已验证安全的探针项（附 `file:line`）。
+   - 将 `draft`、`code_derived` 与 `ai_draft` 材料与权威规则严格分区展示。
+3. **冲突、覆盖缺口与跨仓触点（Conflicts, Coverage Gaps & Cross-Repo Touchpoints）**
+   - 列出规则冲突、`validate` 报出的覆盖缺口或覆盖盲区告警、Step 2 发现的基线代码/DDL 矛盾、`scan`/`impact` 发现的未声明表读写方或 `unknown_tables`，以及 `STALE_CANDIDATE` 规则或契约。
+4. **待确认问题（Questions to Confirm）**
+   - 列出直接关联与相关的 `open` `Q-ID`（突出超期项及代码中已存在的 `interim_assumption`）以及已答复待回写项。
+   - **强制 `ai_draft` 标记：** 对所有由 AI/Coding Agent 新提出的场景、边界或问题显式标注 `ai_draft`（并附触发条件、基线证据与待确认行为），确保评审人清晰区分既有记录依据与新增讨论项；绝不可将 `ai_draft` 或 `code_derived` 建议伪装为已确认产品规则。
+5. **参与人、责任人与截止日期（Required Participants, Owners & Due Dates）**
+   - 列出应到场参与人（能力 owner、表 owner、受影响仓库维护人与产品对接人）。
+   - 为每条未决问题或待办项指派明确的 `owner` 与 `due` 日期（`YYYY-MM-DD`）。
 
-## Handoff
+## 交接
 
-- Hand off newly discovered gaps to the [Development Skill](../development/SKILL.md) to look up or create a `Q-NNN` record, register any `interim_assumption`, and track answers from the original communication channel.
-- Hand off confirmed review conclusions to the [Knowledge Skill](../knowledge/SKILL.md) for long-term writeback and task closure.
+- 将新发现的缺口交由 [Development Skill](../development/SKILL.md) 复用或新建 `Q-NNN`、登记 `interim_assumption` 并在原沟通渠道跟踪答复。
+- 将评审确认后的结论交由 [Knowledge Skill](../knowledge/SKILL.md) 完成长期知识回写与任务收尾。

@@ -22,6 +22,11 @@
       "type": "doc",
       "ref": "docs/quick-start.md",
       "note": "CLI command, exit-code, and quick-start workflow reference"
+    },
+    {
+      "type": "question",
+      "ref": "Q-002",
+      "note": "确认中文优先默认模板策略且不扩展 ket.json Schema v2"
     }
   ],
   "interacting_capabilities": [

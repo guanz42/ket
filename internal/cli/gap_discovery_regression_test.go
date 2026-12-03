@@ -359,10 +359,10 @@ func TestSetupV2EmbedsUpgradedReviewProbesAndTemplates(t *testing.T) {
 	reviewSkill := read(t, root, "review/SKILL.md")
 	for _, term := range []string{
 		"Spec-to-Baseline Code & DDL Audit",
-		"P1 · Ownership Isolation & Query Cardinality",
-		"P2 · Stored Values, Time Precision & Soft-Delete Semantics",
-		"P3 · Temporal/Lifecycle States & Transaction Lock Discipline",
-		"P4 · Error/Degradation Paths & Symmetric Path Consistency",
+		"P1 · 归属隔离与查询基数（Ownership Isolation & Query Cardinality）",
+		"P2 · 落库真实值、时间精度与软删语义（Stored Values, Time Precision & Soft-Delete Semantics）",
+		"P3 · 时效/生命周期状态与事务锁纪律（Temporal/Lifecycle States & Transaction Lock Discipline）",
+		"P4 · 异常降级路径与对称路径一致性（Error/Degradation Paths & Symmetric Path Consistency）",
 		"Evidence Gate",
 		"--runtime-only",
 		"KET_RULE_COVERAGE_DISABLED",
@@ -375,11 +375,11 @@ func TestSetupV2EmbedsUpgradedReviewProbesAndTemplates(t *testing.T) {
 
 	contractTmpl := read(t, root, "knowledge/templates/contract/contract-id.md")
 	for _, term := range []string{
-		"Ownership & isolation key",
-		"Unique keys & 1:N cardinality",
-		"Actual stored enum/status values",
-		"Timestamp column precision",
-		"Soft-delete & coexistence rules",
+		"归属与隔离键（Ownership & Isolation Key）",
+		"唯一键与 1:N 基数（Unique Keys & 1:N Cardinality）",
+		"落库真实枚举/状态值（Actual Stored Enum/Status Values）",
+		"时间字段精度与 `NULL` 语义（Timestamp Column Precision & `NULL` Semantics）",
+		"软删与共存规则（Soft-Delete & Coexistence Rules）",
 	} {
 		if !strings.Contains(contractTmpl, term) {
 			t.Errorf("contract-id.md template missing %q", term)

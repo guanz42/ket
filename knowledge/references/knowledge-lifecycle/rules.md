@@ -1,39 +1,40 @@
-# Capability Rules — knowledge-lifecycle
+# 能力规则 — knowledge-lifecycle
 
-## Scope & State Transitions
+## 适用范围与状态流转
 
-Covers the lifecycle of KET's four knowledge object families (capability rules, open questions `Q-NNN`, decision records `ADR-NNN`, and task iterations) plus pinned task context assembly (`ket context`) and deterministic validation (`ket validate`).
+覆盖 KET 四类知识对象（能力规则、待决问题 `Q-NNN`、决策记录 `ADR-NNN`、任务迭代）的完整生命周期、嵌入式 Skill/模板与任务脚手架的默认中文文档生成约定，以及固定版本任务上下文组装（`ket context`）与确定性校验（`ket validate`）。
 
-### Object Lifecycle States
+### 对象生命周期状态
 
-- **Capability rules:** `draft` -> `recorded` (`recorded` requires non-empty `owners`, non-empty `sources`, and `provenance` in `written | oral_recorded`; `code_derived` and `ai_draft` must remain `draft`).
-- **Open questions (`Q-NNN`):** `open` (no `answer`, optional `due` and `interim_assumption`) -> `answered` (required `answer` with `summary`, `answered_by`, `answered_on`, `channel`, `recorded_by`; missing `trace_ref` emits `WARNING`; empty `written_back_to` emits `KET_QUESTION_WRITEBACK_PENDING`) or `dropped` (required `dropped_reason`).
-- **Decisions (`ADR-NNN`):** `proposed` -> `accepted` -> `superseded` (acyclic `supersedes` graph; oral product decisions with empty `review_evidence` require at least one `answered` Q-ID in `source_questions`).
-- **Tasks (`iteration.json`):** `open` -> `closed` with `closure.disposition` in `updated | no_update_needed | deferred`.
+- **能力规则：** `draft` → `recorded`（`recorded` 要求 `owners` 非空、`sources` 非空且 `provenance` 为 `written | oral_recorded`；`code_derived` 与 `ai_draft` 必须保持 `draft`）。
+- **待决问题（`Q-NNN`）：** `open`（无 `answer`，可选 `due` 与 `interim_assumption`）→ `answered`（必填 `answer`：`summary`、`answered_by`、`answered_on`、`channel`、`recorded_by`；缺 `trace_ref` 触发 `WARNING`；`written_back_to` 为空触发 `KET_QUESTION_WRITEBACK_PENDING`）或 `dropped`（必填 `dropped_reason`）。
+- **决策记录（`ADR-NNN`）：** `proposed` → `accepted` → `superseded`（`supersedes` 不可成环；`review_evidence` 为空的口头产品决策要求 `source_questions` 至少关联一条已答复 `Q-ID`）。
+- **任务（`iteration.json`）：** `in_progress` → `closed`，收尾 `closure.disposition` 取值为 `updated | no_update_needed | deferred`。
 
-## Decision Table
+## 决策表
 
-| Scenario ID | Trigger Conditions | Expected Behavior / To Confirm | Source / Q-ID |
+| 场景 ID | 触发条件 | 预期行为 / 待确认内容 | 来源 / Q-ID |
 | --- | --- | --- | --- |
-| `authoritative-rules` | `object_provenance=written_or_oral_recorded`, `context_mode=*` | Committed `recorded` rules (`written`/`oral_recorded`) and `accepted` ADRs enter the `AUTHORITATIVE` partition from the pinned knowledge commit (`HEAD` or `--knowledge-rev`), with `oral_recorded` rules preserving `answered_by`/`recorded_by` attribution. | `docs/spec-v2.md`, `internal/cli/context.go` |
-| `candidate-rules` | `object_provenance=code_derived_or_ai_draft`, `context_mode=*` | `code_derived` and `ai_draft` objects must remain `status: "draft"`; `ket context` places them in `CANDIDATE` as reference-only by default and expands their Markdown body only when `--include-candidates` is passed with `--format markdown`. | `docs/spec-v2.md`, `internal/cli/context.go` |
-| `task-draft-default` | `object_provenance=task_draft`, `context_mode=default_head` | Default `ket context --task <slug>` pins long-term knowledge at `HEAD` and includes only the requested task's worktree drafts in `TASK_ONLY`; other tasks' worktree drafts are strictly isolated. | `docs/spec-v2.md`, `internal/cli/context.go` |
-| `task-draft-pinned-only` | `object_provenance=task_draft`, `context_mode=pinned_rev_only` | Explicit `--knowledge-rev <full-SHA>` replays only that immutable commit and excludes worktree drafts for reproducible review replay. | `docs/spec-v2.md`, `internal/cli/context.go` |
-| `task-draft-pinned-worktree` | `object_provenance=task_draft`, `context_mode=pinned_rev_with_worktree` | `--knowledge-rev <full-SHA> --include-worktree` overlays only the requested task's worktree drafts onto the pinned commit, recording path and SHA-256 content digest. | `docs/spec-v2.md`, `internal/cli/context.go` |
+| `authoritative-rules` | `object_provenance=written_or_oral_recorded`, `context_mode=*` | 固定知识提交（`HEAD` 或 `--knowledge-rev`）中已提交的 `recorded` 规则（`written`/`oral_recorded`）与 `accepted` ADR 进入 `AUTHORITATIVE` 分区，其中 `oral_recorded` 规则保留 `answered_by`/`recorded_by` 归属记录。 | `docs/spec-v2.md`、`internal/cli/context.go` |
+| `candidate-rules` | `object_provenance=code_derived_or_ai_draft`, `context_mode=*` | `code_derived` 与 `ai_draft` 对象必须保持 `status: "draft"`；`ket context` 默认仅在 `CANDIDATE` 分区列出引用，仅当 `--format markdown` 且显式传入 `--include-candidates` 时展开其 Markdown 正文。 | `docs/spec-v2.md`、`internal/cli/context.go` |
+| `task-draft-default` | `object_provenance=task_draft`, `context_mode=default_head` | 默认 `ket context --task <slug>` 将长期知识固定在 `HEAD`，并仅将当前任务的工作树草案载入 `TASK_ONLY` 分区；其他任务的工作树草案严格隔离。 | `docs/spec-v2.md`、`internal/cli/context.go` |
+| `task-draft-pinned-only` | `object_provenance=task_draft`, `context_mode=pinned_rev_only` | 显式 `--knowledge-rev <full-SHA>` 仅回放该不可变提交，不包含任何工作树草案，以支持可复现的评审回放。 | `docs/spec-v2.md`、`internal/cli/context.go` |
+| `task-draft-pinned-worktree` | `object_provenance=task_draft`, `context_mode=pinned_rev_with_worktree` | `--knowledge-rev <full-SHA> --include-worktree` 仅将当前任务的工作树草案叠加到固定提交之上，并记录路径与 SHA-256 内容指纹。 | `docs/spec-v2.md`、`internal/cli/context.go` |
 
-## Boundaries & Exceptions
+## 边界与异常
 
-- **Rule coverage & readiness checks:** When `coverage_check: true`, `ket validate` expands the cartesian product of `dimensions` and reports gaps as `KET_RULE_COVERAGE_GAP` (`REVIEW_REQUIRED`); combination counts above `10,000` mark `rule_coverage` as `NOT_RUN`. Recorded rules with `coverage_check: false`, only 1 dimension, or all-wildcard scenarios emit `KET_RULE_COVERAGE_DISABLED`, `KET_RULE_COVERAGE_SINGLE_DIMENSION`, or `KET_RULE_COVERAGE_TRIVIAL` warnings, and `ket context` surfaces `rule_coverage_summary` and `readiness_notices`.
-- **Due-date boundary (`--as-of YYYY-MM-DD`):** Open questions with `due < as-of` emit `KET_QUESTION_OVERDUE` (`REVIEW_REQUIRED`); `due == as-of` is still in-window; omitting `--as-of` marks due-date checks `NOT_RUN`.
-- **Closure enforcement:** `updated` requires all `related_questions` to be `answered` or `dropped` and every answered question's `written_back_to` target to be covered by readable, committed `closure.knowledge_refs`; `no_update_needed` requires empty `knowledge_refs` and valid writebacks for answered questions; `deferred` requires non-empty `issue_ref`, `owner`, and typed `target` (`date` | `iteration` | `milestone`).
-- **Managed link boundaries:** Markdown links inside managed directories cannot escape across task directories (`KET_CONTEXT_SCOPE`), break (`KET_LINK_BROKEN`), or form cycles (`KET_LINK_CYCLE`).
+- **默认中文知识文档生成边界（`Q-001`、`ADR-004`）：** 嵌入式 Skill（`skills/**`）、5 类对象模板（`skills/templates/**`）、`ket task init` 生成的 `00-index.md` / `00-knowledge-changes.md` 及本仓自举知识文档默认面向简体中文用户，同时保留协议字段名、JSON 枚举值、命令行参数与代码标识符原样；`ket context --format markdown` 的协议分区标题/摘要与 CLI 诊断输出保持英文以兼容协议解析与下游自动化。
+- **规则覆盖与就绪度告警：** 当 `coverage_check: true` 时，`ket validate` 展开 `dimensions` 笛卡尔积并将缺失组合报告为 `KET_RULE_COVERAGE_GAP`（`REVIEW_REQUIRED`）；组合数超过 `10,000` 时将 `rule_coverage` 标记为 `NOT_RUN`。若 `recorded` 规则关闭覆盖检查、仅含单维度或全通配场景，将发出 `KET_RULE_COVERAGE_DISABLED`、`KET_RULE_COVERAGE_SINGLE_DIMENSION` 或 `KET_RULE_COVERAGE_TRIVIAL` 告警，同时 `ket context` 在摘要中呈现 `rule_coverage_summary` 与 `readiness_notices`。
+- **到期检查边界（`--as-of YYYY-MM-DD`）：** `due < as-of` 的 `open` 问题触发 `KET_QUESTION_OVERDUE`（`REVIEW_REQUIRED`）；`due == as-of` 仍处于有效窗口期内；未传 `--as-of` 时该检查为 `NOT_RUN`。
+- **任务收尾约束：** `updated` 要求所有 `related_questions` 为 `answered` 或 `dropped`，且每条已答复问题的 `written_back_to` 目标被可读的已提交 `closure.knowledge_refs` 覆盖；`no_update_needed` 要求 `knowledge_refs` 为空且已答复问题已完成有效回写；`deferred` 要求填写非空 `issue_ref`、`owner` 与带类型 `target`（`date` | `iteration` | `milestone`）。
+- **受管链接边界：** 受管目录内的 Markdown 链接不得跨任务目录越界（`KET_CONTEXT_SCOPE`）、断链（`KET_LINK_BROKEN`）或成环（`KET_LINK_CYCLE`）。
 
-## Cross-Capability Constraints
+## 跨能力约束
 
-- Relies on `protocol-config` for strict Draft 2020-12 schema decoding and `snapshot-storage` for pinned Git tree vs worktree isolation.
-- Supplies `verified_against` rules, capabilities, and accepted ADRs to `cross-repo-governance` (`ket stale` and protected PR validation).
+- 依赖 `protocol-config` 提供严格 Draft 2020-12 Schema 解码，依赖 `snapshot-storage` 提供固定 Git 树与工作树隔离能力。
+- 向 `cross-repo-governance`（`ket stale` 与受保护 PR 门禁）提供带 `verified_against` 的规则、能力声明与已采纳 ADR。
 
-## Sources & Unknowns
+## 来源与未知项
 
-- Authoritative sources (`written`): `docs/spec-v2.md`, `docs/agent-integration.md`, and commits `8dddbd9c8d3d6611791090b36220dca8ee5b5c41`, `064efd68951bab12eeb81124fa2cf3e1c10ecfbf`, `bfcc528ec2ca5e95d943f4500a6f22aa3323be95`.
-- Verified against `main` commit `bfcc528ec2ca5e95d943f4500a6f22aa3323be95` on `2026-12-03`.
+- **权威来源（`written` / `oral_recorded`）：** `docs/spec-v2.md`、`docs/agent-integration.md`、提交 `8dddbd9c8d3d6611791090b36220dca8ee5b5c41`、`064efd68951bab12eeb81124fa2cf3e1c10ecfbf`、`bfcc528ec2ca5e95d943f4500a6f22aa3323be95`，以及已答复问题 `Q-001`（`guanz42` 于 `2026-12-03` 确认）。
+- 核对基线：`main` 提交 `bfcc528ec2ca5e95d943f4500a6f22aa3323be95`（`2026-12-03`）。

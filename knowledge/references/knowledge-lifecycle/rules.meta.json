@@ -22,6 +22,11 @@
       "type": "doc",
       "ref": "docs/agent-integration.md",
       "note": "Agent workflow and CLI validation behavior reference"
+    },
+    {
+      "type": "question",
+      "ref": "Q-001",
+      "note": "确认面向中文用户的知识文档生成覆盖范围与 CLI 协议英文边界"
     }
   ],
   "interacting_capabilities": [
