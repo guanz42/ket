@@ -70,7 +70,7 @@ Knowledge、Development、Review 三个 Skill 分别支持建库和收尾、研�
 
 | 字段 | 约定 |
 | --- | --- |
-| `knowledge.questions_directory`、`knowledge.contracts_directory` | 分别默认 `knowledge/questions` 和 `knowledge/contracts/data`。新管理目录与其他管理目录互不包含。 |
+| `knowledge.questions_directory`、`knowledge.contracts_directory` | 分别默认 `questions` 和 `contracts/data`（相对 `.ket/` 知识根目录）。新管理目录与其他管理目录互不包含。 |
 | `capabilities[]` | 各项 `id` 唯一，`owners` 为非空字符串数组，可填写描述。缺省能力列表为空。 |
 | `scan.table_sources[]` | 每项包含已登记的 `repository` 和 `globs`。缺省表来源为空。 |
 | `scan.extra_patterns[]` | 可选。每项包含 `id`、RE2 `regex` 和指定表名捕获组的 `group`。 |

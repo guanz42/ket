@@ -22,20 +22,20 @@ ket setup
 ket doctor
 ```
 
-新项目 `ket setup` 会创建：
+新项目 `ket setup` 会将所有知识库文件聚合创建在单一目录 `.ket/` 下（原项目根目录零平铺污染）：
 
-- `ket.json`（含默认 `knowledge/questions`、`knowledge/contracts/data` 及包含 `review/SKILL.md` 的四个入口）
-- `SKILL.md`、`knowledge/SKILL.md`、`development/SKILL.md`、`review/SKILL.md`
-- 五类知识对象模板（位于 `knowledge/templates/`）：
-  - 能力规则：`knowledge/templates/rules/rules.md` + `rules.meta.json`
-  - 待决问题：`knowledge/templates/question/Q-000.md` + `Q-000.meta.json`
-  - 决策记录：`knowledge/templates/decision/ADR-001.md` + `ADR-001.meta.json`
-  - 数据契约：`knowledge/templates/contract/contract-id.md` + `contract-id.meta.json`
-  - 任务：`knowledge/templates/task/00-index.md`、`00-knowledge-changes.md`、`iteration.json`
+- `.ket/ket.json`（含默认 `iterations`、`references`、`decisions`、`questions`、`contracts/data`、`archive` 及四个 Skill 入口）
+- `.ket/SKILL.md`（统一总入口）以及 `.ket/skills/knowledge/SKILL.md`、`.ket/skills/development/SKILL.md`、`.ket/skills/review/SKILL.md`
+- 五类知识对象模板（位于 `.ket/templates/`）：
+  - 能力规则：`.ket/templates/rules/rules.md` + `rules.meta.json`
+  - 待决问题：`.ket/templates/question/Q-000.md` + `Q-000.meta.json`
+  - 决策记录：`.ket/templates/decision/ADR-001.md` + `ADR-001.meta.json`
+  - 数据契约：`.ket/templates/contract/contract-id.md` + `contract-id.meta.json`
+  - 任务：`.ket/templates/task/00-index.md`、`00-knowledge-changes.md`、`iteration.json`
 
-对已配置的项目重复执行 `ket setup` 会返回 `already_configured`，不会修改任何已有文件。
+在仓库根目录或任意代码子目录运行 `ket` 命令时会自动发现 `.ket/ket.json`。对已配置的项目重复执行 `ket setup` 会返回 `already_configured`，不会修改任何已有文件。
 
-若项目涉及多个代码仓，在 `ket.json` 的 `repositories` 中声明逻辑仓库 ID，并由每位开发者在本机绑定路径：
+若项目涉及多个代码仓，在 `.ket/ket.json` 的 `repositories` 中声明逻辑仓库 ID，并由每位开发者在本机绑定路径：
 
 ```sh
 ket repo bind backend /absolute/path/to/backend
@@ -57,19 +57,19 @@ CI 环境可通过 `--repo-path ID=ABS_PATH` 临时覆盖本机绑定。
 ```markdown
 ## KET 知识工程工作流
 
-本仓库使用 KET 管理能力规则、待决问题（Q-ID）、决策记录（ADR）、数据契约和任务上下文，配置见 `ket.json`。
+本仓库使用 KET 管理能力规则、待决问题（Q-ID）、决策记录（ADR）、数据契约和任务上下文，统一入口位于 `.ket/`，配置见 `.ket/ket.json`。
 
 ### 按场景加载 Skill
-- **需求 / 设计 / 变更评审前**：读取 `review/SKILL.md`。
-- **任务研发、缺口登记、先行假设与答复核对**：读取 `development/SKILL.md`。
-- **建库、规则/契约/ADR 起草、答复回写与任务收尾**：读取 `knowledge/SKILL.md`。
-- 完整导航与模板路径见 `SKILL.md` 与 `knowledge/templates/`。
+- **需求 / 设计 / 变更评审前**：读取 `.ket/skills/review/SKILL.md`。
+- **任务研发、缺口登记、先行假设与答复核对**：读取 `.ket/skills/development/SKILL.md`。
+- **建库、规则/契约/ADR 起草、答复回写与任务收尾**：读取 `.ket/skills/knowledge/SKILL.md`。
+- 完整导航与模板路径见 `.ket/SKILL.md` 与 `.ket/templates/`。
 
 ### 标准执行约束
 1. 任务开始时运行 `ket doctor`；按需执行 `ket task init <slug>`，在 `iteration.json` 填写关联能力、契约与问题后运行 `ket context --task <slug> --format markdown`。
 2. 评审前运行 `ket validate --task <slug> --as-of YYYY-MM-DD --json`；涉及共享表或代码改动时补充运行 `ket scan`、`ket impact` 与 `ket stale`。
 3. 严格区分权威规则（`recorded` + `written`/`oral_recorded`）与候选内容（`draft`/`code_derived`/`ai_draft`）。AI 新提出的场景或待确认问题必须标记 `ai_draft`，不得伪造正式产品答复。
-4. 完成后按 `knowledge/SKILL.md` 完成回写与收尾检查，运行 `ket validate --task <slug>`，再走项目原 Git 评审流程。
+4. 完成后按 `.ket/skills/knowledge/SKILL.md` 完成回写与收尾检查，运行 `ket validate --task <slug>`，再走项目原 Git 评审流程。
 ```
 
 ### Codex 显式加载示例
@@ -77,7 +77,7 @@ CI 环境可通过 `--repo-path ID=ABS_PATH` 临时覆盖本机绑定。
 在未修改 `AGENTS.md` 或做专项复核时，可在 Codex 提示中直接指定：
 
 ```text
-请先读取 SKILL.md 和 review/SKILL.md，针对任务 billing-v2 运行
+请先读取 .ket/SKILL.md 和 .ket/skills/review/SKILL.md，针对任务 billing-v2 运行
 `ket context --task billing-v2 --format markdown` 和
 `ket validate --task billing-v2 --as-of 2026-06-10 --json`，
 按 Review Skill 要求的五个分区输出评审前报告，并将你新提出的场景标为 ai_draft。
@@ -94,13 +94,13 @@ CI 环境可通过 `--repo-path ID=ABS_PATH` 临时覆盖本机绑定。
 ```markdown
 ## KET Workflow
 
-This repository uses KET (`ket.json`) for capability rules, open questions (`Q-ID`), ADRs, data contracts, and task context.
+This repository uses KET (`.ket/ket.json`) for capability rules, open questions (`Q-ID`), ADRs, data contracts, and task context.
 
 ### Load the relevant Skill before acting
-- Pre-review checks & review reports: read `review/SKILL.md`.
-- Task development, fast Q-ID creation, interim assumptions & answer verification: read `development/SKILL.md`.
-- Provenance-backed knowledge authoring, writeback, staleness & task closure: read `knowledge/SKILL.md`.
-- Root index and templates: `SKILL.md` and `knowledge/templates/`.
+- Pre-review checks & review reports: read `.ket/skills/review/SKILL.md`.
+- Task development, fast Q-ID creation, interim assumptions & answer verification: read `.ket/skills/development/SKILL.md`.
+- Provenance-backed knowledge authoring, writeback, staleness & task closure: read `.ket/skills/knowledge/SKILL.md`.
+- Root index and templates: `.ket/SKILL.md` and `.ket/templates/`.
 
 ### Standard CLI commands & rules
 - Start tasks with `ket doctor`, `ket task init <slug>`, and `ket context --task <slug> --format markdown`.
@@ -113,7 +113,7 @@ This repository uses KET (`ket.json`) for capability rules, open questions (`Q-I
 ### Claude Code 临时注入方式（无需改动 `CLAUDE.md`）
 
 ```sh
-cat SKILL.md review/SKILL.md > /tmp/ket-review-prompt.md
+cat .ket/SKILL.md .ket/skills/review/SKILL.md > /tmp/ket-review-prompt.md
 claude --append-system-prompt-file /tmp/ket-review-prompt.md
 ```
 
@@ -126,7 +126,7 @@ claude --append-system-prompt-file /tmp/ket-review-prompt.md
 | 阶段 | 命令示例 | 说明 |
 | --- | --- | --- |
 | 环境与就绪检查 | `ket doctor --json` | 分别报告 `environment_state` 与 `knowledge_readiness`。项目存在至少一份已提交 `recorded`（`written`/`oral_recorded`）能力规则即达 `USABLE`。 |
-| 初始化任务 | `ket task init <slug> [--capability ID] [--question Q-NNN]` | 创建 `knowledge/iterations/<slug>/` 及精简模板骨架；单仓自动填充 `repositories`，支持可重复快捷关联参数。 |
+| 初始化任务 | `ket task init <slug> [--capability ID] [--question Q-NNN]` | 创建 `.ket/iterations/<slug>/` 及精简模板骨架；单仓自动填充 `repositories`，支持可重复快捷关联参数。 |
 | 实时任务汇总 | `ket task status <slug>` | 严格只读，实时聚合 `iteration.json`、关联能力规则、开放/超期/待回写 `Q-ID` 与收尾状态。 |
 | 脚手架建单 | `ket question init --capability <id>`<br>`ket adr init --title "<结论>"` | 只增不改，自动分配下一个未占用编号并独占创建 `.md` + `.meta.json` 配对文件。 |
 | 读取任务上下文 | `ket context --task <slug> --format markdown` | 默认固定知识仓 `HEAD` + 当前任务工作树草案（隔离其他任务）。回放加 `--knowledge-rev <SHA>`；查看候选加 `--include-candidates`；历史提交同时查看工作树草案加 `--include-worktree`。 |

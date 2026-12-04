@@ -225,11 +225,11 @@ func (a *invocation) taskFiles(p *project, w *snapshot.WorktreeReader, cfg confi
 		Questions:    slices.Clone(a.initQuestions),
 	}
 
-	indexTpl, err := a.loadManagedTemplate(w, "knowledge/templates/task/00-index.md", "templates/task/00-index.md")
+	indexTpl, err := a.loadManagedTemplate(w, path.Join(templatesDir, "task/00-index.md"))
 	if err != nil {
 		return record, nil
 	}
-	changesTpl, err := a.loadManagedTemplate(w, "knowledge/templates/task/00-knowledge-changes.md", "templates/task/00-knowledge-changes.md")
+	changesTpl, err := a.loadManagedTemplate(w, path.Join(templatesDir, "task/00-knowledge-changes.md"))
 	if err != nil {
 		return record, nil
 	}

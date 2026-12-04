@@ -212,7 +212,7 @@ func (s *contextSelection) openFixed() bool {
 		return s.revision == ""
 	}
 	s.pinned = root.Identity().Revision
-	tree, err := root.Subtree(s, s.project.prefix)
+	tree, err := s.resolveGitTree(root, s.project)
 	if err != nil {
 		s.problem(2, "KET_CONFIG_INVALID", configFile, err)
 		return s.revision == ""
@@ -1610,5 +1610,5 @@ func (s *contextSelection) taskDirForHints() string {
 	if s.draft != nil {
 		return path.Join(s.draft.cfg.Knowledge.Tasks, s.task)
 	}
-	return path.Join("knowledge/iterations", s.task)
+	return path.Join("iterations", s.task)
 }

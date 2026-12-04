@@ -59,7 +59,7 @@ JOIN new_orders o ON o.user_id = p.user_id;
 	analyticsV1 := commit(t, analyticsDir, "analytics v1")
 
 	// Configure knowledge repo with 4 repos: backend (diffed), worker (bound), analytics (bound), reporting (unbound).
-	editJSON(t, root, configFile, func(c map[string]any) {
+	editJSON(t, filepath.Join(root, defaultKnowledgeDir), configFile, func(c map[string]any) {
 		c["capabilities"] = []map[string]any{
 			{"id": "points", "owners": []string{"@points-cap"}},
 			{"id": "orders", "owners": []string{"@orders-cap"}},
@@ -96,7 +96,7 @@ JOIN new_orders o ON o.user_id = p.user_id;
 		}
 	})
 
-	const contractsDir = "knowledge/contracts/data"
+	const contractsDir = "contracts/data"
 	writeContract(t, root, contractsDir, "points_ledger", map[string]any{
 		"schema_version":   2,
 		"contract_id":      "points_ledger",
@@ -594,10 +594,10 @@ func TestImpactTableEdgeCasesNonMatchingBinaryAlterRenameAndPinnedKnowledge(t *t
 	headEdge := commit(t, fx.backendDir, "alter rename and binary")
 
 	// Update knowledge repo to remove legacy_orders contract, then run with --knowledge-rev pinned to v1.
-	if err := os.Remove(filepath.Join(fx.root, "knowledge/contracts/data/legacy_orders.meta.json")); err != nil {
+	if err := os.Remove(filepath.Join(fx.root, ".ket/contracts/data/legacy_orders.meta.json")); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(filepath.Join(fx.root, "knowledge/contracts/data/legacy_orders.md")); err != nil {
+	if err := os.Remove(filepath.Join(fx.root, ".ket/contracts/data/legacy_orders.md")); err != nil {
 		t.Fatal(err)
 	}
 	commit(t, fx.root, "remove legacy_orders contract")
@@ -664,7 +664,7 @@ func TestImpactAndPRValidateInvalidRevWithoutExtractedTables(t *testing.T) {
 	}
 
 	// 4. PR validate with staleness disabled and non-table-source diff + invalid --rev -> exit 2, KET_GIT_REV_UNAVAILABLE.
-	editJSON(t, fx.root, configFile, func(c map[string]any) {
+	editJSON(t, filepath.Join(fx.root, defaultKnowledgeDir), configFile, func(c map[string]any) {
 		c["staleness"] = map[string]any{"enabled": false}
 	})
 	govDisabled := commit(t, fx.root, "staleness disabled")
@@ -685,7 +685,7 @@ func TestImpactAndPRValidateInvalidRevWithoutExtractedTables(t *testing.T) {
 	}
 
 	// 6. PR validate with staleness enabled, no checkpointed rules/contracts, non-table-source diff + invalid --rev -> exit 2.
-	editJSON(t, fx.root, configFile, func(c map[string]any) {
+	editJSON(t, filepath.Join(fx.root, defaultKnowledgeDir), configFile, func(c map[string]any) {
 		c["staleness"] = map[string]any{"enabled": true}
 	})
 	govEnabled := commit(t, fx.root, "staleness enabled")

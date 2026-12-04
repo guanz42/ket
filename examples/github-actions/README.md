@@ -4,7 +4,7 @@
 
 ## 安装
 
-1. 在试点项目的受保护分支提交使用 `schema_version: 2` 的 `ket.json` 和知识元数据。将 [工作流](ket-protected-pr.yml) 放到试点仓库的 `.github/workflows/ket-protected-pr.yml`。
+1. 在试点项目的受保护分支提交使用 `schema_version: 2` 的 `.ket/ket.json` 和知识元数据。将 [工作流](ket-protected-pr.yml) 放到试点仓库的 `.github/workflows/ket-protected-pr.yml`。
 2. 设置仓库变量 `KET_SOURCE_SHA` 为包含本示例的 KET 完整提交 ID。默认从 `guanz42/ket` 取得源码。使用另一仓库时设置 `KET_SOURCE_REPOSITORY`。跨仓读取私有 KET 源码时提供仅有该源码读取权的 `KET_SOURCE_TOKEN`。代码仓逻辑 ID 默认是 `main`，可设置 `KET_REPOSITORY_ID`。
 3. 在组织 ruleset 中启用 **Require workflows to pass before merging**，选中受保护来源上的这个工作流并作用于试点目标分支。启用团队已有的 PR 审核、代码所有者及过期审批清除规则。通过已有必需检查要求分支合并前更新到最新基线。此示例的事件范围是普通 PR。 [GitHub ruleset 规则](https://docs.github.com/en/enterprise-cloud@latest/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)
 4. 试点可先以 ruleset **Evaluate** 模式收集结果。准备启用声明门禁时，在受保护配置的 `policy.ci.declaration_required_paths` 增加试点仓库的关键路径，再将 ruleset 切换为 **Active**。

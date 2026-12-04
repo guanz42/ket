@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -14,9 +15,9 @@ func TestValidateEliminatesSilentGreenReadinessSignals(t *testing.T) {
 		root := setupV2RulesProject(t, []map[string]any{
 			{"id": "entitlements", "owners": []string{"@owner"}},
 		})
-		testgit.Write(t, root, "knowledge/references/entitlements/index.md", "[Rules](rules.md)\n")
-		testgit.Write(t, root, "knowledge/references/entitlements/rules.md", "# Rules\n\nSummary.\n")
-		testgit.Write(t, root, "knowledge/references/entitlements/rules.meta.json", `{
+		testgit.Write(t, root, ".ket/references/entitlements/index.md", "[Rules](rules.md)\n")
+		testgit.Write(t, root, ".ket/references/entitlements/rules.md", "# Rules\n\nSummary.\n")
+		testgit.Write(t, root, ".ket/references/entitlements/rules.meta.json", `{
   "schema_version": 2,
   "document": "rules.md",
   "capability": "entitlements",
@@ -40,9 +41,9 @@ func TestValidateEliminatesSilentGreenReadinessSignals(t *testing.T) {
 		root := setupV2RulesProject(t, []map[string]any{
 			{"id": "entitlements", "owners": []string{"@owner"}},
 		})
-		testgit.Write(t, root, "knowledge/references/entitlements/index.md", "[Rules](rules.md)\n")
-		testgit.Write(t, root, "knowledge/references/entitlements/rules.md", "# Rules\n")
-		testgit.Write(t, root, "knowledge/references/entitlements/rules.meta.json", `{
+		testgit.Write(t, root, ".ket/references/entitlements/index.md", "[Rules](rules.md)\n")
+		testgit.Write(t, root, ".ket/references/entitlements/rules.md", "# Rules\n")
+		testgit.Write(t, root, ".ket/references/entitlements/rules.meta.json", `{
   "schema_version": 2,
   "document": "rules.md",
   "capability": "entitlements",
@@ -70,9 +71,9 @@ func TestValidateEliminatesSilentGreenReadinessSignals(t *testing.T) {
 		root := setupV2RulesProject(t, []map[string]any{
 			{"id": "entitlements", "owners": []string{"@owner"}},
 		})
-		testgit.Write(t, root, "knowledge/references/entitlements/index.md", "[Rules](rules.md)\n")
-		testgit.Write(t, root, "knowledge/references/entitlements/rules.md", "# Rules\n")
-		testgit.Write(t, root, "knowledge/references/entitlements/rules.meta.json", `{
+		testgit.Write(t, root, ".ket/references/entitlements/index.md", "[Rules](rules.md)\n")
+		testgit.Write(t, root, ".ket/references/entitlements/rules.md", "# Rules\n")
+		testgit.Write(t, root, ".ket/references/entitlements/rules.meta.json", `{
   "schema_version": 2,
   "document": "rules.md",
   "capability": "entitlements",
@@ -100,9 +101,9 @@ func TestValidateEliminatesSilentGreenReadinessSignals(t *testing.T) {
 		root := setupV2RulesProject(t, []map[string]any{
 			{"id": "entitlements", "owners": []string{"@owner"}},
 		})
-		testgit.Write(t, root, "knowledge/references/entitlements/index.md", "[Rules](rules.md)\n")
-		testgit.Write(t, root, "knowledge/references/entitlements/rules.md", "# Rules\n")
-		testgit.Write(t, root, "knowledge/references/entitlements/rules.meta.json", `{
+		testgit.Write(t, root, ".ket/references/entitlements/index.md", "[Rules](rules.md)\n")
+		testgit.Write(t, root, ".ket/references/entitlements/rules.md", "# Rules\n")
+		testgit.Write(t, root, ".ket/references/entitlements/rules.meta.json", `{
   "schema_version": 2,
   "document": "rules.md",
   "capability": "entitlements",
@@ -135,7 +136,7 @@ func TestValidateEliminatesSilentGreenReadinessSignals(t *testing.T) {
 		root := setupV2RulesProject(t, []map[string]any{
 			{"id": "entitlements", "owners": []string{"@owner"}},
 		})
-		editJSON(t, root, configFile, func(c map[string]any) {
+		editJSON(t, filepath.Join(root, defaultKnowledgeDir), configFile, func(c map[string]any) {
 			c["repositories"] = []map[string]any{
 				{"id": "biz-app", "role": "service", "location": "external"},
 			}
@@ -147,8 +148,8 @@ func TestValidateEliminatesSilentGreenReadinessSignals(t *testing.T) {
 		expectDiagnosticSeverity(t, r, "KET_CONTRACTS_UNDECLARED", "WARNING")
 
 		// Declaring a contract clears KET_CONTRACTS_UNDECLARED.
-		testgit.Write(t, root, "knowledge/contracts/data/seat_table.md", "# Seat Table\n")
-		testgit.Write(t, root, "knowledge/contracts/data/seat_table.meta.json", `{
+		testgit.Write(t, root, ".ket/contracts/data/seat_table.md", "# Seat Table\n")
+		testgit.Write(t, root, ".ket/contracts/data/seat_table.meta.json", `{
   "schema_version": 2,
   "contract_id": "seat_table",
   "document": "seat_table.md",
@@ -175,9 +176,9 @@ func TestValidateEliminatesSilentGreenReadinessSignals(t *testing.T) {
 
 func TestContextSurfacesReadinessNoticesForReplayBlindSpots(t *testing.T) {
 	root := setupV2ContextRepo(t)
-	testgit.Write(t, root, "knowledge/references/subscription/index.md", "[Rules](rules.md)\n")
-	testgit.Write(t, root, "knowledge/references/subscription/rules.md", "# Subscription Rules\n\nBody.\n")
-	testgit.Write(t, root, "knowledge/references/subscription/rules.meta.json", `{
+	testgit.Write(t, root, ".ket/references/subscription/index.md", "[Rules](rules.md)\n")
+	testgit.Write(t, root, ".ket/references/subscription/rules.md", "# Subscription Rules\n\nBody.\n")
+	testgit.Write(t, root, ".ket/references/subscription/rules.meta.json", `{
   "schema_version": 2,
   "document": "rules.md",
   "capability": "subscription",
@@ -188,7 +189,7 @@ func TestContextSurfacesReadinessNoticesForReplayBlindSpots(t *testing.T) {
   "coverage_check": false
 }`)
 	run(t, root, 0, "task", "init", "replay-check", "--owner", "@alice", "--json")
-	editJSON(t, root, "knowledge/iterations/replay-check/iteration.json", func(rec map[string]any) {
+	editJSON(t, root, ".ket/iterations/replay-check/iteration.json", func(rec map[string]any) {
 		rec["related_capabilities"] = []string{"subscription"}
 	})
 	commit(t, root, "replay baseline with blind spots")
@@ -218,8 +219,8 @@ func TestContextSurfacesReadinessNoticesForReplayBlindSpots(t *testing.T) {
 
 	// Resolving all three readiness blind spots clears readiness_notices.
 	sha40 := strings.Repeat("a", 40)
-	testgit.Write(t, root, "knowledge/contracts/data/sub_tbl.md", "# Sub Table\n")
-	testgit.Write(t, root, "knowledge/contracts/data/sub_tbl.meta.json", `{
+	testgit.Write(t, root, ".ket/contracts/data/sub_tbl.md", "# Sub Table\n")
+	testgit.Write(t, root, ".ket/contracts/data/sub_tbl.meta.json", `{
   "schema_version": 2,
   "contract_id": "sub_tbl",
   "document": "sub_tbl.md",
@@ -234,7 +235,7 @@ func TestContextSurfacesReadinessNoticesForReplayBlindSpots(t *testing.T) {
   "capabilities": ["subscription"],
   "change_rules": "Notify owners."
 }`)
-	testgit.Write(t, root, "knowledge/references/subscription/rules.meta.json", `{
+	testgit.Write(t, root, ".ket/references/subscription/rules.meta.json", `{
   "schema_version": 2,
   "document": "rules.md",
   "capability": "subscription",
@@ -278,7 +279,7 @@ func TestScanPathKindAndRuntimeOnlyFilter(t *testing.T) {
 	testgit.Write(t, appDir, "docs/sql/enterprise_migration.sql", "CREATE TABLE enterprise_seat (id BIGINT PRIMARY KEY);\n")
 	appSHA := commit(t, appDir, "app snapshot")
 
-	editJSON(t, knowledgeRoot, configFile, func(c map[string]any) {
+	editJSON(t, filepath.Join(knowledgeRoot, defaultKnowledgeDir), configFile, func(c map[string]any) {
 		c["repositories"] = []map[string]any{
 			{"id": "app", "role": "service", "location": "external"},
 		}
@@ -356,7 +357,7 @@ func TestSetupV2EmbedsUpgradedReviewProbesAndTemplates(t *testing.T) {
 	root := testgit.Init(t, "sha1")
 	run(t, root, 0, "setup", "--yes", "--project-id", "probes-demo", "--json")
 
-	reviewSkill := read(t, root, "review/SKILL.md")
+	reviewSkill := read(t, root, ".ket/skills/review/SKILL.md")
 	for _, term := range []string{
 		"Spec-to-Baseline Code & DDL Audit",
 		"P1 · 归属隔离与查询基数（Ownership Isolation & Query Cardinality）",
@@ -373,7 +374,7 @@ func TestSetupV2EmbedsUpgradedReviewProbesAndTemplates(t *testing.T) {
 		}
 	}
 
-	contractTmpl := read(t, root, "knowledge/templates/contract/contract-id.md")
+	contractTmpl := read(t, root, ".ket/templates/contract/contract-id.md")
 	for _, term := range []string{
 		"归属与隔离键（Ownership & Isolation Key）",
 		"唯一键与 1:N 基数（Unique Keys & 1:N Cardinality）",
@@ -386,7 +387,7 @@ func TestSetupV2EmbedsUpgradedReviewProbesAndTemplates(t *testing.T) {
 		}
 	}
 
-	rulesMeta := read(t, root, "knowledge/templates/rules/rules.meta.json")
+	rulesMeta := read(t, root, ".ket/templates/rules/rules.meta.json")
 	if !strings.Contains(rulesMeta, `"coverage_check": true`) || !strings.Contains(rulesMeta, `"subject_state"`) {
 		t.Errorf("rules.meta.json template should default to orthogonal dimensions with coverage_check: true:\n%s", rulesMeta)
 	}

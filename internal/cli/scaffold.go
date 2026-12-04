@@ -64,22 +64,22 @@ func isStrictDate(value string) bool {
 	return err == nil
 }
 
-func (a *invocation) loadManagedTemplate(w *snapshot.WorktreeReader, worktreePath, embeddedPath string) ([]byte, error) {
-	file, err := w.ReadFile(a, worktreePath)
+func (a *invocation) loadManagedTemplate(w *snapshot.WorktreeReader, templatePath string) ([]byte, error) {
+	file, err := w.ReadFile(a, templatePath)
 	if err == nil {
 		if !validText(file.Bytes) {
-			a.problem(1, "KET_PATH_UNSAFE", worktreePath, errors.New("expected a UTF-8 template document"))
+			a.problem(1, "KET_PATH_UNSAFE", templatePath, errors.New("expected a UTF-8 template document"))
 			return nil, errors.New("invalid template encoding")
 		}
 		return file.Bytes, nil
 	}
 	if !errors.Is(err, fs.ErrNotExist) {
-		a.problem(1, "KET_PATH_UNSAFE", worktreePath, err)
+		a.problem(1, "KET_PATH_UNSAFE", templatePath, err)
 		return nil, err
 	}
-	raw, err := skills.Files.ReadFile(embeddedPath)
+	raw, err := skills.Files.ReadFile(templatePath)
 	if err != nil {
-		a.problem(2, "KET_CONFIG_INVALID", embeddedPath, err)
+		a.problem(2, "KET_CONFIG_INVALID", templatePath, err)
 		return nil, err
 	}
 	return raw, nil
@@ -140,11 +140,15 @@ func (a *invocation) nextSequentialNumber(w *snapshot.WorktreeReader, headTree *
 			return nil
 		})
 	}
-	if err := scanReader(w); err != nil {
-		return 0, err
+	if w != nil {
+		if err := scanReader(w); err != nil {
+			return 0, err
+		}
 	}
-	if err := scanReader(headTree); err != nil {
-		return 0, err
+	if headTree != nil {
+		if err := scanReader(headTree); err != nil {
+			return 0, err
+		}
 	}
 	return highest + 1, nil
 }
@@ -225,7 +229,7 @@ func (a *invocation) initQuestion() {
 		return
 	}
 
-	tpl, err := a.loadManagedTemplate(w, "knowledge/templates/question/Q-000.md", "templates/question/Q-000.md")
+	tpl, err := a.loadManagedTemplate(w, path.Join(templatesDir, "question/Q-000.md"))
 	if err != nil {
 		return
 	}
@@ -404,7 +408,7 @@ func (a *invocation) initADR() {
 		return
 	}
 
-	tpl, err := a.loadManagedTemplate(w, "knowledge/templates/decision/ADR-001.md", "templates/decision/ADR-001.md")
+	tpl, err := a.loadManagedTemplate(w, path.Join(templatesDir, "decision/ADR-001.md"))
 	if err != nil {
 		return
 	}

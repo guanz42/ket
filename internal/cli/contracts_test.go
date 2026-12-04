@@ -38,7 +38,7 @@ func setupContractProject(t *testing.T, hash string) string {
 	t.Helper()
 	root := testgit.Init(t, hash)
 	run(t, root, 0, "setup", "--yes", "--project-id", "contracts-demo")
-	editJSON(t, root, configFile, func(c map[string]any) {
+	editJSON(t, filepath.Join(root, defaultKnowledgeDir), configFile, func(c map[string]any) {
 		c["capabilities"] = []map[string]any{
 			{"id": "points", "owners": []string{"@alice"}},
 			{"id": "billing", "owners": []string{"@bob"}},
@@ -67,8 +67,9 @@ func writeContract(t *testing.T, root, dir, id string, meta map[string]any, body
 	if err != nil {
 		t.Fatal(err)
 	}
-	testgit.Write(t, root, filepath.ToSlash(filepath.Join(dir, id+".meta.json")), string(raw)+"\n")
-	testgit.Write(t, root, filepath.ToSlash(filepath.Join(dir, id+".md")), body)
+	ket := filepath.Join(root, defaultKnowledgeDir)
+	testgit.Write(t, ket, filepath.ToSlash(filepath.Join(dir, id+".meta.json")), string(raw)+"\n")
+	testgit.Write(t, ket, filepath.ToSlash(filepath.Join(dir, id+".md")), body)
 }
 
 func validContractMeta(id, table, sha string) map[string]any {
@@ -99,13 +100,13 @@ func validContractMeta(id, table, sha string) map[string]any {
 
 func TestValidateDataContractsHappyPathAndScopes(t *testing.T) {
 	root := setupContractProject(t, "sha1")
-	const dir = "knowledge/contracts/data"
+	const dir = "contracts/data"
 	sha40 := strings.Repeat("a", 40)
 	sha64 := strings.Repeat("b", 64)
 
 	// 1. Recorded written contract covering impact_rules["points-rule"].contracts.
 	writeContract(t, root, dir, "points_ledger", validContractMeta("points_ledger", "points_ledger", sha40),
-		"# Points Ledger\n\nSee [billing draft](billing_draft.md) and [root skill](../../../SKILL.md).\n")
+		"# Points Ledger\n\nSee [billing draft](billing_draft.md) and [root skill](../../SKILL.md).\n")
 
 	// 2. Draft ai_draft contract with empty owners, empty writers/readers, external sha256 verified_against, oral/draft coverage.
 	draftMeta := map[string]any{
@@ -136,12 +137,12 @@ func TestValidateDataContractsHappyPathAndScopes(t *testing.T) {
 
 	// Reference contract from task knowledge_refs and closure.knowledge_refs.
 	run(t, root, 0, "task", "init", "add-ledger", "--json")
-	editJSON(t, root, "knowledge/iterations/add-ledger/iteration.json", func(rec map[string]any) {
+	editJSON(t, root, ".ket/iterations/add-ledger/iteration.json", func(rec map[string]any) {
 		rec["knowledge_refs"] = []string{dir + "/points_ledger.md"}
 	})
 	goodSHA := commit(t, root, "valid contracts")
 
-	editJSON(t, root, "knowledge/iterations/add-ledger/iteration.json", func(rec map[string]any) {
+	editJSON(t, root, ".ket/iterations/add-ledger/iteration.json", func(rec map[string]any) {
 		rec["status"] = "closed"
 		rec["closure"] = map[string]any{
 			"disposition": "updated",
@@ -199,7 +200,7 @@ func TestValidateDataContractsHappyPathAndScopes(t *testing.T) {
 }
 
 func TestValidateDataContractsStrictErrors(t *testing.T) {
-	const dir = "knowledge/contracts/data"
+	const dir = "contracts/data"
 	sha40 := strings.Repeat("a", 40)
 
 	cases := []struct {
@@ -213,7 +214,7 @@ func TestValidateDataContractsStrictErrors(t *testing.T) {
 			hash: "sha1",
 			setup: func(t *testing.T, root string) {
 				raw, _ := json.Marshal(validContractMeta("points_ledger", "points_ledger", sha40))
-				testgit.Write(t, root, dir+"/points_ledger.meta.json", string(raw))
+				testgit.Write(t, filepath.Join(root, defaultKnowledgeDir), dir+"/points_ledger.meta.json", string(raw))
 			},
 			wantCode: "KET_LINK_BROKEN",
 		},
@@ -221,7 +222,7 @@ func TestValidateDataContractsStrictErrors(t *testing.T) {
 			name: "missing paired metadata json file",
 			hash: "sha1",
 			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, dir+"/orphan.md", "# Orphan Contract\n")
+				testgit.Write(t, filepath.Join(root, defaultKnowledgeDir), dir+"/orphan.md", "# Orphan Contract\n")
 			},
 			wantCode: "KET_CONTRACT_METADATA_MISSING",
 		},
@@ -440,8 +441,9 @@ func TestValidateDataContractsStrictErrors(t *testing.T) {
 			name: "strict json duplicate key in contract metadata",
 			hash: "sha1",
 			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, dir+"/points_ledger.meta.json", `{"schema_version":2,"schema_version":2}`)
-				testgit.Write(t, root, dir+"/points_ledger.md", "# Points Ledger\n")
+				ket := filepath.Join(root, defaultKnowledgeDir)
+				testgit.Write(t, ket, dir+"/points_ledger.meta.json", `{"schema_version":2,"schema_version":2}`)
+				testgit.Write(t, ket, dir+"/points_ledger.md", "# Points Ledger\n")
 			},
 			wantCode: "KET_SCHEMA_INVALID",
 		},
@@ -462,7 +464,7 @@ func TestValidateDataContractsStrictErrors(t *testing.T) {
 
 func TestValidateDataContractsReviewRequiredChecks(t *testing.T) {
 	root := setupContractProject(t, "sha1")
-	const dir = "knowledge/contracts/data"
+	const dir = "contracts/data"
 	sha40 := strings.Repeat("a", 40)
 
 	// 1. Before any contract files exist, impact_rules references "points_ledger" -> REVIEW_REQUIRED, exit 0.
@@ -514,13 +516,13 @@ func TestValidateDataContractsReviewRequiredChecks(t *testing.T) {
 func TestValidateCustomContractsDirectory(t *testing.T) {
 	root := setupContractProject(t, "sha1")
 	const customDir = "docs/data-contracts"
-	editJSON(t, root, configFile, func(c map[string]any) {
+	editJSON(t, filepath.Join(root, defaultKnowledgeDir), configFile, func(c map[string]any) {
 		c["knowledge"].(map[string]any)["contracts_directory"] = customDir
 	})
 	sha40 := strings.Repeat("a", 40)
 	writeContract(t, root, customDir, "points_ledger", validContractMeta("points_ledger", "points_ledger", sha40), "# Points Ledger\n")
 	// Remove default contracts directory so only the custom directory exists.
-	if err := os.RemoveAll(filepath.Join(root, "knowledge/contracts")); err != nil {
+	if err := os.RemoveAll(filepath.Join(root, ".ket/contracts")); err != nil {
 		t.Fatal(err)
 	}
 	sha := commit(t, root, "custom contracts directory")
@@ -536,16 +538,17 @@ func TestValidateCustomContractsDirectory(t *testing.T) {
 
 func TestContractsIgnoreLegacyPathsForMetadata(t *testing.T) {
 	root := setupContractProject(t, "sha1")
-	const dir = "knowledge/contracts/data"
+	const dir = "contracts/data"
 	sha40 := strings.Repeat("a", 40)
 
-	editJSON(t, root, configFile, func(c map[string]any) {
+	editJSON(t, filepath.Join(root, defaultKnowledgeDir), configFile, func(c map[string]any) {
 		c["policy"].(map[string]any)["legacy_paths"] = []string{dir + "/legacy/**"}
 	})
 	writeContract(t, root, dir, "points_ledger", validContractMeta("points_ledger", "points_ledger", sha40), "# Points Ledger\n")
 	// Legacy contract metadata with invalid JSON and legacy markdown: must be ignored by Pass 1 and loadContracts.
-	testgit.Write(t, root, dir+"/legacy/old_contract.meta.json", "{not valid json")
-	testgit.Write(t, root, dir+"/legacy/old_contract.md", "# Legacy Contract\n")
+	ket := filepath.Join(root, defaultKnowledgeDir)
+	testgit.Write(t, ket, dir+"/legacy/old_contract.meta.json", "{not valid json")
+	testgit.Write(t, ket, dir+"/legacy/old_contract.md", "# Legacy Contract\n")
 	commit(t, root, "contracts with legacy path")
 
 	r, _ := run(t, root, 0, "validate", "--json")
@@ -568,7 +571,7 @@ func TestContractsIgnoreLegacyPathsForMetadata(t *testing.T) {
 
 func TestValidateContractsCaseInsensitiveDuplicateTable(t *testing.T) {
 	root := setupContractProject(t, "sha1")
-	const dir = "knowledge/contracts/data"
+	const dir = "contracts/data"
 	sha40 := strings.Repeat("a", 40)
 
 	writeContract(t, root, dir, "points_ledger", validContractMeta("points_ledger", "points_ledger", sha40), "# Points Ledger\n")

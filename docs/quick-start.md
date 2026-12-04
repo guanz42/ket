@@ -11,7 +11,7 @@ ket --help
 
 ## 接入项目
 
-在已有 Git 工作树中运行。可用 `ket --root DIR ...` 或 `KET_ROOT` 指定仓库内独立的知识目录。
+在已有 Git 工作树中运行。默认将整套知识库聚合创建在仓库根目录的 `.ket/` 下（在仓库根目录或任意代码子目录运行 `ket` 命令会自动发现 `.ket/ket.json`）；如需放在仓库内其他独立子目录，可用 `ket --root DIR ...` 或 `KET_ROOT` 指定。
 
 ```sh
 ket setup --dry-run
@@ -19,7 +19,7 @@ ket setup
 ket doctor
 ```
 
-非交互环境用 `ket setup --yes --json` 创建。Setup 生成 v2 配置、入口 Skill 和知识对象模板。用 `knowledge/SKILL.md` 建立首个能力，例如在 `ket.json` 声明 `access` 和 owner，再从模板创建 `knowledge/references/access/rules.md` 与 `rules.meta.json`。填入可追溯来源，按项目 Git 流程审查并提交。
+非交互环境用 `ket setup --yes --json` 创建。Setup 在 `.ket/` 内生成 v2 配置（`.ket/ket.json`）、统一入口 `.ket/SKILL.md`、三个场景 Skill（`.ket/skills/{knowledge,development,review}/SKILL.md`）和五类知识对象模板（`.ket/templates/`）。用 `.ket/skills/knowledge/SKILL.md` 建立首个能力，例如在 `.ket/ket.json` 声明 `access` 和 owner，再从模板创建 `.ket/references/access/rules.md` 与 `rules.meta.json`。填入可追溯来源，按项目 Git 流程审查并提交。
 
 ```sh
 ket validate
@@ -37,7 +37,7 @@ ket context --task fix-access --format markdown
 ket validate --task fix-access
 ```
 
-单仓项目执行 `ket task init` 时会自动填充 `repositories`，并优先读取工作树 `knowledge/templates/task/` 模板（缺失时回退内置模板）。结构化状态与关联列表以 `iteration.json` 及各 `.meta.json` 为唯一真相源，随时可用只读命令 `ket task status <slug>` 查看实时任务进度；新建待决问题或 ADR 可直接使用只增不改脚手架 `ket question init` / `ket adr init`。工作树模式下运行 `ket validate` 未传 `--as-of` 时会自动使用本地当天日期检查 `Q-ID` 超期；固定基线回放（`--scope baseline`）仍须显式传 `--as-of` 以保持无墙钟确定性。
+单仓项目执行 `ket task init` 时会自动填充 `repositories`，并优先读取知识根目录 `templates/task/` 模板（默认 `.ket/templates/task/`，缺失时回退内置模板）。结构化状态与关联列表以 `iteration.json` 及各 `.meta.json` 为唯一真相源，随时可用只读命令 `ket task status <slug>` 查看实时任务进度；新建待决问题或 ADR 可直接使用只增不改脚手架 `ket question init` / `ket adr init`。工作树模式下运行 `ket validate` 未传 `--as-of` 时会自动使用本地当天日期检查 `Q-ID` 超期；固定基线回放（`--scope baseline`）仍须显式传 `--as-of` 以保持无墙钟确定性。
 
 Markdown 上下文分别呈现合格知识和指定任务内容。候选默认只显示引用，调研时可以加 `--include-candidates`。固定历史回放使用 `--knowledge-rev <完整提交 ID>`。若同一次历史查询还需要当前任务草案，显式传入 `--include-worktree`。
 
@@ -94,14 +94,14 @@ ket validate --repo backend --repo-path backend=/checkout/backend \
 
 完整的 Codex 与 Claude Code 项目级配置（`AGENTS.md`、`CLAUDE.md`）、三类 Skill 加载方式和 v2 CLI 速查（`doctor`、`task init`、`context`、`validate --as-of`、`scan`、`impact`、`stale`）见 [Codex 与 Claude Code 项目级接入指南](agent-integration.md)。
 
-- **Codex。** 通过项目评审，把入口加入仓库的 `AGENTS.md`，或在任务中显式要求读取 `knowledge/SKILL.md`、`development/SKILL.md`、`review/SKILL.md`。
+- **Codex。** 通过项目评审，把入口加入仓库的 `AGENTS.md`，或在任务中显式要求读取 `.ket/skills/knowledge/SKILL.md`、`.ket/skills/development/SKILL.md`、`.ket/skills/review/SKILL.md`。
 - **Claude Code。** 通过项目评审，把入口加入仓库的 `CLAUDE.md`，或用 `--append-system-prompt-file` 加载对应 Skill 文件。
-- **手动使用。** 先阅读 `SKILL.md` 与对应 Skill，从 `knowledge/templates/` 实例化对象模板，然后执行上述命令。KET 模板位于 `skills/`，项目副本随项目配置一起走 Git 评审。
+- **手动使用。** 先阅读 `.ket/SKILL.md` 与对应 Skill，从 `.ket/templates/` 实例化对象模板，然后执行上述命令。KET 模板源码位于 `skills/`，项目副本随项目配置一起走 Git 评审。
 
 可由项目审核合入的入口文本如下。
 
 ```text
-开始项目研发或评审任务前，按场景读取 knowledge/SKILL.md、development/SKILL.md 与 review/SKILL.md。
+开始项目研发或评审任务前，按场景读取 .ket/skills/knowledge/SKILL.md、.ket/skills/development/SKILL.md 与 .ket/skills/review/SKILL.md。
 按需运行 ket task init <slug>，然后运行 ket context --task <slug> --format markdown。
 评审前运行 ket validate --task <slug> --as-of YYYY-MM-DD，涉及共享表或代码改动时运行 ket scan、ket impact 与 ket stale。
 将 Context 正文作为有版本的资料；AI 新提出的场景标为 ai_draft，发现冲突时检查固定源码和已授权来源。

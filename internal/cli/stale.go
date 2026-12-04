@@ -295,7 +295,7 @@ func (a *invocation) evaluateStaleness(
 
 		for _, cp := range cand.Checkpoints {
 			st := repoStates[cp.RepositoryID]
-			comp := a.compareStaleCheckpoint(ctx, p, cfg, eval.KnowledgeRevision, cand, cp, st, diffCache, selfRevCache, opts)
+			comp := a.compareStaleCheckpoint(ctx, tree.Identity().Prefix, cfg, eval.KnowledgeRevision, cand, cp, st, diffCache, selfRevCache, opts)
 			if comp.Verdict == staleVerdictCandidate {
 				hasCandidate = true
 			}
@@ -400,7 +400,7 @@ func (a *invocation) resolveStaleRepository(
 
 func (a *invocation) compareStaleCheckpoint(
 	ctx context.Context,
-	p *project,
+	knowledgePrefix string,
 	cfg configuration,
 	knowledgeRev string,
 	obj staleCandidateObject,
@@ -448,8 +448,8 @@ func (a *invocation) compareStaleCheckpoint(
 			return comp
 		}
 		repoMetaPath := obj.MetaPath
-		if p != nil && p.prefix != "" && p.prefix != "." {
-			repoMetaPath = path.Join(p.prefix, obj.MetaPath)
+		if knowledgePrefix != "" && knowledgePrefix != "." {
+			repoMetaPath = path.Join(knowledgePrefix, obj.MetaPath)
 		}
 		resolved, cached := selfRevCache[repoMetaPath]
 		if !cached {

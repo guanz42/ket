@@ -26,29 +26,79 @@ type operation struct {
 const rootSkill = "SKILL.md"
 
 var setupNextSteps = []string{
-	"Read knowledge/SKILL.md, development/SKILL.md and review/SKILL.md",
-	"Instantiate templates from knowledge/templates/ to build initial evidence-backed knowledge, then run ket validate",
+	"Read SKILL.md, skills/knowledge/SKILL.md, skills/development/SKILL.md and skills/review/SKILL.md under the knowledge root",
+	"Instantiate templates from templates/ to build initial evidence-backed knowledge, then run ket validate",
 	"Review and commit the configuration and knowledge through the project's Git workflow",
 	"Run ket doctor and ket context --task SLUG --format markdown",
 }
 
-type setupTemplateFile struct {
-	source string
-	target string
+var setupEntrypointSources = map[string]string{
+	rootSkill:                     "SKILL.md",
+	"skills/knowledge/SKILL.md":   "knowledge/SKILL.md",
+	"skills/development/SKILL.md": "development/SKILL.md",
+	"skills/review/SKILL.md":      "review/SKILL.md",
 }
 
-var setupTemplateFiles = []setupTemplateFile{
-	{source: "templates/rules/rules.md", target: "knowledge/templates/rules/rules.md"},
-	{source: "templates/rules/rules.meta.json", target: "knowledge/templates/rules/rules.meta.json"},
-	{source: "templates/question/Q-000.md", target: "knowledge/templates/question/Q-000.md"},
-	{source: "templates/question/Q-000.meta.json", target: "knowledge/templates/question/Q-000.meta.json"},
-	{source: "templates/decision/ADR-001.md", target: "knowledge/templates/decision/ADR-001.md"},
-	{source: "templates/decision/ADR-001.meta.json", target: "knowledge/templates/decision/ADR-001.meta.json"},
-	{source: "templates/contract/contract-id.md", target: "knowledge/templates/contract/contract-id.md"},
-	{source: "templates/contract/contract-id.meta.json", target: "knowledge/templates/contract/contract-id.meta.json"},
-	{source: "templates/task/00-index.md", target: "knowledge/templates/task/00-index.md"},
-	{source: "templates/task/00-knowledge-changes.md", target: "knowledge/templates/task/00-knowledge-changes.md"},
-	{source: "templates/task/iteration.json", target: "knowledge/templates/task/iteration.json"},
+var setupTemplateFiles = []string{
+	"templates/rules/rules.md",
+	"templates/rules/rules.meta.json",
+	"templates/question/Q-000.md",
+	"templates/question/Q-000.meta.json",
+	"templates/decision/ADR-001.md",
+	"templates/decision/ADR-001.meta.json",
+	"templates/contract/contract-id.md",
+	"templates/contract/contract-id.meta.json",
+	"templates/task/00-index.md",
+	"templates/task/00-knowledge-changes.md",
+	"templates/task/iteration.json",
+}
+
+func (a *invocation) setupWorktree(p *project) (*snapshot.WorktreeReader, bool) {
+	return a.openSetupWorktree(p, nil)
+}
+
+func (a *invocation) openSetupWorktree(p *project, beforeStat func()) (*snapshot.WorktreeReader, bool) {
+	reader, err := snapshot.OpenWorktree(a, p.repo, "knowledge", p.prefix)
+	if err == nil {
+		return reader, true
+	}
+	if p.prefix != "." && errors.Is(err, fs.ErrNotExist) {
+		if beforeStat != nil {
+			beforeStat()
+		}
+		repoW, repoErr := snapshot.OpenWorktree(a, p.repo, "knowledge", ".")
+		if repoErr != nil {
+			a.problem(2, "KET_ROOT_UNAVAILABLE", "", repoErr)
+			return nil, false
+		}
+		defer repoW.Close()
+		if entry, statErr := repoW.Stat(a, p.prefix); statErr == nil {
+			if entry.Kind == snapshot.Directory {
+				reopened, reopenErr := snapshot.OpenWorktree(a, p.repo, "knowledge", p.prefix)
+				if reopenErr == nil {
+					return reopened, true
+				}
+				if pathIssue(reopenErr) {
+					a.problem(1, "KET_PATH_UNSAFE", p.prefix, reopenErr)
+				} else {
+					a.problem(2, "KET_ROOT_UNAVAILABLE", "", reopenErr)
+				}
+				return nil, false
+			}
+			a.problem(1, "KET_PATH_UNSAFE", p.prefix, fmt.Errorf("expected directory, found %s", entry.Kind))
+			return nil, false
+		} else if !errors.Is(statErr, fs.ErrNotExist) {
+			a.problem(1, "KET_PATH_UNSAFE", p.prefix, statErr)
+			return nil, false
+		}
+		return nil, true
+	}
+	if p.prefix != "." && pathIssue(err) {
+		a.problem(1, "KET_PATH_UNSAFE", p.prefix, err)
+		return nil, false
+	}
+	a.problem(2, "KET_ROOT_UNAVAILABLE", "", err)
+	return nil, false
 }
 
 func (a *invocation) setup() {
@@ -56,11 +106,13 @@ func (a *invocation) setup() {
 	if p == nil {
 		return
 	}
-	w := a.worktree(p)
-	if w == nil {
+	w, ok := a.setupWorktree(p)
+	if !ok {
 		return
 	}
-	defer w.Close()
+	if w != nil {
+		defer w.Close()
+	}
 
 	result := map[string]any{
 		"outcome": "planned", "target_root": p.root, "git_top_level": p.repo.Root(),
@@ -78,7 +130,11 @@ func (a *invocation) setup() {
 		result["warnings"] = []string{"The Git worktree has no commit yet; committed knowledge is unavailable."}
 	}
 
-	current, configErr := a.loadConfig(w)
+	var current configuration
+	configErr := fs.ErrNotExist
+	if w != nil {
+		current, configErr = a.loadConfig(w)
+	}
 	configured := configErr == nil
 	if !configured && !errors.Is(configErr, fs.ErrNotExist) {
 		result["operations"] = []operation{{Action: "conflict", Path: configFile}}
@@ -118,7 +174,7 @@ func (a *invocation) setup() {
 	}
 	if !configured {
 		for _, tpl := range setupTemplateFiles {
-			ops = append(ops, a.planEntry(w, tpl.target, snapshot.File))
+			ops = append(ops, a.planEntry(w, tpl, snapshot.File))
 		}
 	}
 	configAction := "create"
@@ -189,7 +245,10 @@ func checkSetupNavigation(a *invocation, w snapshot.SnapshotReader, projectID st
 	return nil
 }
 
-func (a *invocation) planEntry(w snapshot.SnapshotReader, name string, kind snapshot.Kind) operation {
+func (a *invocation) planEntry(w *snapshot.WorktreeReader, name string, kind snapshot.Kind) operation {
+	if w == nil {
+		return operation{Action: "create", Path: name}
+	}
 	entry, err := w.Stat(a, name)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -215,26 +274,45 @@ func setupPreview(root string, ops []operation) string {
 }
 
 func publicationRoot(p *project) (*atomicfs.Directory, error) {
+	return publicationRootMode(p, false)
+}
+
+func publicationRootMode(p *project, create bool) (*atomicfs.Directory, error) {
 	repo, err := atomicfs.OpenCanonical(p.repo.Root())
 	if err != nil {
 		return nil, err
 	}
 	defer repo.Close()
-	return repo.Subdirectory(p.prefix, false)
+	return repo.Subdirectory(p.prefix, create)
 }
 
 func (a *invocation) publishSetup(
 	p *project,
-	w snapshot.SnapshotReader,
+	w *snapshot.WorktreeReader,
 	cfg configuration,
 	ops []operation,
 	config []byte,
 ) error {
-	root, err := publicationRoot(p)
+	root, err := publicationRootMode(p, true)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
+	var reopened *snapshot.WorktreeReader
+	ensureReader := func() snapshot.SnapshotReader {
+		if w != nil {
+			return w
+		}
+		if reopened == nil {
+			reopened, _ = snapshot.OpenWorktree(a, p.repo, "knowledge", p.prefix)
+		}
+		return reopened
+	}
+	defer func() {
+		if reopened != nil {
+			reopened.Close()
+		}
+	}()
 	for _, op := range ops {
 		if op.Action != "create" || op.Path == configFile {
 			continue
@@ -256,9 +334,11 @@ func (a *invocation) publishSetup(
 		}
 		err = publishEntry(root, op.Path, data)
 		if errors.Is(err, fs.ErrExist) {
-			actual, readErr := w.ReadFile(a, op.Path)
-			if readErr == nil && bytes.Equal(actual.Bytes, data) {
-				continue
+			if reader := ensureReader(); reader != nil {
+				actual, readErr := reader.ReadFile(a, op.Path)
+				if readErr == nil && bytes.Equal(actual.Bytes, data) {
+					continue
+				}
 			}
 		}
 		if err != nil {
@@ -270,13 +350,15 @@ func (a *invocation) publishSetup(
 	}
 	err = root.PublishFile(configFile, config)
 	if errors.Is(err, fs.ErrExist) {
-		current, loadErr := a.loadConfig(w)
-		if loadErr == nil && current.Project.ID == cfg.Project.ID &&
-			slices.Equal(current.Knowledge.directories(), cfg.Knowledge.directories()) &&
-			slices.Equal(current.Knowledge.Entrypoints, cfg.Knowledge.Entrypoints) {
-			a.response.Result["outcome"] = "already_configured"
-			a.body = fmt.Sprintf("KET is already configured in %s\n", p.root)
-			return nil
+		if reader := ensureReader(); reader != nil {
+			current, loadErr := a.loadConfig(reader)
+			if loadErr == nil && current.Project.ID == cfg.Project.ID &&
+				slices.Equal(current.Knowledge.directories(), cfg.Knowledge.directories()) &&
+				slices.Equal(current.Knowledge.Entrypoints, cfg.Knowledge.Entrypoints) {
+				a.response.Result["outcome"] = "already_configured"
+				a.body = fmt.Sprintf("KET is already configured in %s\n", p.root)
+				return nil
+			}
 		}
 	}
 	if err == nil {
@@ -287,11 +369,8 @@ func (a *invocation) publishSetup(
 
 func setupTemplate(name, projectID string) ([]byte, error) {
 	source := name
-	for _, tpl := range setupTemplateFiles {
-		if tpl.target == name {
-			source = tpl.source
-			break
-		}
+	if mapped, ok := setupEntrypointSources[name]; ok {
+		source = mapped
 	}
 	data, err := skills.Files.ReadFile(source)
 	if err != nil {

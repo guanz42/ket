@@ -9,19 +9,19 @@ KET 方法版本 {{version}}
 
 ## 内置 Skill
 
-- [Knowledge Skill](knowledge/SKILL.md)：负责可追溯知识建库、能力规则/数据契约/ADR 维护（含克制沉淀原则）、答复回写、过期检查与单提交任务收尾（`ket adr init`、`ket validate`、`ket doctor`、`ket stale`）。
-- [Development Skill](development/SKILL.md)：负责加载任务上下文、查看实时任务进度、快速检索/脚手架登记 `Q-ID` 缺口、记录先行假设与 PR 引用、核对真实答复并衔接知识收尾（`ket task init`、`ket task status`、`ket question init`、`ket context`、`ket validate`）。
-- [Review Skill](review/SKILL.md)：负责评审前检查（`ket context`、`ket validate --as-of`、`ket scan --runtime-only`、`ket impact`）、基线代码与 DDL 核对、P1–P4 失效模式探针、结构化评审报告、`ai_draft` 标记与责任归属。
+- [Knowledge Skill](skills/knowledge/SKILL.md)：负责可追溯知识建库、能力规则/数据契约/ADR 维护（含克制沉淀原则）、答复回写、过期检查与单提交任务收尾（`ket adr init`、`ket validate`、`ket doctor`、`ket stale`）。
+- [Development Skill](skills/development/SKILL.md)：负责加载任务上下文、查看实时任务进度、快速检索/脚手架登记 `Q-ID` 缺口、记录先行假设与 PR 引用、核对真实答复并衔接知识收尾（`ket task init`、`ket task status`、`ket question init`、`ket context`、`ket validate`）。
+- [Review Skill](skills/review/SKILL.md)：负责评审前检查（`ket context`、`ket validate --as-of`、`ket scan --runtime-only`、`ket impact`）、基线代码与 DDL 核对、P1–P4 失效模式探针、结构化评审报告、`ai_draft` 标记与责任归属。
 
 ## 对象模板与受控脚手架
 
-新建知识对象时，优先使用只增不改脚手架命令（`ket task init`、`ket question init`、`ket adr init`，均优先读取工作树 `knowledge/templates/` 自定义模板）或从 `knowledge/templates/` 复制对应模板，保持 `.md` 正文与 `.meta.json` 元数据同名配对：
+新建知识对象时，优先使用只增不改脚手架命令（`ket task init`、`ket question init`、`ket adr init`，均优先读取知识根目录 `templates/` 自定义模板）或从 `templates/` 复制对应模板，保持 `.md` 正文与 `.meta.json` 元数据同名配对：
 
-- 能力规则：`knowledge/templates/rules/rules.md` 与 `knowledge/templates/rules/rules.meta.json`
-- 待决问题：`knowledge/templates/question/Q-000.md` 与 `knowledge/templates/question/Q-000.meta.json`（`ket question init`）
-- 决策记录（ADR）：`knowledge/templates/decision/ADR-001.md` 与 `knowledge/templates/decision/ADR-001.meta.json`（`ket adr init`）
-- 数据契约（`data_table`）：`knowledge/templates/contract/contract-id.md` 与 `knowledge/templates/contract/contract-id.meta.json`
-- 任务工作区：`knowledge/templates/task/00-index.md`、`knowledge/templates/task/00-knowledge-changes.md` 与 `knowledge/templates/task/iteration.json`（`ket task init`）
+- 能力规则：`templates/rules/rules.md` 与 `templates/rules/rules.meta.json`
+- 待决问题：`templates/question/Q-000.md` 与 `templates/question/Q-000.meta.json`（`ket question init`）
+- 决策记录（ADR）：`templates/decision/ADR-001.md` 与 `templates/decision/ADR-001.meta.json`（`ket adr init`）
+- 数据契约（`data_table`）：`templates/contract/contract-id.md` 与 `templates/contract/contract-id.meta.json`
+- 任务工作区：`templates/task/00-index.md`、`templates/task/00-knowledge-changes.md` 与 `templates/task/iteration.json`（`ket task init`）
 
 ## 文档语言约定
 

@@ -24,6 +24,8 @@ import (
 
 const (
 	configFile               = "ket.json"
+	defaultKnowledgeDir      = ".ket"
+	templatesDir             = "templates"
 	defaultScanMaxFiles      = 100_000
 	defaultScanMaxFileBytes  = 1 << 20
 	defaultScanMaxTotalBytes = 256 << 20
@@ -37,6 +39,7 @@ var (
 
 type project struct {
 	root, prefix string
+	explicit     bool
 	repo         *gitlocal.Repository
 }
 
@@ -199,35 +202,137 @@ func defaultConfig(id string) configuration {
 	cfg := configuration{
 		Version: v2.Version,
 		Knowledge: layout{
-			Tasks: "knowledge/iterations", References: "knowledge/references",
-			Decisions: "knowledge/decisions",
+			Tasks: "iterations", References: "references",
+			Decisions: "decisions", Questions: "questions",
+			Contracts: "contracts/data", Archive: "archive",
+			Entrypoints: []string{
+				rootSkill,
+				"skills/knowledge/SKILL.md",
+				"skills/development/SKILL.md",
+				"skills/review/SKILL.md",
+			},
 		},
 		Repositories: []repository{{ID: "main", Role: "unclassified", Location: "self"}},
 		ImpactRules:  []impactRule{},
-		Policy:       policy{Legacy: []string{"knowledge/archive/**"}},
+		Policy:       policy{Legacy: []string{"archive/**"}},
 	}
 	cfg.Project.ID = id
-	cfg.Knowledge.defaults()
 	return cfg
 }
 
 func (l *layout) defaults() {
 	if l.Questions == "" {
-		l.Questions = "knowledge/questions"
+		l.Questions = "questions"
 	}
 	if l.Contracts == "" {
-		l.Contracts = "knowledge/contracts/data"
+		l.Contracts = "contracts/data"
 	}
 	if l.Archive == "" {
-		l.Archive = "knowledge/archive"
+		l.Archive = "archive"
 	}
 	if l.Entrypoints == nil {
-		l.Entrypoints = []string{rootSkill, "knowledge/SKILL.md", "development/SKILL.md", "review/SKILL.md"}
+		l.Entrypoints = []string{rootSkill, "skills/knowledge/SKILL.md", "skills/development/SKILL.md", "skills/review/SKILL.md"}
 	}
 }
 
 func (l layout) directories() []string {
 	return []string{l.Tasks, l.References, l.Decisions, l.Questions, l.Contracts, l.Archive}
+}
+
+func inspectConfigPresence(dir string) (hasDirect, hasNested bool) {
+	_, directErr := os.Lstat(filepath.Join(dir, configFile))
+	hasDirect = !errors.Is(directErr, fs.ErrNotExist)
+	if dotInfo, dotErr := os.Lstat(filepath.Join(dir, defaultKnowledgeDir)); dotErr == nil && dotInfo.Mode().IsDir() {
+		_, nestedErr := os.Lstat(filepath.Join(dir, defaultKnowledgeDir, configFile))
+		hasNested = !errors.Is(nestedErr, fs.ErrNotExist)
+	}
+	return hasDirect, hasNested
+}
+
+func detectConfigRoot(dir string) (string, bool, error) {
+	hasDirect, hasNested := inspectConfigPresence(dir)
+	if hasDirect && hasNested {
+		return "", false, fmt.Errorf("ambiguous KET configuration in %q: both %s and %s/%s exist; pass --root to select one",
+			dir, configFile, defaultKnowledgeDir, configFile)
+	}
+	if hasNested {
+		return filepath.Join(dir, defaultKnowledgeDir), true, nil
+	}
+	if hasDirect {
+		return dir, true, nil
+	}
+	return "", false, nil
+}
+
+func detectExplicitConfigRoot(dir string) (string, bool) {
+	hasDirect, hasNested := inspectConfigPresence(dir)
+	if hasDirect {
+		return dir, true
+	}
+	if hasNested {
+		return filepath.Join(dir, defaultKnowledgeDir), true
+	}
+	return "", false
+}
+
+func knowledgeBasePrefix(prefix string) string {
+	if prefix == defaultKnowledgeDir {
+		return "."
+	}
+	if trimmed, ok := strings.CutSuffix(prefix, "/"+defaultKnowledgeDir); ok {
+		return trimmed
+	}
+	return prefix
+}
+
+func (a *invocation) resolveGitTree(root *snapshot.GitTreeReader, p *project) (*snapshot.GitTreeReader, error) {
+	base := knowledgeBasePrefix(p.prefix)
+	directPath := configFile
+	nestedDir := defaultKnowledgeDir
+	nestedPath := path.Join(defaultKnowledgeDir, configFile)
+	if base != "." {
+		directPath = path.Join(base, configFile)
+		nestedDir = path.Join(base, defaultKnowledgeDir)
+		nestedPath = path.Join(nestedDir, configFile)
+	}
+	hasEntry := func(target string) (bool, error) {
+		_, err := root.Stat(a, target)
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, snapshot.ErrBoundary) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+	hasDirect, err := hasEntry(directPath)
+	if err != nil {
+		return nil, err
+	}
+	hasNested := false
+	dotEntry, dotErr := root.Stat(a, nestedDir)
+	if dotErr == nil && dotEntry.Kind == snapshot.Directory {
+		hasNested, err = hasEntry(nestedPath)
+		if err != nil {
+			return nil, err
+		}
+	} else if dotErr != nil && !errors.Is(dotErr, fs.ErrNotExist) && !errors.Is(dotErr, snapshot.ErrBoundary) {
+		return nil, dotErr
+	}
+	switch {
+	case hasDirect && hasNested:
+		if p.explicit {
+			return root.Subtree(a, p.prefix)
+		}
+		return nil, fmt.Errorf("ambiguous KET configuration in commit %s: both %s and %s exist; pass --root to select one",
+			root.Identity().Revision, directPath, nestedPath)
+	case hasNested:
+		return root.Subtree(a, nestedDir)
+	case hasDirect:
+		return root.Subtree(a, base)
+	default:
+		return root.Subtree(a, p.prefix)
+	}
 }
 
 func (a *invocation) project() (*project, error) {
@@ -253,9 +358,27 @@ func (a *invocation) project() (*project, error) {
 	if err != nil {
 		return nil, err
 	}
-	root, err = filepath.EvalSymlinks(root)
-	if err != nil {
-		return nil, err
+	isSetup := a.response.Command == "setup"
+	pendingLeaf := ""
+	if explicit && filepath.Base(root) == defaultKnowledgeDir {
+		// Inspect the explicit .ket leaf with Lstat before EvalSymlinks so symlinks
+		// at .ket cannot bypass OpenWorktree's O_NOFOLLOW boundary check.
+		_, lerr := os.Lstat(root)
+		if lerr != nil && (!isSetup || !errors.Is(lerr, fs.ErrNotExist)) {
+			return nil, lerr
+		}
+		parent, parentErr := filepath.EvalSymlinks(filepath.Dir(root))
+		if parentErr != nil {
+			return nil, parentErr
+		}
+		root = parent
+		pendingLeaf = defaultKnowledgeDir
+	} else {
+		resolved, err := filepath.EvalSymlinks(root)
+		if err != nil {
+			return nil, err
+		}
+		root = resolved
 	}
 	info, err := os.Stat(root)
 	if err != nil {
@@ -268,13 +391,33 @@ func (a *invocation) project() (*project, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !explicit {
+	if pendingLeaf != "" {
+		root = filepath.Join(root, pendingLeaf)
+	} else if explicit {
+		if detected, found := detectExplicitConfigRoot(root); found {
+			root = detected
+		} else if isSetup && root == repo.Root() {
+			root = filepath.Join(repo.Root(), defaultKnowledgeDir)
+		}
+	} else {
+		found := false
 		for {
-			_, err := os.Lstat(filepath.Join(root, configFile))
-			if !errors.Is(err, fs.ErrNotExist) || root == repo.Root() {
+			detected, ok, err := detectConfigRoot(root)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				root = detected
+				found = true
+				break
+			}
+			if root == repo.Root() {
 				break
 			}
 			root = filepath.Dir(root)
+		}
+		if !found && isSetup {
+			root = filepath.Join(repo.Root(), defaultKnowledgeDir)
 		}
 	}
 	prefix, err := filepath.Rel(repo.Root(), root)
@@ -288,7 +431,7 @@ func (a *invocation) project() (*project, error) {
 	if repo.IsMetadata(root) {
 		return nil, fmt.Errorf("knowledge root is inside Git metadata: %q", root)
 	}
-	return &project{root: root, prefix: prefix, repo: repo}, nil
+	return &project{root: root, prefix: prefix, explicit: explicit, repo: repo}, nil
 }
 
 func (a *invocation) discover() *project {
@@ -308,7 +451,11 @@ func (a *invocation) worktree(p *project) *snapshot.WorktreeReader {
 }
 
 func (a *invocation) gitTree(p *project, rev string) (*snapshot.GitTreeReader, error) {
-	return snapshot.OpenGitTree(a, p.repo, "knowledge", rev, p.prefix)
+	root, err := snapshot.OpenGitTree(a, p.repo, "knowledge", rev, ".")
+	if err != nil {
+		return nil, err
+	}
+	return a.resolveGitTree(root, p)
 }
 
 func (a *invocation) head(p *project, rev string) (string, error) {

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -15,7 +16,7 @@ func setupV2RulesProject(t *testing.T, capabilities []map[string]any) string {
 	root := testgit.Init(t, "sha1")
 	run(t, root, 0, "setup", "--yes", "--project-id", "rules-demo", "--json")
 	if capabilities != nil {
-		editJSON(t, root, configFile, func(c map[string]any) {
+		editJSON(t, filepath.Join(root, defaultKnowledgeDir), configFile, func(c map[string]any) {
 			c["capabilities"] = capabilities
 		})
 	}
@@ -51,10 +52,10 @@ func TestCapabilityRulesPairingAndMetadataValidation(t *testing.T) {
 	const sha40 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	const sha64 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 
-	testgit.Write(t, root, "knowledge/references/points/index.md", "[Rules](rules.md)\n[Short Month](rules-short-month.md)\n[Guide](guide.md)\n")
-	testgit.Write(t, root, "knowledge/references/points/guide.md", "# Regular Reference Guide\n\nNo meta required.\n")
-	testgit.Write(t, root, "knowledge/references/points/rules.md", "# Points Rules\n\nAccrual rules.\n")
-	testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+	testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n[Short Month](rules-short-month.md)\n[Guide](guide.md)\n")
+	testgit.Write(t, root, ".ket/references/points/guide.md", "# Regular Reference Guide\n\nNo meta required.\n")
+	testgit.Write(t, root, ".ket/references/points/rules.md", "# Points Rules\n\nAccrual rules.\n")
+	testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2,
   "document": "rules.md",
   "capability": "points",
@@ -68,7 +69,7 @@ func TestCapabilityRulesPairingAndMetadataValidation(t *testing.T) {
     {"repository_id": "main", "revision": "`+sha40+`", "verified_on": "2026-11-30"}
   ]
 }`)
-	testgit.Write(t, root, "knowledge/references/points/rules-short-month.md", "# Short Month Rules\n\nOral confirmed.\n")
+	testgit.Write(t, root, ".ket/references/points/rules-short-month.md", "# Short Month Rules\n\nOral confirmed.\n")
 	writeQuestion(t, root, "Q-001", "# Q-001\n\nShort month accrual.\n", `{
   "schema_version": 2,
   "question_id": "Q-001",
@@ -86,9 +87,9 @@ func TestCapabilityRulesPairingAndMetadataValidation(t *testing.T) {
     "recorded_by": "@alice",
     "trace_ref": "meeting/1"
   },
-  "written_back_to": [{"path": "knowledge/references/points/rules-short-month.md"}]
+  "written_back_to": [{"path": "references/points/rules-short-month.md"}]
 }`)
-	testgit.Write(t, root, "knowledge/references/points/rules-short-month.meta.json", `{
+	testgit.Write(t, root, ".ket/references/points/rules-short-month.meta.json", `{
   "schema_version": 2,
   "document": "rules-short-month.md",
   "capability": "points",
@@ -101,9 +102,9 @@ func TestCapabilityRulesPairingAndMetadataValidation(t *testing.T) {
   ]
 }`)
 	// Draft rules with code_derived and ai_draft are valid.
-	testgit.Write(t, root, "knowledge/references/billing/index.md", "[Draft](rules-draft.md)\n[AI](rules-ai.md)\n")
-	testgit.Write(t, root, "knowledge/references/billing/rules-draft.md", "# Draft Billing\n")
-	testgit.Write(t, root, "knowledge/references/billing/rules-draft.meta.json", `{
+	testgit.Write(t, root, ".ket/references/billing/index.md", "[Draft](rules-draft.md)\n[AI](rules-ai.md)\n")
+	testgit.Write(t, root, ".ket/references/billing/rules-draft.md", "# Draft Billing\n")
+	testgit.Write(t, root, ".ket/references/billing/rules-draft.meta.json", `{
   "schema_version": 2,
   "document": "rules-draft.md",
   "capability": "billing",
@@ -111,8 +112,8 @@ func TestCapabilityRulesPairingAndMetadataValidation(t *testing.T) {
   "status": "draft",
   "provenance": "code_derived"
 }`)
-	testgit.Write(t, root, "knowledge/references/billing/rules-ai.md", "# AI Draft Billing\n")
-	testgit.Write(t, root, "knowledge/references/billing/rules-ai.meta.json", `{
+	testgit.Write(t, root, ".ket/references/billing/rules-ai.md", "# AI Draft Billing\n")
+	testgit.Write(t, root, ".ket/references/billing/rules-ai.meta.json", `{
   "schema_version": 2,
   "document": "rules-ai.md",
   "capability": "billing",
@@ -149,24 +150,24 @@ func TestCapabilityRulesErrorCases(t *testing.T) {
 		{
 			name: "rules.md missing rules.meta.json",
 			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, "knowledge/references/points/index.md", "[Rules](rules.md)\n")
-				testgit.Write(t, root, "knowledge/references/points/rules.md", "# Orphan rules\n")
+				testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
+				testgit.Write(t, root, ".ket/references/points/rules.md", "# Orphan rules\n")
 			},
 			wantCode: "KET_RULE_PAIR_MISSING",
 		},
 		{
 			name: "rules-topic.md missing meta",
 			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, "knowledge/references/points/index.md", "[Short](rules-short.md)\n")
-				testgit.Write(t, root, "knowledge/references/points/rules-short.md", "# Orphan topic\n")
+				testgit.Write(t, root, ".ket/references/points/index.md", "[Short](rules-short.md)\n")
+				testgit.Write(t, root, ".ket/references/points/rules-short.md", "# Orphan topic\n")
 			},
 			wantCode: "KET_RULE_PAIR_MISSING",
 		},
 		{
 			name: "rules.meta.json missing rules.md",
 			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, "knowledge/references/points/index.md", "# Index\n")
-				testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+				testgit.Write(t, root, ".ket/references/points/index.md", "# Index\n")
+				testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": [], "status": "draft", "provenance": "written"
 }`)
@@ -176,9 +177,9 @@ func TestCapabilityRulesErrorCases(t *testing.T) {
 		{
 			name: "document field mismatches filename",
 			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, "knowledge/references/points/index.md", "# Index\n")
-				testgit.Write(t, root, "knowledge/references/points/rules-a.md", "# A\n")
-				testgit.Write(t, root, "knowledge/references/points/rules-a.meta.json", `{
+				testgit.Write(t, root, ".ket/references/points/index.md", "# Index\n")
+				testgit.Write(t, root, ".ket/references/points/rules-a.md", "# A\n")
+				testgit.Write(t, root, ".ket/references/points/rules-a.meta.json", `{
   "schema_version": 2, "document": "rules-b.md", "capability": "points",
   "owners": [], "status": "draft", "provenance": "written"
 }`)
@@ -188,9 +189,9 @@ func TestCapabilityRulesErrorCases(t *testing.T) {
 		{
 			name: "capability mismatches enclosing directory",
 			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, "knowledge/references/points/index.md", "# Index\n")
-				testgit.Write(t, root, "knowledge/references/points/rules.md", "# Points\n")
-				testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+				testgit.Write(t, root, ".ket/references/points/index.md", "# Index\n")
+				testgit.Write(t, root, ".ket/references/points/rules.md", "# Points\n")
+				testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2, "document": "rules.md", "capability": "billing",
   "owners": [], "status": "draft", "provenance": "written"
 }`)
@@ -200,9 +201,9 @@ func TestCapabilityRulesErrorCases(t *testing.T) {
 		{
 			name: "recorded with code_derived rejected",
 			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, "knowledge/references/points/index.md", "# Index\n")
-				testgit.Write(t, root, "knowledge/references/points/rules.md", "# Points\n")
-				testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+				testgit.Write(t, root, ".ket/references/points/index.md", "# Index\n")
+				testgit.Write(t, root, ".ket/references/points/rules.md", "# Points\n")
+				testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": ["@alice"], "status": "recorded", "provenance": "code_derived",
   "sources": [{"type": "code", "ref": "pkg/points.go"}]
@@ -213,9 +214,9 @@ func TestCapabilityRulesErrorCases(t *testing.T) {
 		{
 			name: "recorded with ai_draft rejected",
 			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, "knowledge/references/points/index.md", "# Index\n")
-				testgit.Write(t, root, "knowledge/references/points/rules.md", "# Points\n")
-				testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+				testgit.Write(t, root, ".ket/references/points/index.md", "# Index\n")
+				testgit.Write(t, root, ".ket/references/points/rules.md", "# Points\n")
+				testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": ["@alice"], "status": "recorded", "provenance": "ai_draft",
   "sources": [{"type": "doc", "ref": "docs/spec.md"}]
@@ -226,9 +227,9 @@ func TestCapabilityRulesErrorCases(t *testing.T) {
 		{
 			name: "verified_against unknown repository",
 			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, "knowledge/references/points/index.md", "# Index\n")
-				testgit.Write(t, root, "knowledge/references/points/rules.md", "# Points\n")
-				testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+				testgit.Write(t, root, ".ket/references/points/index.md", "# Index\n")
+				testgit.Write(t, root, ".ket/references/points/rules.md", "# Points\n")
+				testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": ["@alice"], "status": "recorded", "provenance": "written",
   "sources": [{"type": "doc", "ref": "docs/spec.md"}],
@@ -240,9 +241,9 @@ func TestCapabilityRulesErrorCases(t *testing.T) {
 		{
 			name: "verified_against invalid calendar date",
 			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, "knowledge/references/points/index.md", "# Index\n")
-				testgit.Write(t, root, "knowledge/references/points/rules.md", "# Points\n")
-				testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+				testgit.Write(t, root, ".ket/references/points/index.md", "# Index\n")
+				testgit.Write(t, root, ".ket/references/points/rules.md", "# Points\n")
+				testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": ["@alice"], "status": "recorded", "provenance": "written",
   "sources": [{"type": "doc", "ref": "docs/spec.md"}],
@@ -254,9 +255,9 @@ func TestCapabilityRulesErrorCases(t *testing.T) {
 		{
 			name: "duplicate scenario ID",
 			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, "knowledge/references/points/index.md", "# Index\n")
-				testgit.Write(t, root, "knowledge/references/points/rules.md", "# Points\n")
-				testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+				testgit.Write(t, root, ".ket/references/points/index.md", "# Index\n")
+				testgit.Write(t, root, ".ket/references/points/rules.md", "# Points\n")
+				testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": [], "status": "draft", "provenance": "written",
   "dimensions": {"channel": ["app", "web"]},
@@ -271,9 +272,9 @@ func TestCapabilityRulesErrorCases(t *testing.T) {
 		{
 			name: "scenario when references undeclared dimension",
 			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, "knowledge/references/points/index.md", "# Index\n")
-				testgit.Write(t, root, "knowledge/references/points/rules.md", "# Points\n")
-				testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+				testgit.Write(t, root, ".ket/references/points/index.md", "# Index\n")
+				testgit.Write(t, root, ".ket/references/points/rules.md", "# Points\n")
+				testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": [], "status": "draft", "provenance": "written",
   "dimensions": {"channel": ["app", "web"]},
@@ -287,9 +288,9 @@ func TestCapabilityRulesErrorCases(t *testing.T) {
 		{
 			name: "scenario when value not in dimension",
 			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, "knowledge/references/points/index.md", "# Index\n")
-				testgit.Write(t, root, "knowledge/references/points/rules.md", "# Points\n")
-				testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+				testgit.Write(t, root, ".ket/references/points/index.md", "# Index\n")
+				testgit.Write(t, root, ".ket/references/points/rules.md", "# Points\n")
+				testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": [], "status": "draft", "provenance": "written",
   "dimensions": {"channel": ["app", "web"]},
@@ -303,9 +304,9 @@ func TestCapabilityRulesErrorCases(t *testing.T) {
 		{
 			name: "defined scenario missing sources",
 			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, "knowledge/references/points/index.md", "# Index\n")
-				testgit.Write(t, root, "knowledge/references/points/rules.md", "# Points\n")
-				testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+				testgit.Write(t, root, ".ket/references/points/index.md", "# Index\n")
+				testgit.Write(t, root, ".ket/references/points/rules.md", "# Points\n")
+				testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": [], "status": "draft", "provenance": "written",
   "dimensions": {"channel": ["app"]},
@@ -319,7 +320,7 @@ func TestCapabilityRulesErrorCases(t *testing.T) {
 		{
 			name: "misplaced meta.json outside capability directory",
 			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, "knowledge/references/rules.meta.json", `{
+				testgit.Write(t, root, ".ket/references/rules.meta.json", `{
   "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": [], "status": "draft", "provenance": "written"
 }`)
@@ -329,8 +330,8 @@ func TestCapabilityRulesErrorCases(t *testing.T) {
 		{
 			name: "non-rules meta.json inside capability directory",
 			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, "knowledge/references/points/index.md", "# Index\n")
-				testgit.Write(t, root, "knowledge/references/points/guide.meta.json", `{
+				testgit.Write(t, root, ".ket/references/points/index.md", "# Index\n")
+				testgit.Write(t, root, ".ket/references/points/guide.meta.json", `{
   "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": [], "status": "draft", "provenance": "written"
 }`)
@@ -340,9 +341,9 @@ func TestCapabilityRulesErrorCases(t *testing.T) {
 		{
 			name: "question source ref must be valid Q-xxx",
 			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, "knowledge/references/points/index.md", "# Index\n")
-				testgit.Write(t, root, "knowledge/references/points/rules.md", "# Points\n")
-				testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+				testgit.Write(t, root, ".ket/references/points/index.md", "# Index\n")
+				testgit.Write(t, root, ".ket/references/points/rules.md", "# Points\n")
+				testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": ["@alice"], "status": "recorded", "provenance": "oral_recorded",
   "sources": [{"type": "question", "ref": "Q-1"}]
@@ -353,9 +354,9 @@ func TestCapabilityRulesErrorCases(t *testing.T) {
 		{
 			name: "open scenario missing question_id",
 			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, "knowledge/references/points/index.md", "# Index\n")
-				testgit.Write(t, root, "knowledge/references/points/rules.md", "# Points\n")
-				testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+				testgit.Write(t, root, ".ket/references/points/index.md", "# Index\n")
+				testgit.Write(t, root, ".ket/references/points/rules.md", "# Points\n")
+				testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": [], "status": "draft", "provenance": "written",
   "dimensions": {"channel": ["app"]},
@@ -389,9 +390,9 @@ func TestCapabilityRuleCoverageCheck(t *testing.T) {
   "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "open", "raised_by": "@alice", "raised_on": "2026-11-20", "owner": "@alice"
 }`)
-		testgit.Write(t, root, "knowledge/references/points/index.md", "# Points\n")
-		testgit.Write(t, root, "knowledge/references/points/rules.md", "# Points Rules\n")
-		testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+		testgit.Write(t, root, ".ket/references/points/index.md", "# Points\n")
+		testgit.Write(t, root, ".ket/references/points/rules.md", "# Points Rules\n")
+		testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2,
   "document": "rules.md",
   "capability": "points",
@@ -425,9 +426,9 @@ func TestCapabilityRuleCoverageCheck(t *testing.T) {
   "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "open", "raised_by": "@alice", "raised_on": "2026-11-20", "owner": "@alice"
 }`)
-		testgit.Write(t, root, "knowledge/references/points/index.md", "# Points\n")
-		testgit.Write(t, root, "knowledge/references/points/rules.md", "# Points Rules\n")
-		testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+		testgit.Write(t, root, ".ket/references/points/index.md", "# Points\n")
+		testgit.Write(t, root, ".ket/references/points/rules.md", "# Points Rules\n")
+		testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2,
   "document": "rules.md",
   "capability": "points",
@@ -471,9 +472,9 @@ func TestCapabilityRuleCoverageCheck(t *testing.T) {
 			vals[i] = fmt.Sprintf("%q", fmt.Sprintf("v%03d", i))
 		}
 		arr := "[" + strings.Join(vals, ",") + "]"
-		testgit.Write(t, root, "knowledge/references/points/index.md", "# Points\n")
-		testgit.Write(t, root, "knowledge/references/points/rules.md", "# Points Rules\n")
-		testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+		testgit.Write(t, root, ".ket/references/points/index.md", "# Points\n")
+		testgit.Write(t, root, ".ket/references/points/rules.md", "# Points Rules\n")
+		testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2,
   "document": "rules.md",
   "capability": "points",
@@ -500,9 +501,9 @@ func TestCapabilityRuleCoverageCheck(t *testing.T) {
 		for i := range vals101 {
 			vals101[i] = fmt.Sprintf("%q", fmt.Sprintf("b%03d", i))
 		}
-		testgit.Write(t, root, "knowledge/references/points/index.md", "# Points\n")
-		testgit.Write(t, root, "knowledge/references/points/rules.md", "# Points Rules\n")
-		testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+		testgit.Write(t, root, ".ket/references/points/index.md", "# Points\n")
+		testgit.Write(t, root, ".ket/references/points/rules.md", "# Points Rules\n")
+		testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2,
   "document": "rules.md",
   "capability": "points",
@@ -536,9 +537,9 @@ func TestCapabilityRuleCoverageCheck(t *testing.T) {
 		for i := range 20 {
 			dims = append(dims, fmt.Sprintf(`"d%02d": %s`, i, arr))
 		}
-		testgit.Write(t, root, "knowledge/references/points/index.md", "# Points\n")
-		testgit.Write(t, root, "knowledge/references/points/rules.md", "# Points Rules\n")
-		testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+		testgit.Write(t, root, ".ket/references/points/index.md", "# Points\n")
+		testgit.Write(t, root, ".ket/references/points/rules.md", "# Points Rules\n")
+		testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2,
   "document": "rules.md",
   "capability": "points",
@@ -564,12 +565,12 @@ func TestUndeclaredCapabilitiesProduceReviewRequired(t *testing.T) {
 		{"id": "points", "owners": []string{"@alice"}},
 	})
 	run(t, root, 0, "task", "init", "check-caps", "--json")
-	editJSON(t, root, "knowledge/iterations/check-caps/iteration.json", func(rec map[string]any) {
+	editJSON(t, root, ".ket/iterations/check-caps/iteration.json", func(rec map[string]any) {
 		rec["related_capabilities"] = []string{"points", "undeclared-task-cap"}
 	})
-	testgit.Write(t, root, "knowledge/references/undeclared-rule-cap/index.md", "# Undeclared\n")
-	testgit.Write(t, root, "knowledge/references/undeclared-rule-cap/rules.md", "# Rules\n")
-	testgit.Write(t, root, "knowledge/references/undeclared-rule-cap/rules.meta.json", `{
+	testgit.Write(t, root, ".ket/references/undeclared-rule-cap/index.md", "# Undeclared\n")
+	testgit.Write(t, root, ".ket/references/undeclared-rule-cap/rules.md", "# Rules\n")
+	testgit.Write(t, root, ".ket/references/undeclared-rule-cap/rules.meta.json", `{
   "schema_version": 2,
   "document": "rules.md",
   "capability": "undeclared-rule-cap",
@@ -612,9 +613,9 @@ func TestDoctorKnowledgeReadiness(t *testing.T) {
 	resultField(t, r, "knowledge_readiness", "EMPTY")
 
 	// 2. Uncommitted recorded rule ONLY in worktree must not change HEAD-based readiness.
-	testgit.Write(t, root, "knowledge/references/points/index.md", "[Rules](rules.md)\n")
-	testgit.Write(t, root, "knowledge/references/points/rules.md", "# Points Rules\n\nWorktree only.\n")
-	testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+	testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
+	testgit.Write(t, root, ".ket/references/points/rules.md", "# Points Rules\n\nWorktree only.\n")
+	testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2,
   "document": "rules.md",
   "capability": "points",
@@ -627,7 +628,7 @@ func TestDoctorKnowledgeReadiness(t *testing.T) {
 	resultField(t, r, "knowledge_readiness", "EMPTY")
 
 	// 3. Committed draft rule (code_derived / ai_draft / draft) -> CANDIDATE.
-	testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+	testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2,
   "document": "rules.md",
   "capability": "points",
@@ -640,7 +641,7 @@ func TestDoctorKnowledgeReadiness(t *testing.T) {
 	resultField(t, r, "knowledge_readiness", "CANDIDATE")
 
 	// 4. Uncommitted promotion to recorded in worktree still reads HEAD -> CANDIDATE.
-	testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+	testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2,
   "document": "rules.md",
   "capability": "points",
@@ -653,25 +654,25 @@ func TestDoctorKnowledgeReadiness(t *testing.T) {
 	resultField(t, r, "knowledge_readiness", "CANDIDATE")
 
 	// 5. Commit recorded rule with empty markdown body -> still CANDIDATE.
-	testgit.Write(t, root, "knowledge/references/points/rules.md", "   \n")
+	testgit.Write(t, root, ".ket/references/points/rules.md", "   \n")
 	commit(t, root, "recorded rule with blank body")
 	r, _ = run(t, root, 0, "doctor", "--json")
 	resultField(t, r, "knowledge_readiness", "CANDIDATE")
 
 	// 6. Commit readable recorded rule with oral_recorded -> USABLE.
-	testgit.Write(t, root, "knowledge/references/points/rules.md", "# Points Rules\n\nConfirmed accrual behavior.\n")
+	testgit.Write(t, root, ".ket/references/points/rules.md", "# Points Rules\n\nConfirmed accrual behavior.\n")
 	commit(t, root, "commit oral_recorded rule")
 	r, _ = run(t, root, 0, "doctor", "--json")
 	resultField(t, r, "environment_state", "READY")
 	resultField(t, r, "knowledge_readiness", "USABLE")
 
 	// 7. Topic rule with written provenance also satisfies USABLE.
-	testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+	testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": [], "status": "draft", "provenance": "code_derived"
 }`)
-	testgit.Write(t, root, "knowledge/references/points/rules-expiry.md", "# Expiry Rules\n\nExpire after 12 months.\n")
-	testgit.Write(t, root, "knowledge/references/points/rules-expiry.meta.json", `{
+	testgit.Write(t, root, ".ket/references/points/rules-expiry.md", "# Expiry Rules\n\nExpire after 12 months.\n")
+	testgit.Write(t, root, ".ket/references/points/rules-expiry.meta.json", `{
   "schema_version": 2,
   "document": "rules-expiry.md",
   "capability": "points",

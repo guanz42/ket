@@ -85,7 +85,7 @@ func resultField(t *testing.T, response v2.Response, key string, want any) {
 func TestSetupTaskAndDiscovery(t *testing.T) {
 	root := testgit.Init(t, "sha1")
 	testgit.Write(t, root, "design/drafts/readme.txt", "existing data")
-	testgit.Write(t, root, "design/knowledge/SKILL.md", "# User's knowledge playbook\n")
+	testgit.Write(t, root, "design/skills/knowledge/SKILL.md", "# User's knowledge playbook\n")
 	scope := filepath.Join(root, "design")
 
 	r, _ := run(t, scope, 0, "doctor", "--json")
@@ -103,7 +103,7 @@ func TestSetupTaskAndDiscovery(t *testing.T) {
 	resultField(t, r, "head_revision", nil)
 	r, _ = run(t, scope, 0, "setup", "--yes", "--json")
 	resultField(t, r, "outcome", "already_configured")
-	if read(t, scope, "knowledge/SKILL.md") != "# User's knowledge playbook\n" {
+	if read(t, scope, "skills/knowledge/SKILL.md") != "# User's knowledge playbook\n" {
 		t.Fatal("setup overwrote existing skill")
 	}
 
@@ -147,30 +147,31 @@ func TestPinnedContextAndTrust(t *testing.T) {
 	run(t, root, 0, "setup", "--yes", "--json")
 	run(t, root, 0, "task", "init", "first", "--json")
 	run(t, root, 0, "task", "init", "other", "--json")
-	const first = "knowledge/iterations/first/"
-	const rules = "knowledge/references/pin/rules.md"
-	const index = "knowledge/references/pin/index.md"
-	const adr = "knowledge/decisions/ADR-001.md"
-	editJSON(t, root, first+taskMetadata, func(record map[string]any) {
+	ket := filepath.Join(root, defaultKnowledgeDir)
+	const first = "iterations/first/"
+	const rules = "references/pin/rules.md"
+	const index = "references/pin/index.md"
+	const adr = "decisions/ADR-001.md"
+	editJSON(t, ket, first+taskMetadata, func(record map[string]any) {
 		record["related_capabilities"] = []string{"pin"}
 	})
-	testgit.Write(t, root, "knowledge/iterations/other/00-index.md", "# OTHER DRAFT MUST NOT LEAK")
-	testgit.Write(t, root, index, "[Pinning rules][rules]\n\n[rules]: rules.md\n")
-	testgit.Write(t, root, rules, "FIXED ELIGIBLE BODY\n\nSource: git sha and path.\n")
-	testgit.Write(t, root, "knowledge/references/pin/rules.meta.json",
+	testgit.Write(t, ket, "iterations/other/00-index.md", "# OTHER DRAFT MUST NOT LEAK")
+	testgit.Write(t, ket, index, "[Pinning rules][rules]\n\n[rules]: rules.md\n")
+	testgit.Write(t, ket, rules, "FIXED ELIGIBLE BODY\n\nSource: git sha and path.\n")
+	testgit.Write(t, ket, "references/pin/rules.meta.json",
 		`{"schema_version":2,"document":"rules.md","capability":"pin","owners":["reviewer"],"status":"recorded","provenance":"written","sources":[{"type":"doc","ref":"SPEC-1"}]}`)
-	testgit.Write(t, root, adr, "ADR BODY\n")
-	testgit.Write(t, root, "knowledge/decisions/ADR-001.meta.json",
+	testgit.Write(t, ket, adr, "ADR BODY\n")
+	testgit.Write(t, ket, "decisions/ADR-001.meta.json",
 		`{"schema_version":2,"decision_id":"ADR-001","document":"ADR-001.md","status":"accepted","decision_kind":"technical","provenance":"written","capabilities":["pin"],"contracts":[],"review_evidence":[{"system":"git-pr","reference":"PR-1"}],"supersedes":[]}`)
 	baseline := commit(t, root, "recorded knowledge baseline")
 	r, _ := run(t, root, 0, "doctor", "--json")
 	resultField(t, r, "knowledge_readiness", "USABLE")
 	testgit.Run(t, root, "switch", "-qc", "iterate")
-	testgit.Write(t, root, index, "[Pinning rules](rules.md)\n\nChanged index\n")
+	testgit.Write(t, ket, index, "[Pinning rules](rules.md)\n\nChanged index\n")
 	head := commit(t, root, "change index after baseline")
-	testgit.Write(t, root, rules, "WORKTREE LONG-TERM BODY MUST NOT LEAK\n")
-	testgit.Write(t, root, first+taskIndex, "# FIRST WORKTREE TASK\n")
-	testgit.Write(t, root, "knowledge/archive/history.md", "# ARCHIVE BODY MUST NOT LEAK\n")
+	testgit.Write(t, ket, rules, "WORKTREE LONG-TERM BODY MUST NOT LEAK\n")
+	testgit.Write(t, ket, first+taskIndex, "# FIRST WORKTREE TASK\n")
+	testgit.Write(t, ket, "archive/history.md", "# ARCHIVE BODY MUST NOT LEAK\n")
 	r, got := run(t, root, 0, "context", "--task", "first", "--json")
 	resultField(t, r, "resolved_revision", head)
 	resultField(t, r, "snapshot_consistency", "best_effort")
@@ -210,8 +211,8 @@ func TestPinnedContextAndTrust(t *testing.T) {
 	r, _ = run(t, root, 0, "context", "--task", "first", "--knowledge-rev", baseline, "--include-worktree", "--json")
 	resultField(t, r, "snapshot_consistency", "best_effort")
 	run(t, root, 2, "context", "--task", "first", "--knowledge-rev", strings.Repeat("a", 64), "--json")
-	testgit.Write(t, root, "knowledge/decisions/ADR-002.md", "Updated decision")
-	testgit.Write(t, root, "knowledge/decisions/ADR-002.meta.json",
+	testgit.Write(t, ket, "decisions/ADR-002.md", "Updated decision")
+	testgit.Write(t, ket, "decisions/ADR-002.meta.json",
 		`{"schema_version":2,"decision_id":"ADR-002","document":"ADR-002.md","status":"accepted","decision_kind":"technical","provenance":"written","capabilities":["pin"],"contracts":[],"review_evidence":[],"supersedes":["ADR-001"]}`)
 	newer := commit(t, root, "supersede original decision")
 	_, markdown = run(t, root, 0, "context", "--task", "first", "--knowledge-rev", newer, "--format", "markdown")
@@ -225,21 +226,22 @@ func TestScopeAndContextBudgets(t *testing.T) {
 	run(t, root, 0, "setup", "--yes")
 	run(t, root, 0, "task", "init", "sample")
 	run(t, root, 0, "task", "init", "hidden")
-	const sample = "knowledge/iterations/sample/"
-	const hidden = "knowledge/iterations/hidden/"
-	const docs = "knowledge/references/selection/"
-	editJSON(t, root, sample+taskMetadata, func(r map[string]any) {
+	ket := filepath.Join(root, defaultKnowledgeDir)
+	const sample = "iterations/sample/"
+	const hidden = "iterations/hidden/"
+	const docs = "references/selection/"
+	editJSON(t, ket, sample+taskMetadata, func(r map[string]any) {
 		r["related_capabilities"] = []string{"selection"}
-		r["knowledge_refs"] = []string{"knowledge/archive/old.md"}
+		r["knowledge_refs"] = []string{"archive/old.md"}
 	})
-	testgit.Write(t, root, "knowledge/archive/old.md", "ARCHIVE BODY")
-	testgit.Write(t, root, hidden+taskIndex, "OTHER TASK BODY")
-	testgit.Write(t, root, docs+"index.md",
+	testgit.Write(t, ket, "archive/old.md", "ARCHIVE BODY")
+	testgit.Write(t, ket, hidden+taskIndex, "OTHER TASK BODY")
+	testgit.Write(t, ket, docs+"index.md",
 		"[oversize](oversize.md) [cycle](cycle.md) [other](../../iterations/hidden/00-index.md) "+
 			"[secret](secrets/token.md) [external](https://example.com/review?token=do-not-store)")
-	testgit.Write(t, root, docs+"cycle.md", "[back](index.md)\n\n```\n[example](never-read.md)\n```")
-	testgit.Write(t, root, docs+"oversize.md", strings.Repeat("x", contextFileSize+1))
-	testgit.Write(t, root, docs+"secrets/token.md", "SECRET BODY")
+	testgit.Write(t, ket, docs+"cycle.md", "[back](index.md)\n\n```\n[example](never-read.md)\n```")
+	testgit.Write(t, ket, docs+"oversize.md", strings.Repeat("x", contextFileSize+1))
+	testgit.Write(t, ket, docs+"secrets/token.md", "SECRET BODY")
 	sha := commit(t, root, "scope fixture")
 	r, raw := run(t, root, 1, "context", "--task", "sample", "--knowledge-rev", sha, "--include-worktree", "--json")
 	for _, code := range []string{"KET_CONTEXT_SCOPE", "KET_CONTEXT_LIMIT", "KET_LINK_CYCLE"} {
@@ -265,14 +267,15 @@ func TestValidationClosureAndSelectedTask(t *testing.T) {
 	run(t, root, 0, "setup", "--yes")
 	run(t, root, 0, "task", "init", "first")
 	run(t, root, 0, "task", "init", "second")
-	const first = "knowledge/iterations/first/iteration.json"
-	const second = "knowledge/iterations/second/iteration.json"
-	const knowledge = "knowledge/references/closure/saved.md"
-	testgit.Write(t, root, "knowledge/references/closure/index.md", "[Saved](saved.md)\n")
-	testgit.Write(t, root, knowledge, "A reusable invariant")
+	ket := filepath.Join(root, defaultKnowledgeDir)
+	const first = "iterations/first/iteration.json"
+	const second = "iterations/second/iteration.json"
+	const knowledge = "references/closure/saved.md"
+	testgit.Write(t, ket, "references/closure/index.md", "[Saved](saved.md)\n")
+	testgit.Write(t, ket, knowledge, "A reusable invariant")
 	sha := commit(t, root, "long-term knowledge")
 	update := func(file, revision, name string) {
-		editJSON(t, root, file, func(r map[string]any) {
+		editJSON(t, ket, file, func(r map[string]any) {
 			r["status"] = "closed"
 			r["closure"] = map[string]any{
 				"disposition": "updated", "summary": "Saved the invariant",
@@ -282,11 +285,11 @@ func TestValidationClosureAndSelectedTask(t *testing.T) {
 	}
 	update(first, sha, knowledge)
 	run(t, root, 0, "validate", "--task", "first", "--json")
-	update(first, sha, "knowledge/references/closure/missing.md")
+	update(first, sha, "references/closure/missing.md")
 	r, _ := run(t, root, 1, "validate", "--task", "first", "--json")
 	expectDiagnostic(t, r, "KET_TASK_CLOSURE_INVALID")
 	update(first, strings.Repeat("a", 40), knowledge)
-	testgit.Write(t, root, second, `{"schema_version":2,"schema_version":2}`)
+	testgit.Write(t, ket, second, `{"schema_version":2,"schema_version":2}`)
 	r, _ = run(t, root, 2, "validate", "--task", "first", "--json")
 	expectDiagnostic(t, r, "KET_GIT_REV_UNAVAILABLE")
 	expectDiagnostic(t, r, "KET_TASK_METADATA_INVALID")
@@ -298,8 +301,9 @@ func TestMarkdownBudgetOmitsWholeDocuments(t *testing.T) {
 	root := testgit.Init(t, "sha1")
 	run(t, root, 0, "setup", "--yes")
 	run(t, root, 0, "task", "init", "sample")
-	testgit.Write(t, root, "knowledge/iterations/sample/01-first.md", "FIRST WHOLE DOCUMENT\n"+strings.Repeat("a", 160<<10))
-	testgit.Write(t, root, "knowledge/iterations/sample/02-second.md", "SECOND WHOLE DOCUMENT\n"+strings.Repeat("b", 160<<10))
+	ket := filepath.Join(root, defaultKnowledgeDir)
+	testgit.Write(t, ket, "iterations/sample/01-first.md", "FIRST WHOLE DOCUMENT\n"+strings.Repeat("a", 160<<10))
+	testgit.Write(t, ket, "iterations/sample/02-second.md", "SECOND WHOLE DOCUMENT\n"+strings.Repeat("b", 160<<10))
 	commit(t, root, "create two large task documents")
 	_, md := run(t, root, 0, "context", "--task", "sample", "--format", "markdown")
 	if len(md) > contextBodySize || !strings.Contains(md, "FIRST WHOLE DOCUMENT") ||
@@ -316,10 +320,10 @@ func TestLinkedWorktreeAndUnsafePublication(t *testing.T) {
 	testgit.Run(t, root, "worktree", "add", "-qb", "pilot", linked)
 	run(t, linked, 0, "setup", "--yes")
 	run(t, linked, 0, "task", "init", "first", "--json")
-	if _, err := os.Stat(filepath.Join(root, configFile)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, defaultKnowledgeDir, configFile)); !os.IsNotExist(err) {
 		t.Fatalf("linked setup wrote to the primary worktree: %v", err)
 	}
-	const taskDir = "knowledge/iterations"
+	taskDir := filepath.Join(defaultKnowledgeDir, "iterations")
 	if err := os.Rename(filepath.Join(linked, taskDir), filepath.Join(linked, "saved")); err != nil {
 		t.Fatal(err)
 	}
@@ -339,14 +343,15 @@ func TestContextWithholdsDraftWhenTaskIdentityDoesNotMatch(t *testing.T) {
 	root := testgit.Init(t, "sha1")
 	run(t, root, 0, "setup", "--yes")
 	run(t, root, 0, "task", "init", "selected")
-	const taskDir = "knowledge/iterations/selected/"
-	testgit.Write(t, root, taskDir+taskIndex, "# SELECTED FIXED TASK")
+	ket := filepath.Join(root, defaultKnowledgeDir)
+	const taskDir = "iterations/selected/"
+	testgit.Write(t, ket, taskDir+taskIndex, "# SELECTED FIXED TASK")
 	commit(t, root, "establish selected task")
-	editJSON(t, root, taskDir+taskMetadata, func(record map[string]any) {
+	editJSON(t, ket, taskDir+taskMetadata, func(record map[string]any) {
 		record["task_slug"] = "other"
 	})
-	testgit.Write(t, root, taskDir+taskIndex, "# OTHER TASK DRAFT")
-	testgit.Write(t, root, taskDir+"notes.md", "# OTHER TASK NOTES")
+	testgit.Write(t, ket, taskDir+taskIndex, "# OTHER TASK DRAFT")
+	testgit.Write(t, ket, taskDir+"notes.md", "# OTHER TASK NOTES")
 
 	_, md := run(t, root, 1, "context", "--task", "selected", "--format", "markdown")
 	if !strings.Contains(md, "SELECTED FIXED TASK") || strings.Contains(md, "OTHER TASK") {
@@ -357,17 +362,18 @@ func TestContextWithholdsDraftWhenTaskIdentityDoesNotMatch(t *testing.T) {
 func TestSetupRejectsConflictingGeneratedNavigation(t *testing.T) {
 	root := testgit.Init(t, "sha1")
 	run(t, root, 0, "setup", "--yes", "--project-id", "original")
-	original := read(t, root, "SKILL.md")
-	if err := os.Remove(filepath.Join(root, configFile)); err != nil {
+	ket := filepath.Join(root, defaultKnowledgeDir)
+	original := read(t, ket, "SKILL.md")
+	if err := os.Remove(filepath.Join(ket, configFile)); err != nil {
 		t.Fatal(err)
 	}
 
 	result, _ := run(t, root, 1, "setup", "--yes", "--project-id", "different", "--json")
 	expectDiagnostic(t, result, "KET_SETUP_CONFLICT")
-	if _, err := os.Stat(filepath.Join(root, configFile)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(ket, configFile)); !os.IsNotExist(err) {
 		t.Fatalf("setup persisted a conflicting configuration: %v", err)
 	}
-	if got := read(t, root, "SKILL.md"); got != original {
+	if got := read(t, ket, "SKILL.md"); got != original {
 		t.Fatal("setup rewrote the existing navigation file")
 	}
 	run(t, root, 0, "setup", "--yes", "--project-id", "original")
@@ -377,8 +383,9 @@ func TestValidationRejectsKnowledgeReferencesOutsideContextScope(t *testing.T) {
 	root := testgit.Init(t, "sha1")
 	run(t, root, 0, "setup", "--yes")
 	run(t, root, 0, "task", "init", "selected")
-	testgit.Write(t, root, "README.md", "# Project")
-	editJSON(t, root, "knowledge/iterations/selected/iteration.json", func(record map[string]any) {
+	ket := filepath.Join(root, defaultKnowledgeDir)
+	testgit.Write(t, ket, "README.md", "# Project")
+	editJSON(t, ket, "iterations/selected/iteration.json", func(record map[string]any) {
 		record["knowledge_refs"] = []string{"README.md"}
 	})
 	r, _ := run(t, root, 1, "validate", "--task", "selected", "--json")

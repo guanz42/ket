@@ -15,8 +15,9 @@ import (
 
 func TestProtectedPRUsesPinnedPolicyAndADR(t *testing.T) {
 	root, _ := bindingFixture(t)
+	ket := filepath.Join(root, defaultKnowledgeDir)
 	addImpactRule(t, root, "backend", "api/**")
-	editJSON(t, root, configFile, func(cfg map[string]any) {
+	editJSON(t, ket, configFile, func(cfg map[string]any) {
 		cfg["policy"].(map[string]any)["ci"] = map[string]any{
 			"declaration_required_paths": []any{map[string]any{"repository": "backend", "glob": "api/**"}},
 		}
@@ -32,13 +33,13 @@ func TestProtectedPRUsesPinnedPolicyAndADR(t *testing.T) {
 	testgit.Run(t, code, "mv", "api/public.go", "internal/public.go")
 	head := commit(t, code, "move out of critical path")
 
-	editJSON(t, root, configFile, func(cfg map[string]any) {
+	editJSON(t, ket, configFile, func(cfg map[string]any) {
 		delete(cfg["policy"].(map[string]any), "ci")
 		cfg["impact_rules"] = []any{}
 	})
-	adrPath := "knowledge/decisions/ADR-001.md"
-	testgit.Write(t, root, adrPath, "# Public interface\n")
-	testgit.Write(t, root, "knowledge/decisions/ADR-001.meta.json", `{
+	adrPath := "decisions/ADR-001.md"
+	testgit.Write(t, ket, adrPath, "# Public interface\n")
+	testgit.Write(t, ket, "decisions/ADR-001.meta.json", `{
 		"schema_version": 2, "decision_id": "ADR-001", "status": "accepted", "document": "ADR-001.md",
 		"decision_kind": "technical", "provenance": "written",
 		"capabilities": ["points"], "contracts": ["points-api"], "review_evidence": [], "supersedes": []

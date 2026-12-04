@@ -1,0 +1,158 @@
+{
+  "schema_version": 2,
+  "document": "rules.md",
+  "capability": "protocol-config",
+  "owners": [
+    "guanz42"
+  ],
+  "status": "recorded",
+  "provenance": "written",
+  "sources": [
+    {
+      "type": "doc",
+      "ref": "docs/spec-v2.md",
+      "note": "KET v2 configuration, version, CLI write boundary, and exit-code specification"
+    },
+    {
+      "type": "code",
+      "ref": "d758e76a5623a31148f73a0b1c42562ef9568b7e",
+      "note": "Commit retiring KET v1 schemas and compatibility layer for v2-only protocol"
+    },
+    {
+      "type": "doc",
+      "ref": "docs/quick-start.md",
+      "note": "CLI command, exit-code, and quick-start workflow reference"
+    },
+    {
+      "type": "question",
+      "ref": "Q-002",
+      "note": "确认中文优先默认模板策略且不扩展 ket.json Schema v2"
+    },
+    {
+      "type": "question",
+      "ref": "Q-004",
+      "note": "确认扩展 ADR-002 写入边界新增只增不改对象脚手架命令 ket question init / ket adr init（ADR-006）"
+    },
+    {
+      "type": "issue",
+      "ref": "https://github.com/guanz42/ket/issues/5",
+      "note": "新增严格只读命令 ket task status 实时汇总任务进度与 SSOT 元数据"
+    },
+    {
+      "type": "issue",
+      "ref": "https://github.com/guanz42/ket/issues/6",
+      "note": "优化日常 CLI 智能默认值与面向人类的英文协议终端分组输出"
+    },
+    {
+      "type": "issue",
+      "ref": "https://github.com/guanz42/ket/issues/7",
+      "note": "聚合默认知识库至单一 .ket/ 目录与自动发现 .ket/ket.json，不保留旧 knowledge/* 兼容分支（ADR-008）"
+    }
+  ],
+  "interacting_capabilities": [
+    "snapshot-storage",
+    "knowledge-lifecycle",
+    "cross-repo-governance"
+  ],
+  "contracts": [],
+  "verified_against": [
+    {
+      "repository_id": "main",
+      "verified_on": "2026-12-04"
+    }
+  ],
+  "coverage_check": true,
+  "dimensions": {
+    "command_class": [
+      "write_managed",
+      "read_only"
+    ],
+    "input_state": [
+      "valid",
+      "deterministic_error",
+      "unavailable_or_invalid_config"
+    ]
+  },
+  "scenarios": [
+    {
+      "id": "write-managed-valid",
+      "status": "defined",
+      "when": {
+        "command_class": "write_managed",
+        "input_state": "valid"
+      },
+      "summary": "Only setup, task init, question init, adr init, and repo bind/unbind write managed files atomically (create-only for knowledge objects); CLI never runs git commit/push; repeated setup returns already_configured.",
+      "sources": [
+        {
+          "type": "doc",
+          "ref": "docs/spec-v2.md"
+        },
+        {
+          "type": "code",
+          "ref": "internal/cli/setup.go"
+        },
+        {
+          "type": "question",
+          "ref": "Q-004"
+        }
+      ]
+    },
+    {
+      "id": "read-only-valid",
+      "status": "defined",
+      "when": {
+        "command_class": "read_only",
+        "input_state": "valid"
+      },
+      "summary": "doctor, context, validate, scan, impact, and stale never modify files or bindings and exit 0 when required checks complete (with or without warnings/review items).",
+      "sources": [
+        {
+          "type": "doc",
+          "ref": "docs/spec-v2.md"
+        },
+        {
+          "type": "doc",
+          "ref": "docs/quick-start.md"
+        }
+      ]
+    },
+    {
+      "id": "deterministic-error",
+      "status": "defined",
+      "when": {
+        "command_class": "*",
+        "input_state": "deterministic_error"
+      },
+      "summary": "Deterministic schema, pairing, conflict, closure, or governance declaration failures exit 1 with JSON status failed.",
+      "sources": [
+        {
+          "type": "doc",
+          "ref": "docs/spec-v2.md"
+        },
+        {
+          "type": "code",
+          "ref": "internal/cli/cli.go"
+        }
+      ]
+    },
+    {
+      "id": "incomplete-precedence",
+      "status": "defined",
+      "when": {
+        "command_class": "*",
+        "input_state": "unavailable_or_invalid_config"
+      },
+      "summary": "Invalid arguments, invalid/non-v2 configuration, or unreadable required Git evidence exits 2 (incomplete), taking precedence over 1/0 while preserving partial results and diagnostics.",
+      "sources": [
+        {
+          "type": "doc",
+          "ref": "docs/spec-v2.md"
+        },
+        {
+          "type": "code",
+          "ref": "internal/cli/cli.go"
+        }
+      ]
+    }
+  ]
+}

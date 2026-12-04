@@ -11,8 +11,8 @@ description: 使用 KET 任务上下文、快速 Q-ID 缺口登记、先行假�
 
 ## 启动任务与加载上下文
 
-1. 从明确的用户需求或授权 Issue 启动。运行 `ket doctor` 检查环境与知识就绪度，按需执行 `ket task init <slug> [--capability ID] [--contract ID] [--question Q-NNN] [--repo ID] [--stages design,review]` 创建隔离的任务工作区（单仓自动填充 `repositories`，优先复用工作树 `knowledge/templates/task/` 模板）。
-2. 如后续有新增关联，继续在 `knowledge/iterations/<slug>/iteration.json` 中维护 `related_capabilities`、`related_contracts`、`related_questions` 与 `knowledge_refs`，并用 `ket task status <slug>` 随时核对实时汇总。
+1. 从明确的用户需求或授权 Issue 启动。运行 `ket doctor` 检查环境与知识就绪度，按需执行 `ket task init <slug> [--capability ID] [--contract ID] [--question Q-NNN] [--repo ID] [--stages design,review]` 创建隔离的任务工作区（单仓自动填充 `repositories`，优先复用知识根目录 `templates/task/` 模板）。
+2. 如后续有新增关联，继续在 `<task_directory>/<slug>/iteration.json`（默认 `.ket/iterations/<slug>/iteration.json`）中维护 `related_capabilities`、`related_contracts`、`related_questions` 与 `knowledge_refs`，并用 `ket task status <slug>` 随时核对实时汇总。
 3. 运行 `ket context --task <slug> --format markdown`，阅读权威的 `recorded` 规则（`written` 与 `oral_recorded`）、已采纳 ADR、已声明数据契约、关联的未决/待回写问题及当前任务本地笔记：
    - 任务草案严格隔离在各自任务目录内，不跨任务互引。
    - 仅在排查 `draft`、`code_derived` 或 `ai_draft` 候选材料时使用 `--include-candidates`，且绝不可将候选内容当作已确认规则。
@@ -21,7 +21,7 @@ description: 使用 KET 任务上下文、快速 Q-ID 缺口登记、先行假�
 ## 快速检索与新建 Q-ID（目标 ≤ 2 分钟）
 
 1. 当评审、设计或编码过程中暴露规则缺口、语义歧义或边界问题时，先检查 `<questions_directory>/` 已有问题与当前 `ket context` 输出，优先复用既有 `Q-ID`，避免重复建单。
-2. 若尚无对应 `Q-ID`，优先运行 `ket question init --capability <id> --title "<问题标题>" [--task <slug>] [--due YYYY-MM-DD]` 自动分配下一个未占用编号并独占创建 `Q-NNN.md` + `Q-NNN.meta.json` 配对文件（或手工从 `knowledge/templates/question/` 复制）。
+2. 若尚无对应 `Q-ID`，优先运行 `ket question init --capability <id> --title "<问题标题>" [--task <slug>] [--due YYYY-MM-DD]` 自动分配下一个未占用编号并独占创建 `Q-NNN.md` + `Q-NNN.meta.json` 配对文件（或手工从 `templates/question/` 复制）。
 3. 核对并补充元数据字段，并将该 `Q-ID` 加入 `iteration.json` 的 `related_questions`（`ket question init` 严格只增不改，不原地修改已有 `iteration.json`）。
 
 ## 先行假设与 PR 引用

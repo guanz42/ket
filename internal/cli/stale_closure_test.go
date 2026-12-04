@@ -16,8 +16,8 @@ func TestSameCommitClosureAndSquashCompatibility(t *testing.T) {
 		run(t, root, 0, "task", "init", "single-commit-task", "--capability", "billing", "--question", "Q-001", "--json")
 
 		// Answer Q-001, write back to rules.md, and close task in the exact same uncommitted change (omitting knowledge_revision).
-		testgit.Write(t, root, "knowledge/references/billing/rules.md", "# Billing Rules\n\nUpdated with Q-001 decision.\n")
-		testgit.Write(t, root, "knowledge/questions/Q-001.meta.json", `{
+		testgit.Write(t, root, ".ket/references/billing/rules.md", "# Billing Rules\n\nUpdated with Q-001 decision.\n")
+		testgit.Write(t, root, ".ket/questions/Q-001.meta.json", `{
   "schema_version": 2,
   "question_id": "Q-001",
   "document": "Q-001.md",
@@ -35,11 +35,11 @@ func TestSameCommitClosureAndSquashCompatibility(t *testing.T) {
     "trace_ref": "chat:demo-1"
   },
   "written_back_to": [
-    {"path": "knowledge/references/billing/rules.md"}
+    {"path": "references/billing/rules.md"}
   ]
 }
 `)
-		iterPath := filepath.Join(root, "knowledge/iterations/single-commit-task/iteration.json")
+		iterPath := filepath.Join(root, ".ket/iterations/single-commit-task/iteration.json")
 		rawIter, err := os.ReadFile(iterPath)
 		if err != nil {
 			t.Fatal(err)
@@ -53,14 +53,14 @@ func TestSameCommitClosureAndSquashCompatibility(t *testing.T) {
 			"disposition": "updated",
 			"summary":     "Single commit implementation, writeback, and closure",
 			"knowledge_refs": []map[string]any{
-				{"path": "knowledge/references/billing/rules.md"},
+				{"path": "references/billing/rules.md"},
 			},
 		}
 		updatedIter, err := json.MarshalIndent(rec, "", "  ")
 		if err != nil {
 			t.Fatal(err)
 		}
-		testgit.Write(t, root, "knowledge/iterations/single-commit-task/iteration.json", string(updatedIter)+"\n")
+		testgit.Write(t, root, ".ket/iterations/single-commit-task/iteration.json", string(updatedIter)+"\n")
 
 		// Passes worktree validation before committing.
 		valWT, _ := run(t, root, 0, "validate", "--task", "single-commit-task", "--json")
@@ -90,7 +90,7 @@ func TestSameCommitClosureAndSquashCompatibility(t *testing.T) {
 	t.Run("same-commit closure still rejects missing, out-of-scope, or uncovered writeback targets", func(t *testing.T) {
 		root := setupScaffoldProject(t, false)
 		run(t, root, 0, "task", "init", "bad-closure", "--capability", "billing", "--json")
-		iterPath := filepath.Join(root, "knowledge/iterations/bad-closure/iteration.json")
+		iterPath := filepath.Join(root, ".ket/iterations/bad-closure/iteration.json")
 		setClosurePath := func(targetPath string) {
 			raw, err := os.ReadFile(iterPath)
 			if err != nil {
@@ -107,16 +107,16 @@ func TestSameCommitClosureAndSquashCompatibility(t *testing.T) {
 				"knowledge_refs": []map[string]any{{"path": targetPath}},
 			}
 			out, _ := json.MarshalIndent(rec, "", "  ")
-			testgit.Write(t, root, "knowledge/iterations/bad-closure/iteration.json", string(out)+"\n")
+			testgit.Write(t, root, ".ket/iterations/bad-closure/iteration.json", string(out)+"\n")
 		}
 
-		setClosurePath("knowledge/references/billing/nonexistent.md")
+		setClosurePath("references/billing/nonexistent.md")
 		r1, _ := run(t, root, 1, "validate", "--task", "bad-closure", "--json")
 		if !hasDiagnostic(r1, "KET_TASK_CLOSURE_INVALID") {
 			t.Fatalf("missing target: expected KET_TASK_CLOSURE_INVALID, got %+v", r1.Diagnostics)
 		}
 
-		setClosurePath("knowledge/iterations/bad-closure/00-index.md")
+		setClosurePath("iterations/bad-closure/00-index.md")
 		r2, _ := run(t, root, 1, "validate", "--task", "bad-closure", "--json")
 		if !hasDiagnostic(r2, "KET_TASK_CLOSURE_INVALID") {
 			t.Fatalf("task doc target: expected KET_TASK_CLOSURE_INVALID, got %+v", r2.Diagnostics)
@@ -128,7 +128,7 @@ func TestSelfRepoVerifiedAgainstOmittedRevisionAndStale(t *testing.T) {
 	t.Run("self repo omitted verified_against revision resolves last commit, tracks staleness, and survives squash", func(t *testing.T) {
 		root := setupScaffoldProject(t, false)
 		// Enable staleness and map src/billing/** -> billing capability & orders contract.
-		cfgPath := filepath.Join(root, "ket.json")
+		cfgPath := filepath.Join(root, defaultKnowledgeDir, "ket.json")
 		rawCfg, err := os.ReadFile(cfgPath)
 		if err != nil {
 			t.Fatal(err)
@@ -149,11 +149,11 @@ func TestSelfRepoVerifiedAgainstOmittedRevisionAndStale(t *testing.T) {
 			},
 		}
 		cfgOut, _ := json.MarshalIndent(cfg, "", "  ")
-		testgit.Write(t, root, "ket.json", string(cfgOut)+"\n")
+		testgit.Write(t, filepath.Join(root, defaultKnowledgeDir), "ket.json", string(cfgOut)+"\n")
 
 		// Same commit: update billing code AND record verified_against without revision.
 		testgit.Write(t, root, "src/billing/calc.go", "package billing\nfunc Calc() int { return 1 }\n")
-		testgit.Write(t, root, "knowledge/references/billing/rules.meta.json", `{
+		testgit.Write(t, root, ".ket/references/billing/rules.meta.json", `{
   "schema_version": 2,
   "document": "rules.md",
   "capability": "billing",
@@ -176,7 +176,7 @@ func TestSelfRepoVerifiedAgainstOmittedRevisionAndStale(t *testing.T) {
   ]
 }
 `)
-		testgit.Write(t, root, "knowledge/contracts/data/orders.meta.json", `{
+		testgit.Write(t, root, ".ket/contracts/data/orders.meta.json", `{
   "schema_version": 2,
   "contract_id": "orders",
   "document": "orders.md",
@@ -265,7 +265,7 @@ func TestSelfRepoVerifiedAgainstOmittedRevisionAndStale(t *testing.T) {
 
 	t.Run("external repo still requires explicit verified_against revision in validate", func(t *testing.T) {
 		root := setupScaffoldProject(t, true)
-		testgit.Write(t, root, "knowledge/references/billing/rules.meta.json", `{
+		testgit.Write(t, root, ".ket/references/billing/rules.meta.json", `{
   "schema_version": 2,
   "document": "rules.md",
   "capability": "billing",
@@ -288,7 +288,7 @@ func TestSelfRepoVerifiedAgainstOmittedRevisionAndStale(t *testing.T) {
   ]
 }
 `)
-		testgit.Write(t, root, "knowledge/contracts/data/orders.meta.json", `{
+		testgit.Write(t, root, ".ket/contracts/data/orders.meta.json", `{
   "schema_version": 2,
   "contract_id": "orders",
   "document": "orders.md",

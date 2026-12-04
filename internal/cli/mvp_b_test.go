@@ -25,7 +25,7 @@ func temporaryConfig(t *testing.T, base string) {
 
 func declareExternal(t *testing.T, root string) {
 	t.Helper()
-	editJSON(t, root, configFile, func(cfg map[string]any) {
+	editJSON(t, filepath.Join(root, defaultKnowledgeDir), configFile, func(cfg map[string]any) {
 		cfg["repositories"] = append(cfg["repositories"].([]any),
 			map[string]any{"id": "backend", "role": "service", "location": "external"},
 			map[string]any{"id": "worker", "role": "service", "location": "external"},
@@ -120,7 +120,7 @@ func TestRepoBindingsIsolationAndPrecedence(t *testing.T) {
 
 func addImpactRule(t *testing.T, root, repository, glob string) {
 	t.Helper()
-	editJSON(t, root, configFile, func(cfg map[string]any) {
+	editJSON(t, filepath.Join(root, defaultKnowledgeDir), configFile, func(cfg map[string]any) {
 		cfg["impact_rules"] = []any{
 			map[string]any{
 				"id": "points", "repository": repository, "glob": glob,
@@ -134,7 +134,7 @@ func TestImpactPinnedRulesAndRename(t *testing.T) {
 	root, _ := bindingFixture(t)
 	addImpactRule(t, root, "backend", "旧目录/**/*.go")
 	rules := commit(t, root, "rules")
-	editJSON(t, root, configFile, func(cfg map[string]any) { cfg["impact_rules"] = []any{} })
+	editJSON(t, filepath.Join(root, defaultKnowledgeDir), configFile, func(cfg map[string]any) { cfg["impact_rules"] = []any{} })
 	commit(t, root, "remove rule")
 
 	code := testgit.Init(t, "sha1")

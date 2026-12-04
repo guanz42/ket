@@ -55,8 +55,9 @@ func TestImpactWorktreeDefaultBaseAndHumanOutput(t *testing.T) {
 
 func TestValidateWorktreeDefaultAsOfAndHumanOutput(t *testing.T) {
 	root := setupScaffoldProject(t, false)
+	ket := filepath.Join(root, defaultKnowledgeDir)
 	// Make Q-001 overdue in worktree and commit.
-	testgit.Write(t, root, "knowledge/questions/Q-001.meta.json", `{
+	testgit.Write(t, ket, "questions/Q-001.meta.json", `{
   "schema_version": 2,
   "question_id": "Q-001",
   "document": "Q-001.md",
@@ -102,7 +103,8 @@ func TestValidateWorktreeDefaultAsOfAndHumanOutput(t *testing.T) {
 
 func TestStaleHumanReadableGroupingOutput(t *testing.T) {
 	root := setupScaffoldProject(t, false)
-	cfgPath := filepath.Join(root, "ket.json")
+	ket := filepath.Join(root, defaultKnowledgeDir)
+	cfgPath := filepath.Join(ket, "ket.json")
 	rawCfg, err := os.ReadFile(cfgPath)
 	if err != nil {
 		t.Fatal(err)
@@ -131,10 +133,10 @@ func TestStaleHumanReadableGroupingOutput(t *testing.T) {
 		},
 	}
 	cfgOut, _ := json.MarshalIndent(cfg, "", "  ")
-	testgit.Write(t, root, "ket.json", string(cfgOut)+"\n")
+	testgit.Write(t, ket, "ket.json", string(cfgOut)+"\n")
 	testgit.Write(t, root, "src/billing/a.go", "package billing\n")
 	testgit.Write(t, root, "src/orders/b.go", "package orders\n")
-	testgit.Write(t, root, "knowledge/references/billing/rules.meta.json", `{
+	testgit.Write(t, ket, "references/billing/rules.meta.json", `{
   "schema_version": 2,
   "document": "rules.md",
   "capability": "billing",
@@ -150,7 +152,7 @@ func TestStaleHumanReadableGroupingOutput(t *testing.T) {
   ]
 }
 `)
-	testgit.Write(t, root, "knowledge/contracts/data/orders.meta.json", `{
+	testgit.Write(t, ket, "contracts/data/orders.meta.json", `{
   "schema_version": 2,
   "contract_id": "orders",
   "document": "orders.md",

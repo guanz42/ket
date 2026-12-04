@@ -33,7 +33,7 @@ func writeCapabilityRule(t *testing.T, root, capability, stem string, meta map[s
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join("knowledge/references", capability)
+	dir := filepath.Join(defaultKnowledgeDir, "references", capability)
 	testgit.Write(t, root, filepath.Join(dir, stem+".md"), body)
 	testgit.Write(t, root, filepath.Join(dir, stem+".meta.json"), string(data)+"\n")
 }
@@ -81,7 +81,7 @@ func setupStaleFixture(t *testing.T) staleFixture {
 
 	missingSHA := strings.Repeat("c", 40)
 
-	editJSON(t, root, configFile, func(c map[string]any) {
+	editJSON(t, filepath.Join(root, defaultKnowledgeDir), configFile, func(c map[string]any) {
 		c["capabilities"] = []map[string]any{
 			{"id": "billing", "owners": []string{"@billing-owner"}},
 			{"id": "orders", "owners": []string{"@orders-owner"}},
@@ -196,7 +196,7 @@ func setupStaleFixture(t *testing.T) staleFixture {
 		"provenance":     "ai_draft",
 	}, "# Unverified Billing Draft\n")
 
-	const contractsDir = "knowledge/contracts/data"
+	const contractsDir = "contracts/data"
 	// 6. Data contract: points_ledger -> backend (STALE_CANDIDATE via db/migrations/002_points.sql)
 	writeContract(t, root, contractsDir, "points_ledger", map[string]any{
 		"schema_version":   2,
@@ -238,7 +238,7 @@ func setupStaleFixture(t *testing.T) staleFixture {
 	}, "# Bad Verified\n")
 
 	// Add impact rule for bad_verified so its UNKNOWN reason is specifically verified_revision_unavailable (not missing_impact_rules)
-	editJSON(t, root, configFile, func(c map[string]any) {
+	editJSON(t, filepath.Join(root, defaultKnowledgeDir), configFile, func(c map[string]any) {
 		rules := c["impact_rules"].([]any)
 		c["impact_rules"] = append(rules, map[string]any{
 			"id":           "bad-verified-rule",
@@ -345,12 +345,12 @@ func TestStaleDefaultScopeAndThreeVerdicts(t *testing.T) {
 		gotOrder = append(gotOrder, fmt.Sprintf("%s|%s|%s", o["id"], o["type"], o["path"]))
 	}
 	wantOrder := []string{
-		"bad_verified|data_contract|knowledge/contracts/data/bad_verified.md",
-		"billing|capability_rule|knowledge/references/billing/rules.md",
-		"orders|capability_rule|knowledge/references/orders/rules.md",
-		"points|capability_rule|knowledge/references/points/rules-edge.md",
-		"points|capability_rule|knowledge/references/points/rules.md",
-		"points_ledger|data_contract|knowledge/contracts/data/points_ledger.md",
+		"bad_verified|data_contract|contracts/data/bad_verified.md",
+		"billing|capability_rule|references/billing/rules.md",
+		"orders|capability_rule|references/orders/rules.md",
+		"points|capability_rule|references/points/rules-edge.md",
+		"points|capability_rule|references/points/rules.md",
+		"points_ledger|data_contract|contracts/data/points_ledger.md",
 	}
 	if !slices.Equal(gotOrder, wantOrder) {
 		t.Fatalf("objects order mismatch:\ngot:  %v\nwant: %v", gotOrder, wantOrder)
@@ -360,7 +360,7 @@ func TestStaleDefaultScopeAndThreeVerdicts(t *testing.T) {
 	// - backend: STALE_CANDIDATE (12 matched files, sample_paths capped & sorted)
 	// - worker: NO_MAPPED_CHANGE (matched_files=0, sample_paths=[])
 	// - reporting: UNKNOWN (unbound, matched_files=nil, sample_paths=[])
-	ptsRules := findStaleObject(t, r, "capability_rule", "points", "knowledge/references/points/rules.md")
+	ptsRules := findStaleObject(t, r, "capability_rule", "points", "references/points/rules.md")
 	ptsBackend := findStaleComparison(t, ptsRules, "backend")
 	if ptsBackend["verdict"] != "STALE_CANDIDATE" {
 		t.Fatalf("expected STALE_CANDIDATE for points/backend: %+v", ptsBackend)
@@ -387,21 +387,21 @@ func TestStaleDefaultScopeAndThreeVerdicts(t *testing.T) {
 	}
 
 	// 2. billing/rules.md -> NO_MAPPED_CHANGE
-	billing := findStaleObject(t, r, "capability_rule", "billing", "knowledge/references/billing/rules.md")
+	billing := findStaleObject(t, r, "capability_rule", "billing", "references/billing/rules.md")
 	billBackend := findStaleComparison(t, billing, "backend")
 	if billBackend["verdict"] != "NO_MAPPED_CHANGE" || billBackend["matched_files"].(float64) != 0 {
 		t.Fatalf("expected NO_MAPPED_CHANGE for billing/backend: %+v", billBackend)
 	}
 
 	// 3. orders/rules.md -> UNKNOWN (missing_impact_rules)
-	orders := findStaleObject(t, r, "capability_rule", "orders", "knowledge/references/orders/rules.md")
+	orders := findStaleObject(t, r, "capability_rule", "orders", "references/orders/rules.md")
 	ordBackend := findStaleComparison(t, orders, "backend")
 	if ordBackend["verdict"] != "UNKNOWN" || ordBackend["matched_files"] != nil || ordBackend["reason"] != "missing_impact_rules" {
 		t.Fatalf("expected UNKNOWN(missing_impact_rules) for orders/backend: %+v", ordBackend)
 	}
 
 	// 4. points_ledger contract -> STALE_CANDIDATE (1 matched file: db/migrations/002_points.sql)
-	ledger := findStaleObject(t, r, "data_contract", "points_ledger", "knowledge/contracts/data/points_ledger.md")
+	ledger := findStaleObject(t, r, "data_contract", "points_ledger", "contracts/data/points_ledger.md")
 	ledgerBackend := findStaleComparison(t, ledger, "backend")
 	if ledgerBackend["verdict"] != "STALE_CANDIDATE" || ledgerBackend["matched_files"].(float64) != 1 {
 		t.Fatalf("expected STALE_CANDIDATE(1) for points_ledger/backend: %+v", ledgerBackend)
@@ -411,7 +411,7 @@ func TestStaleDefaultScopeAndThreeVerdicts(t *testing.T) {
 	}
 
 	// 5. bad_verified contract -> UNKNOWN (verified_revision_unavailable)
-	badVer := findStaleObject(t, r, "data_contract", "bad_verified", "knowledge/contracts/data/bad_verified.md")
+	badVer := findStaleObject(t, r, "data_contract", "bad_verified", "contracts/data/bad_verified.md")
 	badBackend := findStaleComparison(t, badVer, "backend")
 	if badBackend["verdict"] != "UNKNOWN" || badBackend["matched_files"] != nil || badBackend["reason"] != "verified_revision_unavailable" {
 		t.Fatalf("expected UNKNOWN(verified_revision_unavailable) for bad_verified/backend: %+v", badBackend)
@@ -436,7 +436,7 @@ func TestStaleConfigEnabledFalseAndExplicitFilters(t *testing.T) {
 	fx := setupStaleFixture(t)
 
 	// Disable staleness in ket.json and commit.
-	editJSON(t, fx.root, configFile, func(c map[string]any) {
+	editJSON(t, filepath.Join(fx.root, defaultKnowledgeDir), configFile, func(c map[string]any) {
 		c["staleness"] = map[string]any{"enabled": false}
 	})
 	disabledRev := commit(t, fx.root, "disable staleness")
@@ -460,7 +460,7 @@ func TestStaleConfigEnabledFalseAndExplicitFilters(t *testing.T) {
 	if objs := rCap.Result["objects"].([]any); len(objs) != 1 {
 		t.Fatalf("expected 1 billing object, got %+v", objs)
 	}
-	findStaleObject(t, rCap, "capability_rule", "billing", "knowledge/references/billing/rules.md")
+	findStaleObject(t, rCap, "capability_rule", "billing", "references/billing/rules.md")
 
 	// Explicit repeatable --capability and --contract together.
 	rBoth, _ := run(t, fx.root, 0, "stale", "--knowledge-rev", fx.knowledgeV1,
@@ -500,7 +500,7 @@ func TestStaleKnowledgeRevRevPinningRepoPathAndInvalidRevPartialResults(t *testi
 	// Supplying --repo-path for unbound reporting resolves reporting (and hits missing_impact_rules rather than unbound).
 	rOverride, _ := run(t, fx.root, 0, "stale", "--knowledge-rev", fx.knowledgeV1,
 		"--capability", "points", "--repo-path", "reporting="+fx.reportingDir, "--json")
-	pts := findStaleObject(t, rOverride, "capability_rule", "points", "knowledge/references/points/rules.md")
+	pts := findStaleObject(t, rOverride, "capability_rule", "points", "references/points/rules.md")
 	if rep := findStaleComparison(t, pts, "reporting"); rep["verdict"] != "UNKNOWN" || rep["reason"] != "missing_impact_rules" {
 		t.Fatalf("expected missing_impact_rules once reporting bound via --repo-path: %+v", rep)
 	}
@@ -523,7 +523,7 @@ func TestStaleKnowledgeRevRevPinningRepoPathAndInvalidRevPartialResults(t *testi
 		t.Fatalf("expected KET_GIT_REV_UNAVAILABLE mentioning worker, got %+v", rBad.Diagnostics)
 	}
 
-	ptsBad := findStaleObject(t, rBad, "capability_rule", "points", "knowledge/references/points/rules.md")
+	ptsBad := findStaleObject(t, rBad, "capability_rule", "points", "references/points/rules.md")
 	// Partial result for backend MUST be preserved!
 	if b := findStaleComparison(t, ptsBad, "backend"); b["verdict"] != "STALE_CANDIDATE" || b["matched_files"].(float64) != 12 {
 		t.Fatalf("expected preserved backend STALE_CANDIDATE partial result: %+v", b)
@@ -603,7 +603,7 @@ func TestValidatePRTableImpactAndStaleHints(t *testing.T) {
 	commit(t, backendDir, "backend future commit after PR head")
 
 	// Configure governance baseline with scan.table_sources, impact_rules, policy.ci, capability rule, and data contract.
-	editJSON(t, root, configFile, func(c map[string]any) {
+	editJSON(t, filepath.Join(root, defaultKnowledgeDir), configFile, func(c map[string]any) {
 		c["capabilities"] = []map[string]any{
 			{"id": "points", "owners": []string{"@points-owner"}},
 		}
@@ -654,7 +654,7 @@ func TestValidatePRTableImpactAndStaleHints(t *testing.T) {
 		},
 	}, "# Points Rules\n")
 
-	writeContract(t, root, "knowledge/contracts/data", "points_ledger", map[string]any{
+	writeContract(t, root, "contracts/data", "points_ledger", map[string]any{
 		"schema_version":   2,
 		"contract_id":      "points_ledger",
 		"document":         "points_ledger.md",
@@ -796,7 +796,7 @@ func TestValidatePRTableImpactAndStaleHints(t *testing.T) {
 	}
 
 	// E. staleness.enabled=false on governance baseline suppresses STALE_CANDIDATE hints in PR mode.
-	editJSON(t, root, configFile, func(c map[string]any) {
+	editJSON(t, filepath.Join(root, defaultKnowledgeDir), configFile, func(c map[string]any) {
 		c["staleness"] = map[string]any{"enabled": false}
 	})
 	govDisabled := commit(t, root, "governance with staleness disabled")
@@ -836,7 +836,7 @@ func TestStaleRenameDetectionAndUnbornKnowledgeRepo(t *testing.T) {
 	testgit.Run(t, codeDir, "mv", "api/handler.go", "internal/handler.go")
 	v2SHA := commit(t, codeDir, "mv out of api")
 
-	editJSON(t, root, configFile, func(c map[string]any) {
+	editJSON(t, filepath.Join(root, defaultKnowledgeDir), configFile, func(c map[string]any) {
 		c["capabilities"] = []map[string]any{{"id": "api", "owners": []string{"@api-owner"}}}
 		c["repositories"] = []map[string]any{{"id": "backend", "role": "service", "location": "external"}}
 		c["impact_rules"] = []map[string]any{{
@@ -855,7 +855,7 @@ func TestStaleRenameDetectionAndUnbornKnowledgeRepo(t *testing.T) {
 	commit(t, root, "knowledge")
 
 	r, _ := run(t, root, 0, "stale", "--repo-path", "backend="+codeDir, "--json")
-	apiObj := findStaleObject(t, r, "capability_rule", "api", "knowledge/references/api/rules.md")
+	apiObj := findStaleObject(t, r, "capability_rule", "api", "references/api/rules.md")
 	comp := findStaleComparison(t, apiObj, "backend")
 	if comp["verdict"] != "STALE_CANDIDATE" || comp["target_revision"] != v2SHA {
 		t.Fatalf("expected STALE_CANDIDATE for renamed file leaving mapped glob: %+v", comp)

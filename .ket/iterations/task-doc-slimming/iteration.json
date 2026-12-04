@@ -1,0 +1,38 @@
+{
+  "schema_version": 2,
+  "task_slug": "task-doc-slimming",
+  "title": "精简任务工作区文档冗余并明确单一真相源分工",
+  "source_type": "self_driven",
+  "source": "https://github.com/guanz42/ket/issues/5",
+  "owner": "guanz42",
+  "status": "closed",
+  "stages": [
+    "design",
+    "review"
+  ],
+  "knowledge_base_sha": "06ea5fb778595466c6d8031ce7b83f87bc71ec28",
+  "repositories": [
+    {
+      "id": "main"
+    }
+  ],
+  "related_capabilities": [
+    "knowledge-lifecycle",
+    "protocol-config"
+  ],
+  "related_contracts": [],
+  "related_questions": [],
+  "knowledge_refs": [],
+  "closure": {
+    "disposition": "updated",
+    "summary": "已完成任务模板瘦身与 JSON SSOT 明确分工，同步更新 4 份嵌入式 Skill 与自举副本（纳入 Agent-Executed Human-Decided 定位、ADR 克制原则及 Issue #3/#4 工作流），新增严格只读命令 ket task status 及回归测试，并回写 knowledge-lifecycle 与 protocol-config 能力规则。",
+    "knowledge_refs": [
+      {
+        "path": "references/knowledge-lifecycle/rules.md"
+      },
+      {
+        "path": "references/protocol-config/rules.md"
+      }
+    ]
+  }
+}

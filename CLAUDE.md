@@ -2,14 +2,14 @@
 
 ## KET Workflow
 
-This repository self-hosts KET v2 (`ket.json`) for capability rules (`protocol-config`, `snapshot-storage`, `knowledge-lifecycle`, `cross-repo-governance`), open questions (`Q-ID`), ADRs, and task context.
+This repository self-hosts KET v2 under `.ket/` (`.ket/ket.json`) for capability rules (`protocol-config`, `snapshot-storage`, `knowledge-lifecycle`, `cross-repo-governance`), open questions (`Q-ID`), ADRs, and task context.
 
 ### Load the relevant Skill before acting
 
-- Pre-review checks & review reports: read `review/SKILL.md`.
-- Task development, fast Q-ID creation, interim assumptions & answer verification: read `development/SKILL.md`.
-- Provenance-backed knowledge authoring, writeback, staleness & task closure: read `knowledge/SKILL.md`.
-- Root index and templates: `SKILL.md` and `knowledge/templates/`.
+- Pre-review checks & review reports: read `.ket/skills/review/SKILL.md`.
+- Task development, fast Q-ID creation, interim assumptions & answer verification: read `.ket/skills/development/SKILL.md`.
+- Provenance-backed knowledge authoring, writeback, staleness & task closure: read `.ket/skills/knowledge/SKILL.md`.
+- Root index and templates: `.ket/SKILL.md` and `.ket/templates/`.
 
 ### Standard CLI commands & rules
 

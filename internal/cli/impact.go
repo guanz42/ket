@@ -238,7 +238,7 @@ func (a *invocation) analyzeImpact(
 
 	changes, diffErr := repo.Changes(ctx, base, head, a.scanWorktree)
 	analysis := impactAnalysis{result: result, repoID: entry.ID, base: base, head: head, repo: repo, changes: changes}
-	complete := a.mapChanges(&analysis, p, entry, cfg, changes)
+	complete := a.mapChanges(&analysis, tree.Identity().Prefix, entry, cfg, changes)
 	if diffErr != nil {
 		a.problem(2, "KET_IMPACT_INCOMPLETE", "", fmt.Errorf("repository %q: %w", entry.ID, diffErr))
 		unknown := result["unknowns"].([]impactUnknown)
@@ -274,7 +274,7 @@ func (a *invocation) codeEndpoints(ctx context.Context, repo *gitlocal.Repositor
 	return base, head, baseErr == nil && headErr == nil
 }
 
-func (a *invocation) mapChanges(analysis *impactAnalysis, p *project, entry repository, cfg configuration, changes []gitlocal.Change) bool {
+func (a *invocation) mapChanges(analysis *impactAnalysis, knowledgePrefix string, entry repository, cfg configuration, changes []gitlocal.Change) bool {
 	files := map[string]*changedFile{}
 	mapped := map[string]bool{}
 	submodules := map[string]bool{}
@@ -325,7 +325,7 @@ func (a *invocation) mapChanges(analysis *impactAnalysis, p *project, entry repo
 	unmapped := []string{}
 	for _, name := range analysis.paths {
 		if !mapped[name] {
-			if isManagedKnowledgePath(p.prefix, entry, cfg, name) {
+			if isManagedKnowledgePath(knowledgePrefix, entry, cfg, name) {
 				knowledge[name] = true
 				knowledgeFiles = append(knowledgeFiles, name)
 			} else {
@@ -392,7 +392,7 @@ func isManagedKnowledgePath(prefix string, entry repository, cfg configuration, 
 	if slices.Contains(cfg.Knowledge.Entrypoints, rel) {
 		return true
 	}
-	return inside(rel, "knowledge/templates")
+	return inside(rel, templatesDir)
 }
 
 func finalizeChanges(files map[string]*changedFile, mapped, knowledge map[string]bool) []changedFile {

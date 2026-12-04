@@ -107,7 +107,7 @@ def build_knowledge_repo(root, ket, git, env, max_files, max_file_bytes, max_tot
     run(git, "init", "-q", "-b", "main")
     run(ket, "setup", "--yes", "--project-id", "scan-benchmark", "--json")
 
-    config_path = root / "ket.json"
+    config_path = root / ".ket" / "ket.json"
     cfg = json.loads(config_path.read_text())
     cfg["capabilities"] = [{"id": "points", "owners": ["@bench"]}]
     cfg["repositories"] = [
@@ -129,7 +129,7 @@ def build_knowledge_repo(root, ket, git, env, max_files, max_file_bytes, max_tot
     cfg["scan"] = scan_cfg
     config_path.write_text(json.dumps(cfg, indent=2) + "\n")
 
-    contracts_dir = root / "knowledge/contracts/data"
+    contracts_dir = root / ".ket" / "contracts/data"
     contracts_dir.mkdir(parents=True, exist_ok=True)
     meta = {
         "schema_version": 2,

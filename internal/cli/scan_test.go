@@ -81,7 +81,7 @@ WHERE delta > 0;
 	workerSHA = commit(t, workerDir, "worker v1")
 
 	// Configure knowledge repo with 3 repos: backend (bound), worker (bound), reporting (unbound).
-	editJSON(t, knowledgeRoot, configFile, func(c map[string]any) {
+	editJSON(t, filepath.Join(knowledgeRoot, defaultKnowledgeDir), configFile, func(c map[string]any) {
 		c["capabilities"] = []map[string]any{
 			{"id": "points", "owners": []string{"@alice"}},
 			{"id": "billing", "owners": []string{"@bob"}},
@@ -107,7 +107,7 @@ WHERE delta > 0;
 		}
 	})
 
-	const contractsDir = "knowledge/contracts/data"
+	const contractsDir = "contracts/data"
 	pointsMeta := map[string]any{
 		"schema_version":   2,
 		"contract_id":      "points_ledger",
@@ -198,7 +198,7 @@ func TestScanMultiRepoCoreClassificationsDiscrepanciesAndDeterminism(t *testing.
 	// Make uncommitted worktree changes in both code repos and knowledge repo: scan MUST ignore them and never mutate worktrees.
 	testgit.Write(t, backendDir, "internal/points/uncommitted.go", `const q = "DELETE FROM points_ledger"`)
 	testgit.Write(t, workerDir, "jobs/uncommitted.sql", "INSERT INTO billing_invoices VALUES (1);")
-	testgit.Write(t, root, "knowledge/contracts/data/uncommitted.md", "# Draft\n")
+	testgit.Write(t, root, ".ket/contracts/data/uncommitted.md", "# Draft\n")
 
 	r, raw1 := run(t, root, 0, "scan", "--json")
 	_, raw2 := run(t, root, 0, "scan", "--json")
@@ -362,14 +362,14 @@ const q = "UPDATE points_ledger SET delta = 0"
 	backendSHA2 := commit(t, backendDir, "backend v2")
 
 	// Add a second commit to knowledge removing billing_invoices contract.
-	editJSON(t, root, configFile, func(c map[string]any) {
+	editJSON(t, filepath.Join(root, defaultKnowledgeDir), configFile, func(c map[string]any) {
 		c["scan"].(map[string]any)["limits"] = map[string]any{
 			"max_files":       1000,
 			"max_file_bytes":  1048576,
 			"max_total_bytes": 16777216,
 		}
 	})
-	testgit.Run(t, root, "rm", "-q", "knowledge/contracts/data/billing_invoices.md", "knowledge/contracts/data/billing_invoices.meta.json")
+	testgit.Run(t, root, "rm", "-q", ".ket/contracts/data/billing_invoices.md", ".ket/contracts/data/billing_invoices.meta.json")
 	knowledgeSHA2 := commit(t, root, "remove billing contract")
 	_ = knowledgeSHA2
 
@@ -520,7 +520,7 @@ func TestScanLimitsEnforcementAndNoFalseWarningsOnIncompleteScope(t *testing.T) 
 		testgit.Write(t, workerDir, "jobs/huge.sql", strings.Repeat("-- pad\n", 100)+"INSERT INTO billing_invoices VALUES (1);\n")
 		commit(t, workerDir, "huge file")
 
-		editJSON(t, root, configFile, func(c map[string]any) {
+		editJSON(t, filepath.Join(root, defaultKnowledgeDir), configFile, func(c map[string]any) {
 			c["scan"].(map[string]any)["limits"] = map[string]any{
 				"max_files":       1000,
 				"max_file_bytes":  200,
@@ -555,7 +555,7 @@ func TestScanLimitsEnforcementAndNoFalseWarningsOnIncompleteScope(t *testing.T) 
 		}
 		commit(t, workerDir, "extra files")
 
-		editJSON(t, root, configFile, func(c map[string]any) {
+		editJSON(t, filepath.Join(root, defaultKnowledgeDir), configFile, func(c map[string]any) {
 			c["scan"].(map[string]any)["limits"] = map[string]any{
 				"max_files":       2,
 				"max_file_bytes":  1048576,
@@ -588,7 +588,7 @@ func TestScanLimitsEnforcementAndNoFalseWarningsOnIncompleteScope(t *testing.T) 
 		testgit.Write(t, workerDir, "jobs/b_file.txt", strings.Repeat("b", 150))
 		commit(t, workerDir, "two medium files")
 
-		editJSON(t, root, configFile, func(c map[string]any) {
+		editJSON(t, filepath.Join(root, defaultKnowledgeDir), configFile, func(c map[string]any) {
 			c["scan"].(map[string]any)["limits"] = map[string]any{
 				"max_files":       1000,
 				"max_file_bytes":  1000,

@@ -28,7 +28,7 @@ class ProtectedPRTest(unittest.TestCase):
         git(source, "config", "user.email", "test@ket.invalid")
         git(source, "config", "user.name", "KET fixture")
         subprocess.run([binary, "--root", str(source), "setup", "--yes"], check=True, capture_output=True)
-        config_file = source / "ket.json"
+        config_file = source / ".ket" / "ket.json"
         config = json.loads(config_file.read_text())
         config["policy"]["ci"] = {"declaration_required_paths": [{"repository": "main", "glob": "api/**"}]}
         config_file.write_text(json.dumps(config), encoding="utf-8")
@@ -113,6 +113,97 @@ class ProtectedPRTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "comparison changed"):
                 pr["base"]["sha"] = "a" * 40
                 protected_pr.main(binary, checked)
+
+    def test_migration_pr_from_root_base_to_dot_ket_head(self):
+        binary = os.environ["KET_TEST_BIN"]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source, origin, checked = (root / name for name in ("source", "origin.git", "protected-base"))
+            source.mkdir()
+            git = protected_pr.git
+            git(source, "init", "-q")
+            git(source, "config", "user.email", "test@ket.invalid")
+            git(source, "config", "user.name", "KET fixture")
+
+            # Old base commit uses root ket.json + knowledge/* layout.
+            (source / "ket.json").write_text(json.dumps({
+                "schema_version": 2,
+                "project": {"id": "migrate-pr"},
+                "knowledge": {
+                    "task_directory": "knowledge/iterations",
+                    "references_directory": "knowledge/references",
+                    "decisions_directory": "knowledge/decisions",
+                    "questions_directory": "knowledge/questions",
+                    "contracts_directory": "knowledge/contracts/data",
+                    "archive_directory": "knowledge/archive",
+                    "entrypoints": ["SKILL.md", "knowledge/SKILL.md", "development/SKILL.md", "review/SKILL.md"],
+                },
+                "repositories": [{"id": "main", "role": "service", "location": "self"}],
+                "impact_rules": [],
+                "policy": {"require_git_isolation": False, "legacy_paths": ["knowledge/archive/**"]},
+            }), encoding="utf-8")
+            for rel in ("SKILL.md", "knowledge/SKILL.md", "development/SKILL.md", "review/SKILL.md"):
+                path = source / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("# skill\n", encoding="utf-8")
+            git(source, "add", "-A")
+            git(source, "commit", "-qm", "old root layout base")
+            base = git(source, "rev-parse", "HEAD").decode().strip()
+            git(root, "clone", "-q", "--bare", str(source), str(origin))
+            git(root, "clone", "-q", str(origin), str(checked))
+
+            # PR head removes root layout and migrates cleanly into .ket/.
+            import shutil
+            for old in ("ket.json", "SKILL.md", "knowledge", "development", "review"):
+                p = source / old
+                if p.is_dir():
+                    shutil.rmtree(p)
+                elif p.exists():
+                    p.unlink()
+            subprocess.run([binary, "--root", str(source), "setup", "--yes", "--project-id", "migrate-pr"], check=True, capture_output=True)
+            git(source, "add", "-A")
+            git(source, "commit", "-qm", "migrate to .ket layout")
+            head = git(source, "rev-parse", "HEAD").decode().strip()
+            git(source, "push", "-q", str(origin), f"+{head}:refs/pull/8/head")
+
+            pr = {"number": 8, "state": "open", "user": {"login": "author"}, "base": {"sha": base}, "head": {"sha": head}}
+            event_path, summary_path = root / "event.json", root / "summary.md"
+            event_path.write_text(json.dumps({"pull_request": pr}), encoding="utf-8")
+            summary_path.write_text("", encoding="utf-8")
+
+            reviews = []
+
+            def api(endpoint, paginate=False):
+                if endpoint == "repos/test/ket/pulls/8":
+                    return pr
+                if endpoint == "repos/test/ket/pulls/8/reviews?per_page=100" and paginate:
+                    return [reviews]
+                if endpoint == "repos/test/ket/collaborators/reviewer/permission":
+                    return {"permission": "write"}
+                self.fail(f"unexpected API path {endpoint}")
+
+            env = {
+                "GH_TOKEN": "fixture", "GITHUB_REPOSITORY": "test/ket", "GITHUB_SERVER_URL": "https://github.com",
+                "GITHUB_EVENT_PATH": str(event_path), "GITHUB_STEP_SUMMARY": str(summary_path), "KET_REPOSITORY_ID": "main",
+            }
+            with patch.dict(os.environ, env), patch.object(protected_pr, "api", api):
+                # Validate runs cleanly across old root base -> new .ket head (no exit 2 / KET_GIT_REV_UNAVAILABLE)
+                # and emits a review marker for the unmapped migration files until an authorized reviewer approves.
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(protected_pr.main(binary, checked), 1)
+                pending = summary_path.read_text(encoding="utf-8")
+                self.assertNotIn("KET_GIT_REV_UNAVAILABLE", pending)
+                self.assertNotIn("KET_CONFIG_INVALID", pending)
+                marker_match = re.search(r"KET-REVIEW [0-9a-f]{64}", pending)
+                self.assertIsNotNone(marker_match, pending)
+
+                reviews.append({
+                    "user": {"type": "User", "login": "reviewer"}, "state": "APPROVED", "commit_id": head,
+                    "body": marker_match[0],
+                })
+                summary_path.write_text("", encoding="utf-8")
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(protected_pr.main(binary, checked), 0)
 
 
 if __name__ == "__main__":

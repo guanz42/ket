@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -25,9 +26,9 @@ func minimalConfigJSON() string {
   "schema_version": 2,
   "project": {"id": "minimal-config"},
   "knowledge": {
-    "task_directory": "knowledge/iterations",
-    "references_directory": "knowledge/references",
-    "decisions_directory": "knowledge/decisions"
+    "task_directory": "iterations",
+    "references_directory": "references",
+    "decisions_directory": "decisions"
   },
   "repositories": [
     {"id": "main", "role": "service", "location": "self"}
@@ -35,7 +36,7 @@ func minimalConfigJSON() string {
   "impact_rules": [],
   "policy": {
     "require_git_isolation": false,
-    "legacy_paths": ["knowledge/archive/**"]
+    "legacy_paths": ["archive/**"]
   }
 }`
 }
@@ -48,11 +49,11 @@ func TestDecodeConfigDefaultsAndScanOptions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("decode minimal config: %v", err)
 	}
-	if cfg.Knowledge.Questions != "knowledge/questions" {
-		t.Fatalf("default questions_directory = %q, want knowledge/questions", cfg.Knowledge.Questions)
+	if cfg.Knowledge.Questions != "questions" {
+		t.Fatalf("default questions_directory = %q, want questions", cfg.Knowledge.Questions)
 	}
-	if cfg.Knowledge.Contracts != "knowledge/contracts/data" {
-		t.Fatalf("default contracts_directory = %q, want knowledge/contracts/data", cfg.Knowledge.Contracts)
+	if cfg.Knowledge.Contracts != "contracts/data" {
+		t.Fatalf("default contracts_directory = %q, want contracts/data", cfg.Knowledge.Contracts)
 	}
 	if len(cfg.Capabilities) != 0 {
 		t.Fatalf("default capabilities = %+v, want empty", cfg.Capabilities)
@@ -70,9 +71,9 @@ func TestDecodeConfigDefaultsAndScanOptions(t *testing.T) {
   "schema_version": 2,
   "project": {"id": "v2-proj"},
   "knowledge": {
-    "task_directory": "knowledge/iterations",
-    "references_directory": "knowledge/references",
-    "decisions_directory": "knowledge/decisions",
+    "task_directory": "iterations",
+    "references_directory": "references",
+    "decisions_directory": "decisions",
     "questions_directory": "docs/questions",
     "contracts_directory": "docs/contracts"
   },
@@ -147,37 +148,37 @@ func TestDecodeConfigV2SemanticRejections(t *testing.T) {
 		{
 			name: "questions overlaps decisions",
 			edit: func(c map[string]any) {
-				c["knowledge"].(map[string]any)["questions_directory"] = "knowledge/decisions"
+				c["knowledge"].(map[string]any)["questions_directory"] = "decisions"
 			},
 		},
 		{
 			name: "contracts nested inside questions",
 			edit: func(c map[string]any) {
-				c["knowledge"].(map[string]any)["contracts_directory"] = "knowledge/questions/contracts"
+				c["knowledge"].(map[string]any)["contracts_directory"] = "questions/contracts"
 			},
 		},
 		{
 			name: "questions contains contracts",
 			edit: func(c map[string]any) {
-				c["knowledge"].(map[string]any)["questions_directory"] = "knowledge/contracts"
+				c["knowledge"].(map[string]any)["questions_directory"] = "contracts"
 			},
 		},
 		{
 			name: "case-insensitive directory overlap",
 			edit: func(c map[string]any) {
-				c["knowledge"].(map[string]any)["questions_directory"] = "knowledge/References"
+				c["knowledge"].(map[string]any)["questions_directory"] = "References"
 			},
 		},
 		{
 			name: "entrypoint overlaps default questions_directory",
 			edit: func(c map[string]any) {
-				c["knowledge"].(map[string]any)["entrypoints"] = []string{"SKILL.md", "knowledge/questions/README.md"}
+				c["knowledge"].(map[string]any)["entrypoints"] = []string{"SKILL.md", "questions/README.md"}
 			},
 		},
 		{
 			name: "entrypoint overlaps default contracts_directory",
 			edit: func(c map[string]any) {
-				c["knowledge"].(map[string]any)["entrypoints"] = []string{"SKILL.md", "knowledge/contracts/data/index.md"}
+				c["knowledge"].(map[string]any)["entrypoints"] = []string{"SKILL.md", "contracts/data/index.md"}
 			},
 		},
 		{
@@ -300,14 +301,15 @@ func TestDecodeConfigV2SemanticRejections(t *testing.T) {
 
 func TestV2ConfigCLIIntegrationAndIdempotentSetup(t *testing.T) {
 	root := testgit.Init(t, "sha1")
+	ket := filepath.Join(root, defaultKnowledgeDir)
 	run(t, root, 0, "setup", "--yes", "--project-id", "v2-demo", "--json")
 	run(t, root, 0, "task", "init", "v2-task", "--json")
 
 	// Add v2 config sections while keeping directories minimal.
-	editJSON(t, root, configFile, func(c map[string]any) {
+	editJSON(t, ket, configFile, func(c map[string]any) {
 		k := c["knowledge"].(map[string]any)
-		k["questions_directory"] = "knowledge/custom-questions"
-		k["contracts_directory"] = "knowledge/custom-contracts"
+		k["questions_directory"] = "custom-questions"
+		k["contracts_directory"] = "custom-contracts"
 		c["capabilities"] = []map[string]any{
 			{"id": "points", "owners": []string{"@alice"}, "description": "Points rules"},
 		}
@@ -323,7 +325,7 @@ func TestV2ConfigCLIIntegrationAndIdempotentSetup(t *testing.T) {
 		}
 		c["staleness"] = map[string]any{"enabled": false}
 	})
-	v2Saved := read(t, root, configFile)
+	v2Saved := read(t, ket, configFile)
 	commit(t, root, "commit v2 config")
 
 	// Validate, doctor, and context work cleanly when custom questions/contracts dirs are absent.
@@ -335,7 +337,7 @@ func TestV2ConfigCLIIntegrationAndIdempotentSetup(t *testing.T) {
 	// Repeating ket setup on an already-configured v2 project returns already_configured without modifying files.
 	r, _ = run(t, root, 0, "setup", "--yes", "--json")
 	resultField(t, r, "outcome", "already_configured")
-	if read(t, root, configFile) != v2Saved {
+	if read(t, ket, configFile) != v2Saved {
 		t.Fatal("setup modified existing v2 ket.json")
 	}
 	if dirty := testgit.Run(t, root, "status", "--porcelain"); dirty != "" {
@@ -343,7 +345,7 @@ func TestV2ConfigCLIIntegrationAndIdempotentSetup(t *testing.T) {
 	}
 
 	// Invalid v2 config (unregistered repo in scan.table_sources) fails validate with exit 2.
-	editJSON(t, root, configFile, func(c map[string]any) {
+	editJSON(t, ket, configFile, func(c map[string]any) {
 		c["scan"].(map[string]any)["table_sources"] = []map[string]any{
 			{"repository": "missing-repo", "globs": []string{"db/**/*.sql"}},
 		}

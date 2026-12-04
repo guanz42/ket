@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -15,7 +16,7 @@ func setupV2ContextRepo(t *testing.T) string {
 	root := testgit.Init(t, "sha1")
 	testgit.Run(t, root, "symbolic-ref", "HEAD", "refs/heads/main")
 	run(t, root, 0, "setup", "--yes", "--project-id", "v2-ctx")
-	editJSON(t, root, configFile, func(c map[string]any) {
+	editJSON(t, filepath.Join(root, defaultKnowledgeDir), configFile, func(c map[string]any) {
 		c["capabilities"] = []map[string]any{
 			{"id": "subscription", "owners": []string{"@alice", "@pm-lead"}, "description": "Subscription lifecycle"},
 			{"id": "billing", "owners": []string{"@carol"}, "description": "Billing calculations"},
@@ -42,8 +43,8 @@ func setupV2ContextRepo(t *testing.T) string {
 func TestV2ContextImmediateNewTaskAndWorktreeIsolation(t *testing.T) {
 	root := setupV2ContextRepo(t)
 
-	testgit.Write(t, root, "knowledge/references/subscription/rules.md", "# Subscription Rules\n\nCOMMITTED WRITTEN RULE BODY.\n")
-	testgit.Write(t, root, "knowledge/references/subscription/rules.meta.json", `{
+	testgit.Write(t, root, ".ket/references/subscription/rules.md", "# Subscription Rules\n\nCOMMITTED WRITTEN RULE BODY.\n")
+	testgit.Write(t, root, ".ket/references/subscription/rules.meta.json", `{
   "schema_version": 2,
   "document": "rules.md",
   "capability": "subscription",
@@ -58,14 +59,14 @@ func TestV2ContextImmediateNewTaskAndWorktreeIsolation(t *testing.T) {
 	run(t, root, 0, "task", "init", "new-task", "--owner", "@dev-one", "--json")
 	run(t, root, 0, "task", "init", "other-task", "--owner", "@dev-two", "--json")
 
-	editJSON(t, root, "knowledge/iterations/new-task/iteration.json", func(rec map[string]any) {
+	editJSON(t, root, ".ket/iterations/new-task/iteration.json", func(rec map[string]any) {
 		rec["related_capabilities"] = []string{"subscription"}
 	})
 	const draftBody = "# new-task\n\nNEW TASK DRAFT MARKER\n"
-	testgit.Write(t, root, "knowledge/iterations/new-task/00-index.md", draftBody)
-	testgit.Write(t, root, "knowledge/iterations/other-task/00-index.md", "# other-task\n\nOTHER TASK DRAFT MUST NOT LEAK\n")
+	testgit.Write(t, root, ".ket/iterations/new-task/00-index.md", draftBody)
+	testgit.Write(t, root, ".ket/iterations/other-task/00-index.md", "# other-task\n\nOTHER TASK DRAFT MUST NOT LEAK\n")
 	// Uncommitted edit to long-term knowledge must never leak into context.
-	testgit.Write(t, root, "knowledge/references/subscription/rules.md", "# Subscription Rules\n\nUNCOMMITTED RULE EDIT MUST NOT LEAK.\n")
+	testgit.Write(t, root, ".ket/references/subscription/rules.md", "# Subscription Rules\n\nUNCOMMITTED RULE EDIT MUST NOT LEAK.\n")
 
 	wantDraftHash := sha256.Sum256([]byte(draftBody))
 	wantDraftHex := hex.EncodeToString(wantDraftHash[:])
@@ -81,7 +82,7 @@ func TestV2ContextImmediateNewTaskAndWorktreeIsolation(t *testing.T) {
 		if strings.Contains(p, "other-task") {
 			t.Fatalf("other task leaked into items: %s", raw)
 		}
-		if p == "knowledge/iterations/new-task/00-index.md" && item["source_kind"] == "task_worktree" {
+		if p == "iterations/new-task/00-index.md" && item["source_kind"] == "task_worktree" {
 			foundDraft = true
 			if item["content_sha256"] != wantDraftHex {
 				t.Fatalf("draft sha256 = %v, want %s", item["content_sha256"], wantDraftHex)
@@ -130,9 +131,9 @@ func TestV2ContextImmediateNewTaskAndWorktreeIsolation(t *testing.T) {
 	}
 
 	// 4. Commit new-task (restoring rule), then edit new-task in worktree to verify fixed vs overlaid snapshot.
-	testgit.Write(t, root, "knowledge/references/subscription/rules.md", "# Subscription Rules\n\nCOMMITTED WRITTEN RULE BODY.\n")
+	testgit.Write(t, root, ".ket/references/subscription/rules.md", "# Subscription Rules\n\nCOMMITTED WRITTEN RULE BODY.\n")
 	taskSHA := commit(t, root, "commit new-task")
-	testgit.Write(t, root, "knowledge/iterations/new-task/00-index.md", "# new-task\n\nUPDATED WORKTREE DRAFT\n")
+	testgit.Write(t, root, ".ket/iterations/new-task/00-index.md", "# new-task\n\nUPDATED WORKTREE DRAFT\n")
 
 	_, mdFixed := run(t, root, 0, "context", "--task", "new-task", "--knowledge-rev", taskSHA, "--format", "markdown")
 	if !strings.Contains(mdFixed, "NEW TASK DRAFT MARKER") || strings.Contains(mdFixed, "UPDATED WORKTREE DRAFT") {
@@ -143,7 +144,7 @@ func TestV2ContextImmediateNewTaskAndWorktreeIsolation(t *testing.T) {
 	sawOverride := false
 	for _, it := range rOverlay.Result["items"].([]any) {
 		item := it.(map[string]any)
-		if item["path"] == "knowledge/iterations/new-task/00-index.md" && item["source_kind"] == "task_worktree" {
+		if item["path"] == "iterations/new-task/00-index.md" && item["source_kind"] == "task_worktree" {
 			if item["overrides_snapshot"] != true {
 				t.Fatalf("expected overrides_snapshot=true when overlaying committed task file, got %v", item["overrides_snapshot"])
 			}
@@ -159,8 +160,8 @@ func TestV2ContextKnowledgeEligibilityAndProvenance(t *testing.T) {
 	root := setupV2ContextRepo(t)
 
 	// Answered oral question used as recording source for oral_recorded rule and ADR.
-	testgit.Write(t, root, "knowledge/questions/Q-010.md", "# Q-010: Short-month renewal\n\nOral confirmation details.\n")
-	testgit.Write(t, root, "knowledge/questions/Q-010.meta.json", `{
+	testgit.Write(t, root, ".ket/questions/Q-010.md", "# Q-010: Short-month renewal\n\nOral confirmation details.\n")
+	testgit.Write(t, root, ".ket/questions/Q-010.meta.json", `{
   "schema_version": 2,
   "question_id": "Q-010",
   "document": "Q-010.md",
@@ -178,13 +179,13 @@ func TestV2ContextKnowledgeEligibilityAndProvenance(t *testing.T) {
     "trace_ref": "weekly-sync-2026-03-05"
   },
   "written_back_to": [
-    {"path": "knowledge/references/subscription/rules-oral.md"}
+    {"path": "references/subscription/rules-oral.md"}
   ]
 }`)
 
 	// 1. Written recorded rule -> authoritative.
-	testgit.Write(t, root, "knowledge/references/subscription/rules.md", "# Written Rule\n\nWRITTEN RECORDED BODY\n")
-	testgit.Write(t, root, "knowledge/references/subscription/rules.meta.json", `{
+	testgit.Write(t, root, ".ket/references/subscription/rules.md", "# Written Rule\n\nWRITTEN RECORDED BODY\n")
+	testgit.Write(t, root, ".ket/references/subscription/rules.meta.json", `{
   "schema_version": 2,
   "document": "rules.md",
   "capability": "subscription",
@@ -195,8 +196,8 @@ func TestV2ContextKnowledgeEligibilityAndProvenance(t *testing.T) {
 }`)
 
 	// 2. Oral recorded rule -> authoritative with recording source.
-	testgit.Write(t, root, "knowledge/references/subscription/rules-oral.md", "# Oral Rule\n\nORAL RECORDED BODY\n")
-	testgit.Write(t, root, "knowledge/references/subscription/rules-oral.meta.json", `{
+	testgit.Write(t, root, ".ket/references/subscription/rules-oral.md", "# Oral Rule\n\nORAL RECORDED BODY\n")
+	testgit.Write(t, root, ".ket/references/subscription/rules-oral.meta.json", `{
   "schema_version": 2,
   "document": "rules-oral.md",
   "capability": "subscription",
@@ -207,8 +208,8 @@ func TestV2ContextKnowledgeEligibilityAndProvenance(t *testing.T) {
 }`)
 
 	// 3. Draft written rule -> candidate.
-	testgit.Write(t, root, "knowledge/references/subscription/rules-draft.md", "# Draft Rule\n\nDRAFT CANDIDATE BODY\n")
-	testgit.Write(t, root, "knowledge/references/subscription/rules-draft.meta.json", `{
+	testgit.Write(t, root, ".ket/references/subscription/rules-draft.md", "# Draft Rule\n\nDRAFT CANDIDATE BODY\n")
+	testgit.Write(t, root, ".ket/references/subscription/rules-draft.meta.json", `{
   "schema_version": 2,
   "document": "rules-draft.md",
   "capability": "subscription",
@@ -218,8 +219,8 @@ func TestV2ContextKnowledgeEligibilityAndProvenance(t *testing.T) {
 }`)
 
 	// 4. Code-derived rule -> candidate.
-	testgit.Write(t, root, "knowledge/references/subscription/rules-code.md", "# Code Derived\n\nCODE DERIVED CANDIDATE BODY\n")
-	testgit.Write(t, root, "knowledge/references/subscription/rules-code.meta.json", `{
+	testgit.Write(t, root, ".ket/references/subscription/rules-code.md", "# Code Derived\n\nCODE DERIVED CANDIDATE BODY\n")
+	testgit.Write(t, root, ".ket/references/subscription/rules-code.meta.json", `{
   "schema_version": 2,
   "document": "rules-code.md",
   "capability": "subscription",
@@ -230,8 +231,8 @@ func TestV2ContextKnowledgeEligibilityAndProvenance(t *testing.T) {
 }`)
 
 	// 5. AI-draft rule -> candidate.
-	testgit.Write(t, root, "knowledge/references/subscription/rules-ai.md", "# AI Draft\n\nAI DRAFT CANDIDATE BODY\n")
-	testgit.Write(t, root, "knowledge/references/subscription/rules-ai.meta.json", `{
+	testgit.Write(t, root, ".ket/references/subscription/rules-ai.md", "# AI Draft\n\nAI DRAFT CANDIDATE BODY\n")
+	testgit.Write(t, root, ".ket/references/subscription/rules-ai.meta.json", `{
   "schema_version": 2,
   "document": "rules-ai.md",
   "capability": "subscription",
@@ -241,8 +242,8 @@ func TestV2ContextKnowledgeEligibilityAndProvenance(t *testing.T) {
 }`)
 
 	// 6. Recorded data contract -> authoritative; draft contract -> candidate.
-	testgit.Write(t, root, "knowledge/contracts/data/c-sub.md", "# Subscription Contract\n\nRECORDED CONTRACT BODY\n")
-	testgit.Write(t, root, "knowledge/contracts/data/c-sub.meta.json", `{
+	testgit.Write(t, root, ".ket/contracts/data/c-sub.md", "# Subscription Contract\n\nRECORDED CONTRACT BODY\n")
+	testgit.Write(t, root, ".ket/contracts/data/c-sub.meta.json", `{
   "schema_version": 2,
   "contract_id": "c-sub",
   "document": "c-sub.md",
@@ -257,8 +258,8 @@ func TestV2ContextKnowledgeEligibilityAndProvenance(t *testing.T) {
   "capabilities": ["subscription"],
   "change_rules": "Notify @dba before altering columns"
 }`)
-	testgit.Write(t, root, "knowledge/contracts/data/c-draft.md", "# Draft Contract\n\nDRAFT CONTRACT CANDIDATE BODY\n")
-	testgit.Write(t, root, "knowledge/contracts/data/c-draft.meta.json", `{
+	testgit.Write(t, root, ".ket/contracts/data/c-draft.md", "# Draft Contract\n\nDRAFT CONTRACT CANDIDATE BODY\n")
+	testgit.Write(t, root, ".ket/contracts/data/c-draft.meta.json", `{
   "schema_version": 2,
   "contract_id": "c-draft",
   "document": "c-draft.md",
@@ -275,8 +276,8 @@ func TestV2ContextKnowledgeEligibilityAndProvenance(t *testing.T) {
 }`)
 
 	// 7. Accepted oral product ADR -> authoritative with recording source.
-	testgit.Write(t, root, "knowledge/decisions/ADR-010.md", "# ADR-010\n\nORAL ACCEPTED ADR BODY\n")
-	testgit.Write(t, root, "knowledge/decisions/ADR-010.meta.json", `{
+	testgit.Write(t, root, ".ket/decisions/ADR-010.md", "# ADR-010\n\nORAL ACCEPTED ADR BODY\n")
+	testgit.Write(t, root, ".ket/decisions/ADR-010.meta.json", `{
   "schema_version": 2,
   "decision_id": "ADR-010",
   "document": "ADR-010.md",
@@ -291,7 +292,7 @@ func TestV2ContextKnowledgeEligibilityAndProvenance(t *testing.T) {
 }`)
 
 	run(t, root, 0, "task", "init", "check-prov", "--json")
-	editJSON(t, root, "knowledge/iterations/check-prov/iteration.json", func(rec map[string]any) {
+	editJSON(t, root, ".ket/iterations/check-prov/iteration.json", func(rec map[string]any) {
 		rec["related_capabilities"] = []string{"subscription"}
 	})
 	commit(t, root, "mixed v2 knowledge")
@@ -305,14 +306,14 @@ func TestV2ContextKnowledgeEligibilityAndProvenance(t *testing.T) {
 	}
 
 	wantElig := map[string]string{
-		"knowledge/references/subscription/rules.md":       "AUTHORITATIVE",
-		"knowledge/references/subscription/rules-oral.md":  "AUTHORITATIVE",
-		"knowledge/contracts/data/c-sub.md":                "AUTHORITATIVE",
-		"knowledge/decisions/ADR-010.md":                   "AUTHORITATIVE",
-		"knowledge/references/subscription/rules-draft.md": "CANDIDATE",
-		"knowledge/references/subscription/rules-code.md":  "CANDIDATE",
-		"knowledge/references/subscription/rules-ai.md":    "CANDIDATE",
-		"knowledge/contracts/data/c-draft.md":              "CANDIDATE",
+		"references/subscription/rules.md":       "AUTHORITATIVE",
+		"references/subscription/rules-oral.md":  "AUTHORITATIVE",
+		"contracts/data/c-sub.md":                "AUTHORITATIVE",
+		"decisions/ADR-010.md":                   "AUTHORITATIVE",
+		"references/subscription/rules-draft.md": "CANDIDATE",
+		"references/subscription/rules-code.md":  "CANDIDATE",
+		"references/subscription/rules-ai.md":    "CANDIDATE",
+		"contracts/data/c-draft.md":              "CANDIDATE",
 	}
 	for p, want := range wantElig {
 		item, ok := byPath[p]
@@ -324,11 +325,11 @@ func TestV2ContextKnowledgeEligibilityAndProvenance(t *testing.T) {
 		}
 	}
 	// Verify recording_source is populated for oral_recorded rule and ADR.
-	oralRule := byPath["knowledge/references/subscription/rules-oral.md"]
+	oralRule := byPath["references/subscription/rules-oral.md"]
 	if rec, _ := oralRule["recording_source"].(string); !strings.Contains(rec, "@pm-dana") || !strings.Contains(rec, "Q-010") {
 		t.Fatalf("oral_recorded rule missing recording_source details: %+v", oralRule)
 	}
-	oralADR := byPath["knowledge/decisions/ADR-010.md"]
+	oralADR := byPath["decisions/ADR-010.md"]
 	if rec, _ := oralADR["recording_source"].(string); !strings.Contains(rec, "@pm-dana") || !strings.Contains(rec, "Q-010") {
 		t.Fatalf("oral_recorded ADR missing recording_source details: %+v", oralADR)
 	}
@@ -342,10 +343,10 @@ func TestV2ContextKnowledgeEligibilityAndProvenance(t *testing.T) {
 		"ORAL ACCEPTED ADR BODY",
 		"oral_recorded",
 		"@pm-dana",
-		"knowledge/references/subscription/rules-draft.md",
-		"knowledge/references/subscription/rules-code.md",
-		"knowledge/references/subscription/rules-ai.md",
-		"knowledge/contracts/data/c-draft.md",
+		"references/subscription/rules-draft.md",
+		"references/subscription/rules-code.md",
+		"references/subscription/rules-ai.md",
+		"contracts/data/c-draft.md",
 		"code_derived",
 		"ai_draft",
 	} {
@@ -385,8 +386,8 @@ func TestV2ContextFirstScreenSummaryQuestionsContractsAndLimited(t *testing.T) {
 	root := setupV2ContextRepo(t)
 
 	// Capability rule with an open scenario pointing to Q-001 (tests deduplication across task + capability + rule).
-	testgit.Write(t, root, "knowledge/references/subscription/rules.md", "# Subscription Rules\n\nCore renewal logic.\n")
-	testgit.Write(t, root, "knowledge/references/subscription/rules.meta.json", `{
+	testgit.Write(t, root, ".ket/references/subscription/rules.md", "# Subscription Rules\n\nCore renewal logic.\n")
+	testgit.Write(t, root, ".ket/references/subscription/rules.meta.json", `{
   "schema_version": 2,
   "document": "rules.md",
   "capability": "subscription",
@@ -399,8 +400,8 @@ func TestV2ContextFirstScreenSummaryQuestionsContractsAndLimited(t *testing.T) {
     {"id": "ios-short-month", "status": "open", "when": {"channel": "ios"}, "question_id": "Q-001"}
   ]
 }`)
-	testgit.Write(t, root, "knowledge/references/subscription/rules-ai.md", "# AI Candidate\n\nSuggested edge case.\n")
-	testgit.Write(t, root, "knowledge/references/subscription/rules-ai.meta.json", `{
+	testgit.Write(t, root, ".ket/references/subscription/rules-ai.md", "# AI Candidate\n\nSuggested edge case.\n")
+	testgit.Write(t, root, ".ket/references/subscription/rules-ai.meta.json", `{
   "schema_version": 2,
   "document": "rules-ai.md",
   "capability": "subscription",
@@ -410,8 +411,8 @@ func TestV2ContextFirstScreenSummaryQuestionsContractsAndLimited(t *testing.T) {
 }`)
 
 	// Data contract with two tables and cross-repo reader.
-	testgit.Write(t, root, "knowledge/contracts/data/c-subscription.md", "# Subscription Tables\n\nSchema semantics.\n")
-	testgit.Write(t, root, "knowledge/contracts/data/c-subscription.meta.json", `{
+	testgit.Write(t, root, ".ket/contracts/data/c-subscription.md", "# Subscription Tables\n\nSchema semantics.\n")
+	testgit.Write(t, root, ".ket/contracts/data/c-subscription.meta.json", `{
   "schema_version": 2,
   "contract_id": "c-subscription",
   "document": "c-subscription.md",
@@ -431,8 +432,8 @@ func TestV2ContextFirstScreenSummaryQuestionsContractsAndLimited(t *testing.T) {
 }`)
 
 	// Q-001: open, directly linked by t-direct AND in capability subscription AND referenced by rule scenario.
-	testgit.Write(t, root, "knowledge/questions/Q-001.md", "# Q-001: Short month renewal\n\nNeeds product confirmation.\n")
-	testgit.Write(t, root, "knowledge/questions/Q-001.meta.json", `{
+	testgit.Write(t, root, ".ket/questions/Q-001.md", "# Q-001: Short month renewal\n\nNeeds product confirmation.\n")
+	testgit.Write(t, root, ".ket/questions/Q-001.meta.json", `{
   "schema_version": 2,
   "question_id": "Q-001",
   "document": "Q-001.md",
@@ -448,8 +449,8 @@ func TestV2ContextFirstScreenSummaryQuestionsContractsAndLimited(t *testing.T) {
 }`)
 
 	// Q-002: open, linked only via capability subscription (not direct task link).
-	testgit.Write(t, root, "knowledge/questions/Q-002.md", "# Q-002: Grace period timezone\n\nNeeds confirmation.\n")
-	testgit.Write(t, root, "knowledge/questions/Q-002.meta.json", `{
+	testgit.Write(t, root, ".ket/questions/Q-002.md", "# Q-002: Grace period timezone\n\nNeeds confirmation.\n")
+	testgit.Write(t, root, ".ket/questions/Q-002.meta.json", `{
   "schema_version": 2,
   "question_id": "Q-002",
   "document": "Q-002.md",
@@ -462,8 +463,8 @@ func TestV2ContextFirstScreenSummaryQuestionsContractsAndLimited(t *testing.T) {
 }`)
 
 	// Q-003: answered, pending writeback (oral).
-	testgit.Write(t, root, "knowledge/questions/Q-003.md", "# Q-003: Leap year renewal\n\nAnswered orally.\n")
-	testgit.Write(t, root, "knowledge/questions/Q-003.meta.json", `{
+	testgit.Write(t, root, ".ket/questions/Q-003.md", "# Q-003: Leap year renewal\n\nAnswered orally.\n")
+	testgit.Write(t, root, ".ket/questions/Q-003.meta.json", `{
   "schema_version": 2,
   "question_id": "Q-003",
   "document": "Q-003.md",
@@ -483,8 +484,8 @@ func TestV2ContextFirstScreenSummaryQuestionsContractsAndLimited(t *testing.T) {
 }`)
 
 	// Q-004: answered AND already written back (must NOT show as pending writeback).
-	testgit.Write(t, root, "knowledge/questions/Q-004.md", "# Q-004: Already written back\n")
-	testgit.Write(t, root, "knowledge/questions/Q-004.meta.json", `{
+	testgit.Write(t, root, ".ket/questions/Q-004.md", "# Q-004: Already written back\n")
+	testgit.Write(t, root, ".ket/questions/Q-004.meta.json", `{
   "schema_version": 2,
   "question_id": "Q-004",
   "document": "Q-004.md",
@@ -501,18 +502,18 @@ func TestV2ContextFirstScreenSummaryQuestionsContractsAndLimited(t *testing.T) {
     "recorded_by": "@alice",
     "trace_ref": "chat#42"
   },
-  "written_back_to": [{"path": "knowledge/references/subscription/rules.md"}]
+  "written_back_to": [{"path": "references/subscription/rules.md"}]
 }`)
 
 	// Tasks: direct open link, indirect only, and unmapped.
 	run(t, root, 0, "task", "init", "t-direct", "--owner", "@dev-owner", "--json")
-	editJSON(t, root, "knowledge/iterations/t-direct/iteration.json", func(rec map[string]any) {
+	editJSON(t, root, ".ket/iterations/t-direct/iteration.json", func(rec map[string]any) {
 		rec["related_capabilities"] = []string{"subscription"}
 		rec["related_contracts"] = []string{"c-subscription"}
 		rec["related_questions"] = []string{"Q-001"}
 	})
 	run(t, root, 0, "task", "init", "t-indirect", "--json")
-	editJSON(t, root, "knowledge/iterations/t-indirect/iteration.json", func(rec map[string]any) {
+	editJSON(t, root, ".ket/iterations/t-indirect/iteration.json", func(rec map[string]any) {
 		rec["related_capabilities"] = []string{"subscription"}
 	})
 	run(t, root, 0, "task", "init", "t-unmapped", "--json")
@@ -614,8 +615,8 @@ func TestV2ContextDeterminismAndMarkdownBudget(t *testing.T) {
 	root := setupV2ContextRepo(t)
 
 	// Two large recorded rules that together exceed contextBodySize (256 KiB).
-	testgit.Write(t, root, "knowledge/references/subscription/rules-a.md", "FIRST RULE WHOLE BODY\n"+strings.Repeat("a", 160<<10)+"\n")
-	testgit.Write(t, root, "knowledge/references/subscription/rules-a.meta.json", `{
+	testgit.Write(t, root, ".ket/references/subscription/rules-a.md", "FIRST RULE WHOLE BODY\n"+strings.Repeat("a", 160<<10)+"\n")
+	testgit.Write(t, root, ".ket/references/subscription/rules-a.meta.json", `{
   "schema_version": 2,
   "document": "rules-a.md",
   "capability": "subscription",
@@ -624,8 +625,8 @@ func TestV2ContextDeterminismAndMarkdownBudget(t *testing.T) {
   "provenance": "written",
   "sources": [{"type": "doc", "ref": "DOC-A"}]
 }`)
-	testgit.Write(t, root, "knowledge/references/subscription/rules-b.md", "SECOND RULE WHOLE BODY\n"+strings.Repeat("b", 160<<10)+"\n")
-	testgit.Write(t, root, "knowledge/references/subscription/rules-b.meta.json", `{
+	testgit.Write(t, root, ".ket/references/subscription/rules-b.md", "SECOND RULE WHOLE BODY\n"+strings.Repeat("b", 160<<10)+"\n")
+	testgit.Write(t, root, ".ket/references/subscription/rules-b.meta.json", `{
   "schema_version": 2,
   "document": "rules-b.md",
   "capability": "subscription",
@@ -635,7 +636,7 @@ func TestV2ContextDeterminismAndMarkdownBudget(t *testing.T) {
   "sources": [{"type": "doc", "ref": "DOC-B"}]
 }`)
 	run(t, root, 0, "task", "init", "budget-task", "--json")
-	editJSON(t, root, "knowledge/iterations/budget-task/iteration.json", func(rec map[string]any) {
+	editJSON(t, root, ".ket/iterations/budget-task/iteration.json", func(rec map[string]any) {
 		rec["related_capabilities"] = []string{"subscription"}
 	})
 	sha := commit(t, root, "large v2 rules for budget test")
@@ -670,8 +671,8 @@ func TestV2ContextDecisionProvenanceGuard(t *testing.T) {
 	root := setupV2ContextRepo(t)
 
 	// 1. Accepted oral product ADR with no answered source stays a candidate.
-	testgit.Write(t, root, "knowledge/decisions/ADR-001.md", "# ADR-001 Product No Prov\n")
-	testgit.Write(t, root, "knowledge/decisions/ADR-001.meta.json", `{
+	testgit.Write(t, root, ".ket/decisions/ADR-001.md", "# ADR-001 Product No Prov\n")
+	testgit.Write(t, root, ".ket/decisions/ADR-001.meta.json", `{
   "schema_version": 2, "decision_id": "ADR-001", "document": "ADR-001.md",
   "status": "accepted", "decision_kind": "product", "provenance": "oral_recorded",
   "capabilities": ["subscription"], "contracts": [],
@@ -679,8 +680,8 @@ func TestV2ContextDecisionProvenanceGuard(t *testing.T) {
 }`)
 
 	// 2. Accepted technical ADR with ai_draft provenance -> must stay CANDIDATE .
-	testgit.Write(t, root, "knowledge/decisions/ADR-002.md", "# ADR-002 AI Draft\n")
-	testgit.Write(t, root, "knowledge/decisions/ADR-002.meta.json", `{
+	testgit.Write(t, root, ".ket/decisions/ADR-002.md", "# ADR-002 AI Draft\n")
+	testgit.Write(t, root, ".ket/decisions/ADR-002.meta.json", `{
   "schema_version": 2, "decision_id": "ADR-002", "document": "ADR-002.md",
   "status": "accepted", "decision_kind": "technical", "provenance": "ai_draft",
   "capabilities": ["subscription"], "contracts": [],
@@ -688,8 +689,8 @@ func TestV2ContextDecisionProvenanceGuard(t *testing.T) {
 }`)
 
 	// 3. Accepted technical ADR with code_derived provenance -> must stay CANDIDATE .
-	testgit.Write(t, root, "knowledge/decisions/ADR-003.md", "# ADR-003 Code Derived\n")
-	testgit.Write(t, root, "knowledge/decisions/ADR-003.meta.json", `{
+	testgit.Write(t, root, ".ket/decisions/ADR-003.md", "# ADR-003 Code Derived\n")
+	testgit.Write(t, root, ".ket/decisions/ADR-003.meta.json", `{
   "schema_version": 2, "decision_id": "ADR-003", "document": "ADR-003.md",
   "status": "accepted", "decision_kind": "technical", "provenance": "code_derived",
   "capabilities": ["subscription"], "contracts": [],
@@ -697,8 +698,8 @@ func TestV2ContextDecisionProvenanceGuard(t *testing.T) {
 }`)
 
 	// 4. Accepted written technical ADR is authoritative.
-	testgit.Write(t, root, "knowledge/decisions/ADR-004.md", "# ADR-004 Written Technical\n")
-	testgit.Write(t, root, "knowledge/decisions/ADR-004.meta.json", `{
+	testgit.Write(t, root, ".ket/decisions/ADR-004.md", "# ADR-004 Written Technical\n")
+	testgit.Write(t, root, ".ket/decisions/ADR-004.meta.json", `{
   "schema_version": 2, "decision_id": "ADR-004", "document": "ADR-004.md",
   "status": "accepted", "decision_kind": "technical", "provenance": "written",
   "capabilities": ["subscription"], "contracts": [],
@@ -706,7 +707,7 @@ func TestV2ContextDecisionProvenanceGuard(t *testing.T) {
 }`)
 
 	run(t, root, 0, "task", "init", "adr-prov-task", "--json")
-	editJSON(t, root, "knowledge/iterations/adr-prov-task/iteration.json", func(rec map[string]any) {
+	editJSON(t, root, ".ket/iterations/adr-prov-task/iteration.json", func(rec map[string]any) {
 		rec["related_capabilities"] = []string{"subscription"}
 	})
 	sha := commit(t, root, "adrs for provenance guard")
@@ -720,15 +721,15 @@ func TestV2ContextDecisionProvenanceGuard(t *testing.T) {
 			byPath[it["path"].(string)] = it["eligibility"].(string)
 		}
 		for _, cand := range []string{
-			"knowledge/decisions/ADR-001.md",
-			"knowledge/decisions/ADR-002.md",
-			"knowledge/decisions/ADR-003.md",
+			"decisions/ADR-001.md",
+			"decisions/ADR-002.md",
+			"decisions/ADR-003.md",
 		} {
 			if got := byPath[cand]; got != "CANDIDATE" {
 				t.Fatalf("%s: %s eligibility = %q, want CANDIDATE", label, cand, got)
 			}
 		}
-		if got := byPath["knowledge/decisions/ADR-004.md"]; got != "AUTHORITATIVE" {
+		if got := byPath["decisions/ADR-004.md"]; got != "AUTHORITATIVE" {
 			t.Fatalf("%s: ADR-004 eligibility = %q, want AUTHORITATIVE", label, got)
 		}
 	}
@@ -740,22 +741,22 @@ func TestV2ContextManyUnrelatedMetaFilesDoNotExhaustDocumentBudget(t *testing.T)
 	root := setupV2ContextRepo(t)
 
 	// Target capability objects that our single-capability task should load cleanly.
-	testgit.Write(t, root, "knowledge/references/subscription/rules.md", "# Subscription Rules\n\nTARGET RULE BODY\n")
-	testgit.Write(t, root, "knowledge/references/subscription/rules.meta.json", `{
+	testgit.Write(t, root, ".ket/references/subscription/rules.md", "# Subscription Rules\n\nTARGET RULE BODY\n")
+	testgit.Write(t, root, ".ket/references/subscription/rules.meta.json", `{
   "schema_version": 2, "document": "rules.md", "capability": "subscription",
   "owners": ["@alice"], "status": "recorded", "provenance": "written",
   "sources": [{"type": "doc", "ref": "PRD-1"}]
 }`)
-	testgit.Write(t, root, "knowledge/contracts/data/sub_ledger.md", "# Sub Ledger\n\nTARGET CONTRACT BODY\n")
-	testgit.Write(t, root, "knowledge/contracts/data/sub_ledger.meta.json", `{
+	testgit.Write(t, root, ".ket/contracts/data/sub_ledger.md", "# Sub Ledger\n\nTARGET CONTRACT BODY\n")
+	testgit.Write(t, root, ".ket/contracts/data/sub_ledger.meta.json", `{
   "schema_version": 2, "contract_id": "sub_ledger", "document": "sub_ledger.md",
   "kind": "data_table", "status": "recorded", "provenance": "written",
   "tables": [{"name": "sub_ledger"}], "owner_repository": "main",
   "owners": ["@alice"], "declared_writers": [], "declared_readers": [],
   "capabilities": ["subscription"], "change_rules": "Additive only."
 }`)
-	testgit.Write(t, root, "knowledge/questions/Q-900.md", "# Q-900\n\nTARGET QUESTION BODY\n")
-	testgit.Write(t, root, "knowledge/questions/Q-900.meta.json", `{
+	testgit.Write(t, root, ".ket/questions/Q-900.md", "# Q-900\n\nTARGET QUESTION BODY\n")
+	testgit.Write(t, root, ".ket/questions/Q-900.meta.json", `{
   "schema_version": 2, "question_id": "Q-900", "document": "Q-900.md",
   "capability": "subscription", "status": "open",
   "raised_by": "@alice", "raised_on": "2026-03-01", "owner": "@alice"
@@ -764,8 +765,8 @@ func TestV2ContextManyUnrelatedMetaFilesDoNotExhaustDocumentBudget(t *testing.T)
 	// Populate >260 unrelated .meta.json files across rules, contracts, and questions.
 	for i := 1; i <= 100; i++ {
 		capID := fmt.Sprintf("other-cap-%03d", i)
-		testgit.Write(t, root, fmt.Sprintf("knowledge/references/%s/rules.md", capID), "# Rule\n")
-		testgit.Write(t, root, fmt.Sprintf("knowledge/references/%s/rules.meta.json", capID), fmt.Sprintf(`{
+		testgit.Write(t, root, fmt.Sprintf(".ket/references/%s/rules.md", capID), "# Rule\n")
+		testgit.Write(t, root, fmt.Sprintf(".ket/references/%s/rules.meta.json", capID), fmt.Sprintf(`{
   "schema_version": 2, "document": "rules.md", "capability": %q,
   "owners": ["@bob"], "status": "recorded", "provenance": "written",
   "sources": [{"type": "doc", "ref": "DOC-%d"}]
@@ -773,8 +774,8 @@ func TestV2ContextManyUnrelatedMetaFilesDoNotExhaustDocumentBudget(t *testing.T)
 	}
 	for i := 1; i <= 100; i++ {
 		cid := fmt.Sprintf("other_contract_%03d", i)
-		testgit.Write(t, root, fmt.Sprintf("knowledge/contracts/data/%s.md", cid), "# Contract\n")
-		testgit.Write(t, root, fmt.Sprintf("knowledge/contracts/data/%s.meta.json", cid), fmt.Sprintf(`{
+		testgit.Write(t, root, fmt.Sprintf(".ket/contracts/data/%s.md", cid), "# Contract\n")
+		testgit.Write(t, root, fmt.Sprintf(".ket/contracts/data/%s.meta.json", cid), fmt.Sprintf(`{
   "schema_version": 2, "contract_id": %q, "document": "%s.md",
   "kind": "data_table", "status": "recorded", "provenance": "written",
   "tables": [{"name": %q}], "owner_repository": "main",
@@ -784,8 +785,8 @@ func TestV2ContextManyUnrelatedMetaFilesDoNotExhaustDocumentBudget(t *testing.T)
 	}
 	for i := 1; i <= 70; i++ {
 		qid := fmt.Sprintf("Q-%03d", i)
-		testgit.Write(t, root, fmt.Sprintf("knowledge/questions/%s.md", qid), "# Question\n")
-		testgit.Write(t, root, fmt.Sprintf("knowledge/questions/%s.meta.json", qid), fmt.Sprintf(`{
+		testgit.Write(t, root, fmt.Sprintf(".ket/questions/%s.md", qid), "# Question\n")
+		testgit.Write(t, root, fmt.Sprintf(".ket/questions/%s.meta.json", qid), fmt.Sprintf(`{
   "schema_version": 2, "question_id": %q, "document": "%s.md",
   "capability": "billing", "status": "open",
   "raised_by": "@bob", "raised_on": "2026-03-01", "owner": "@bob"
@@ -793,7 +794,7 @@ func TestV2ContextManyUnrelatedMetaFilesDoNotExhaustDocumentBudget(t *testing.T)
 	}
 
 	run(t, root, 0, "task", "init", "single-cap-task", "--json")
-	editJSON(t, root, "knowledge/iterations/single-cap-task/iteration.json", func(rec map[string]any) {
+	editJSON(t, root, ".ket/iterations/single-cap-task/iteration.json", func(rec map[string]any) {
 		rec["related_capabilities"] = []string{"subscription"}
 	})
 	sha := commit(t, root, "270 unrelated meta files plus target subscription objects")
@@ -811,9 +812,9 @@ func TestV2ContextManyUnrelatedMetaFilesDoNotExhaustDocumentBudget(t *testing.T)
 		paths[raw.(map[string]any)["path"].(string)] = true
 	}
 	for _, want := range []string{
-		"knowledge/references/subscription/rules.md",
-		"knowledge/contracts/data/sub_ledger.md",
-		"knowledge/questions/Q-900.md",
+		"references/subscription/rules.md",
+		"contracts/data/sub_ledger.md",
+		"questions/Q-900.md",
 	} {
 		if !paths[want] {
 			t.Fatalf("missing expected target item %q in %+v", want, paths)
@@ -824,8 +825,8 @@ func TestV2ContextManyUnrelatedMetaFilesDoNotExhaustDocumentBudget(t *testing.T)
 func TestV2ContextWorktreeNewAndModifiedQuestions(t *testing.T) {
 	root := setupV2ContextRepo(t)
 
-	testgit.Write(t, root, "knowledge/references/subscription/rules.md", "# Subscription Rules\n\nCOMMITTED RULE BODY.\n")
-	testgit.Write(t, root, "knowledge/references/subscription/rules.meta.json", `{
+	testgit.Write(t, root, ".ket/references/subscription/rules.md", "# Subscription Rules\n\nCOMMITTED RULE BODY.\n")
+	testgit.Write(t, root, ".ket/references/subscription/rules.meta.json", `{
   "schema_version": 2,
   "document": "rules.md",
   "capability": "subscription",
@@ -839,8 +840,8 @@ func TestV2ContextWorktreeNewAndModifiedQuestions(t *testing.T) {
   ]
 }`)
 	// Q-001 starts open in HEAD; later answered in worktree.
-	testgit.Write(t, root, "knowledge/questions/Q-001.md", "# Q-001\n\nCOMMITTED OPEN Q-001 BODY.\n")
-	testgit.Write(t, root, "knowledge/questions/Q-001.meta.json", `{
+	testgit.Write(t, root, ".ket/questions/Q-001.md", "# Q-001\n\nCOMMITTED OPEN Q-001 BODY.\n")
+	testgit.Write(t, root, ".ket/questions/Q-001.meta.json", `{
   "schema_version": 2,
   "question_id": "Q-001",
   "document": "Q-001.md",
@@ -852,8 +853,8 @@ func TestV2ContextWorktreeNewAndModifiedQuestions(t *testing.T) {
   "due": "2026-04-15"
 }`)
 	// Q-002 starts open in HEAD and stays untouched in worktree.
-	testgit.Write(t, root, "knowledge/questions/Q-002.md", "# Q-002\n\nCOMMITTED UNTOUCHED Q-002 BODY.\n")
-	testgit.Write(t, root, "knowledge/questions/Q-002.meta.json", `{
+	testgit.Write(t, root, ".ket/questions/Q-002.md", "# Q-002\n\nCOMMITTED UNTOUCHED Q-002 BODY.\n")
+	testgit.Write(t, root, ".ket/questions/Q-002.meta.json", `{
   "schema_version": 2,
   "question_id": "Q-002",
   "document": "Q-002.md",
@@ -865,8 +866,8 @@ func TestV2ContextWorktreeNewAndModifiedQuestions(t *testing.T) {
   "due": "2026-04-20"
 }`)
 	// Oral product ADR citing Q-001 with no review_evidence: must stay CANDIDATE in HEAD even after Q-001 is answered only in worktree.
-	testgit.Write(t, root, "knowledge/decisions/ADR-020.md", "# ADR-020\n\nORAL PRODUCT ADR BODY.\n")
-	testgit.Write(t, root, "knowledge/decisions/ADR-020.meta.json", `{
+	testgit.Write(t, root, ".ket/decisions/ADR-020.md", "# ADR-020\n\nORAL PRODUCT ADR BODY.\n")
+	testgit.Write(t, root, ".ket/decisions/ADR-020.meta.json", `{
   "schema_version": 2,
   "decision_id": "ADR-020",
   "document": "ADR-020.md",
@@ -881,7 +882,7 @@ func TestV2ContextWorktreeNewAndModifiedQuestions(t *testing.T) {
 }`)
 
 	run(t, root, 0, "task", "init", "wt-q-task", "--owner", "@alice", "--json")
-	editJSON(t, root, "knowledge/iterations/wt-q-task/iteration.json", func(rec map[string]any) {
+	editJSON(t, root, ".ket/iterations/wt-q-task/iteration.json", func(rec map[string]any) {
 		rec["related_capabilities"] = []string{"subscription"}
 		rec["related_questions"] = []string{"Q-001", "Q-002"}
 	})
@@ -891,8 +892,8 @@ func TestV2ContextWorktreeNewAndModifiedQuestions(t *testing.T) {
 	// Worktree updates (uncommitted):
 	// 1. Add new Q-010 and link it in wt-q-task iteration.json and 00-index.md.
 	const q010Body = "# Q-010\n\nWORKTREE NEW Q-010 BODY.\n"
-	testgit.Write(t, root, "knowledge/questions/Q-010.md", q010Body)
-	testgit.Write(t, root, "knowledge/questions/Q-010.meta.json", `{
+	testgit.Write(t, root, ".ket/questions/Q-010.md", q010Body)
+	testgit.Write(t, root, ".ket/questions/Q-010.meta.json", `{
   "schema_version": 2,
   "question_id": "Q-010",
   "document": "Q-010.md",
@@ -904,15 +905,15 @@ func TestV2ContextWorktreeNewAndModifiedQuestions(t *testing.T) {
   "due": "2026-04-25",
   "interim_assumption": "Use 3-day grace window"
 }`)
-	editJSON(t, root, "knowledge/iterations/wt-q-task/iteration.json", func(rec map[string]any) {
+	editJSON(t, root, ".ket/iterations/wt-q-task/iteration.json", func(rec map[string]any) {
 		rec["related_questions"] = []string{"Q-001", "Q-002", "Q-010"}
 	})
-	testgit.Write(t, root, "knowledge/iterations/wt-q-task/00-index.md", "# wt-q-task\n\nSee [Q-010](../../questions/Q-010.md) and [Q-001](../../questions/Q-001.md).\n")
+	testgit.Write(t, root, ".ket/iterations/wt-q-task/00-index.md", "# wt-q-task\n\nSee [Q-010](../../questions/Q-010.md) and [Q-001](../../questions/Q-001.md).\n")
 
 	// 2. Answer committed Q-001 in worktree (pending writeback).
 	const q001UpdatedBody = "# Q-001\n\nWORKTREE ANSWERED Q-001 BODY.\n"
-	testgit.Write(t, root, "knowledge/questions/Q-001.md", q001UpdatedBody)
-	testgit.Write(t, root, "knowledge/questions/Q-001.meta.json", `{
+	testgit.Write(t, root, ".ket/questions/Q-001.md", q001UpdatedBody)
+	testgit.Write(t, root, ".ket/questions/Q-001.meta.json", `{
   "schema_version": 2,
   "question_id": "Q-001",
   "document": "Q-001.md",
@@ -933,8 +934,8 @@ func TestV2ContextWorktreeNewAndModifiedQuestions(t *testing.T) {
 }`)
 
 	// 3. Create unrelated uncommitted Q-011 in the SAME capability (referenced only by other-q-task): must NEVER leak.
-	testgit.Write(t, root, "knowledge/questions/Q-011.md", "# Q-011\n\nUNRELATED WORKTREE Q-011 MUST NOT LEAK.\n")
-	testgit.Write(t, root, "knowledge/questions/Q-011.meta.json", `{
+	testgit.Write(t, root, ".ket/questions/Q-011.md", "# Q-011\n\nUNRELATED WORKTREE Q-011 MUST NOT LEAK.\n")
+	testgit.Write(t, root, ".ket/questions/Q-011.meta.json", `{
   "schema_version": 2,
   "question_id": "Q-011",
   "document": "Q-011.md",
@@ -944,7 +945,7 @@ func TestV2ContextWorktreeNewAndModifiedQuestions(t *testing.T) {
   "raised_on": "2026-03-10",
   "owner": "@bob"
 }`)
-	editJSON(t, root, "knowledge/iterations/other-q-task/iteration.json", func(rec map[string]any) {
+	editJSON(t, root, ".ket/iterations/other-q-task/iteration.json", func(rec map[string]any) {
 		rec["related_capabilities"] = []string{"subscription"}
 		rec["related_questions"] = []string{"Q-011"}
 	})
@@ -974,12 +975,12 @@ func TestV2ContextWorktreeNewAndModifiedQuestions(t *testing.T) {
 		}
 
 		// Q-011 must never leak.
-		if _, leaked := itemsByPath["knowledge/questions/Q-011.md"]; leaked || strings.Contains(raw, "Q-011") {
+		if _, leaked := itemsByPath["questions/Q-011.md"]; leaked || strings.Contains(raw, "Q-011") {
 			t.Fatalf("%s: unrelated worktree Q-011 leaked:\n%s", label, raw)
 		}
 
 		// Q-010: single task_worktree CANDIDATE entry, overrides_snapshot=false.
-		q010Items := itemsByPath["knowledge/questions/Q-010.md"]
+		q010Items := itemsByPath["questions/Q-010.md"]
 		if len(q010Items) != 1 {
 			t.Fatalf("%s: expected 1 Q-010 item, got %d (%s)", label, len(q010Items), raw)
 		}
@@ -995,7 +996,7 @@ func TestV2ContextWorktreeNewAndModifiedQuestions(t *testing.T) {
 		}
 
 		// Q-001: single replacement task_worktree CANDIDATE entry, overrides_snapshot=true, answered_pending_writeback.
-		q001Items := itemsByPath["knowledge/questions/Q-001.md"]
+		q001Items := itemsByPath["questions/Q-001.md"]
 		if len(q001Items) != 1 {
 			t.Fatalf("%s: expected single replacement Q-001 item, got %d (%+v)", label, len(q001Items), q001Items)
 		}
@@ -1008,7 +1009,7 @@ func TestV2ContextWorktreeNewAndModifiedQuestions(t *testing.T) {
 		}
 
 		// Q-002: untouched committed question stays git_tree VERIFIED without overrides_snapshot.
-		q002Items := itemsByPath["knowledge/questions/Q-002.md"]
+		q002Items := itemsByPath["questions/Q-002.md"]
 		if len(q002Items) != 1 {
 			t.Fatalf("%s: expected 1 Q-002 item, got %d", label, len(q002Items))
 		}
@@ -1017,7 +1018,7 @@ func TestV2ContextWorktreeNewAndModifiedQuestions(t *testing.T) {
 		}
 
 		// ADR-020: must NOT be elevated to AUTHORITATIVE by uncommitted worktree answer on Q-001.
-		adrItems := itemsByPath["knowledge/decisions/ADR-020.md"]
+		adrItems := itemsByPath["decisions/ADR-020.md"]
 		if len(adrItems) != 1 || adrItems[0]["eligibility"] != "CANDIDATE" || adrItems[0]["eligibility_reason"] != "missing_oral_decision_evidence" {
 			t.Fatalf("%s: worktree Q-001 answer must not elevate committed oral ADR: %+v", label, adrItems)
 		}
@@ -1114,8 +1115,8 @@ func TestV2ContextWorktreeNewAndModifiedQuestions(t *testing.T) {
 func TestV2ContextWorktreeQuestionBodyEditAndInvalidMeta(t *testing.T) {
 	root := setupV2ContextRepo(t)
 
-	testgit.Write(t, root, "knowledge/questions/Q-001.md", "# Q-001\n\nCOMMITTED BODY.\n")
-	testgit.Write(t, root, "knowledge/questions/Q-001.meta.json", `{
+	testgit.Write(t, root, ".ket/questions/Q-001.md", "# Q-001\n\nCOMMITTED BODY.\n")
+	testgit.Write(t, root, ".ket/questions/Q-001.meta.json", `{
   "schema_version": 2,
   "question_id": "Q-001",
   "document": "Q-001.md",
@@ -1126,14 +1127,14 @@ func TestV2ContextWorktreeQuestionBodyEditAndInvalidMeta(t *testing.T) {
   "owner": "@alice"
 }`)
 	run(t, root, 0, "task", "init", "body-edit-task", "--json")
-	editJSON(t, root, "knowledge/iterations/body-edit-task/iteration.json", func(rec map[string]any) {
+	editJSON(t, root, ".ket/iterations/body-edit-task/iteration.json", func(rec map[string]any) {
 		rec["related_questions"] = []string{"Q-001"}
 	})
 	commit(t, root, "baseline for body edit test")
 
 	// 1. Editing only Q-001.md (keeping Q-001.meta.json unchanged) still activates task_worktree override.
 	const editedBody = "# Q-001\n\nEDITED BODY ONLY.\n"
-	testgit.Write(t, root, "knowledge/questions/Q-001.md", editedBody)
+	testgit.Write(t, root, ".ket/questions/Q-001.md", editedBody)
 	sum := sha256.Sum256([]byte(editedBody))
 	wantHex := hex.EncodeToString(sum[:])
 
@@ -1142,7 +1143,7 @@ func TestV2ContextWorktreeQuestionBodyEditAndInvalidMeta(t *testing.T) {
 	found := false
 	for _, rawItem := range r.Result["items"].([]any) {
 		it := rawItem.(map[string]any)
-		if it["path"] == "knowledge/questions/Q-001.md" {
+		if it["path"] == "questions/Q-001.md" {
 			found = true
 			if it["source_kind"] != "task_worktree" || it["overrides_snapshot"] != true || it["content_sha256"] != wantHex {
 				t.Fatalf("expected task_worktree override on body-only edit, got %+v", it)
@@ -1154,9 +1155,9 @@ func TestV2ContextWorktreeQuestionBodyEditAndInvalidMeta(t *testing.T) {
 	}
 
 	// 2. Malformed worktree Q-099.meta.json fails loud with KET_SCHEMA_INVALID and does not emit misleading missing_question.
-	testgit.Write(t, root, "knowledge/questions/Q-099.md", "# Q-099\n")
-	testgit.Write(t, root, "knowledge/questions/Q-099.meta.json", `{"schema_version": 2, "question_id": "Q-099"`)
-	editJSON(t, root, "knowledge/iterations/body-edit-task/iteration.json", func(rec map[string]any) {
+	testgit.Write(t, root, ".ket/questions/Q-099.md", "# Q-099\n")
+	testgit.Write(t, root, ".ket/questions/Q-099.meta.json", `{"schema_version": 2, "question_id": "Q-099"`)
+	editJSON(t, root, ".ket/iterations/body-edit-task/iteration.json", func(rec map[string]any) {
 		rec["related_questions"] = []string{"Q-001", "Q-099"}
 	})
 	rBad, rawBad := run(t, root, 1, "context", "--task", "body-edit-task", "--json")

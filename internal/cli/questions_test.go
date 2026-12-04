@@ -19,8 +19,8 @@ func setupV2QuestionsProject(t *testing.T) string {
 
 func writeQuestion(t *testing.T, root, qid, body, metaJSON string) {
 	t.Helper()
-	testgit.Write(t, root, "knowledge/questions/"+qid+".md", body)
-	testgit.Write(t, root, "knowledge/questions/"+qid+".meta.json", metaJSON)
+	testgit.Write(t, root, ".ket/questions/"+qid+".md", body)
+	testgit.Write(t, root, ".ket/questions/"+qid+".meta.json", metaJSON)
 }
 
 func diagnosticByCode(r v2.Response, code string) (v2.Diagnostic, bool) {
@@ -52,9 +52,9 @@ func TestQuestionLifecycleOpenAnsweredWritebackAndClosure(t *testing.T) {
   "source_task": "short-month-points",
   "interim_assumption": "Use last calendar day of the month."
 }`)
-	testgit.Write(t, root, "knowledge/references/points/index.md", "[Rules](rules.md)\n")
-	testgit.Write(t, root, "knowledge/references/points/rules.md", "# Points Rules\n\nPending Q-001.\n")
-	testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+	testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
+	testgit.Write(t, root, ".ket/references/points/rules.md", "# Points Rules\n\nPending Q-001.\n")
+	testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2,
   "document": "rules.md",
   "capability": "points",
@@ -68,10 +68,10 @@ func TestQuestionLifecycleOpenAnsweredWritebackAndClosure(t *testing.T) {
     {"id": "short", "status": "open", "when": {"month_type": "short"}, "question_id": "Q-001"}
   ]
 }`)
-	editJSON(t, root, "knowledge/iterations/short-month-points/iteration.json", func(rec map[string]any) {
+	editJSON(t, root, ".ket/iterations/short-month-points/iteration.json", func(rec map[string]any) {
 		rec["related_capabilities"] = []string{"points"}
 		rec["related_questions"] = []string{"Q-001"}
-		rec["knowledge_refs"] = []string{"knowledge/questions/Q-001.md"}
+		rec["knowledge_refs"] = []string{"questions/Q-001.md"}
 	})
 
 	r, _ := run(t, root, 0, "validate", "--json")
@@ -118,8 +118,8 @@ func TestQuestionLifecycleOpenAnsweredWritebackAndClosure(t *testing.T) {
 	}
 
 	// 3. Write back to rule and oral product ADR, update rule scenario to defined, commit, then close task as updated.
-	testgit.Write(t, root, "knowledge/references/points/rules.md", "# Points Rules\n\n## short-month-accrual\n\nAccrue on last calendar day.\n")
-	testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+	testgit.Write(t, root, ".ket/references/points/rules.md", "# Points Rules\n\n## short-month-accrual\n\nAccrue on last calendar day.\n")
+	testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2,
   "document": "rules.md",
   "capability": "points",
@@ -133,8 +133,8 @@ func TestQuestionLifecycleOpenAnsweredWritebackAndClosure(t *testing.T) {
     {"id": "short", "status": "defined", "when": {"month_type": "short"}, "sources": [{"type": "question", "ref": "Q-001"}]}
   ]
 }`)
-	testgit.Write(t, root, "knowledge/decisions/ADR-001.md", "# ADR-001: Short month accrual\n\nRecorded from Q-001.\n")
-	testgit.Write(t, root, "knowledge/decisions/ADR-001.meta.json", `{
+	testgit.Write(t, root, ".ket/decisions/ADR-001.md", "# ADR-001: Short month accrual\n\nRecorded from Q-001.\n")
+	testgit.Write(t, root, ".ket/decisions/ADR-001.meta.json", `{
   "schema_version": 2,
   "decision_id": "ADR-001",
   "document": "ADR-001.md",
@@ -166,8 +166,8 @@ func TestQuestionLifecycleOpenAnsweredWritebackAndClosure(t *testing.T) {
     "trace_ref": "standup/2026-11-25"
   },
   "written_back_to": [
-    {"path": "knowledge/references/points/rules.md", "anchor": "short-month-accrual"},
-    {"path": "knowledge/decisions/ADR-001.md"}
+    {"path": "references/points/rules.md", "anchor": "short-month-accrual"},
+    {"path": "decisions/ADR-001.md"}
   ]
 }`)
 	writeQuestion(t, root, "Q-002", "# Q-002: Dropped question\n\nNo longer needed.\n", `{
@@ -184,15 +184,15 @@ func TestQuestionLifecycleOpenAnsweredWritebackAndClosure(t *testing.T) {
 }`)
 	writebackSHA := commit(t, root, "write back Q-001 to rule and ADR")
 
-	editJSON(t, root, "knowledge/iterations/short-month-points/iteration.json", func(rec map[string]any) {
+	editJSON(t, root, ".ket/iterations/short-month-points/iteration.json", func(rec map[string]any) {
 		rec["related_questions"] = []string{"Q-001", "Q-002"}
 		rec["status"] = "closed"
 		rec["closure"] = map[string]any{
 			"disposition": "updated",
 			"summary":     "Recorded short-month accrual decision in rule and ADR-001.",
 			"knowledge_refs": []map[string]string{
-				{"knowledge_revision": writebackSHA, "path": "knowledge/references/points/rules.md"},
-				{"knowledge_revision": writebackSHA, "path": "knowledge/decisions/ADR-001.md"},
+				{"knowledge_revision": writebackSHA, "path": "references/points/rules.md"},
+				{"knowledge_revision": writebackSHA, "path": "decisions/ADR-001.md"},
 			},
 		}
 	})
@@ -226,7 +226,7 @@ func TestQuestionValidationErrorsAndReviews(t *testing.T) {
 		{
 			name: "missing markdown pair",
 			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, "knowledge/questions/Q-001.meta.json", `{
+				testgit.Write(t, root, ".ket/questions/Q-001.meta.json", `{
   "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b"
 }`)
@@ -235,7 +235,7 @@ func TestQuestionValidationErrorsAndReviews(t *testing.T) {
 		{
 			name: "missing metadata pair",
 			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, "knowledge/questions/Q-001.md", "# Orphan question\n")
+				testgit.Write(t, root, ".ket/questions/Q-001.md", "# Orphan question\n")
 			},
 		},
 		{
@@ -254,8 +254,8 @@ func TestQuestionValidationErrorsAndReviews(t *testing.T) {
   "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b"
 }`)
-				testgit.Write(t, root, "knowledge/questions/sub/Q-001.md", "# Duplicate\n")
-				testgit.Write(t, root, "knowledge/questions/sub/Q-001.meta.json", `{
+				testgit.Write(t, root, ".ket/questions/sub/Q-001.md", "# Duplicate\n")
+				testgit.Write(t, root, ".ket/questions/sub/Q-001.meta.json", `{
   "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b"
 }`)
@@ -345,32 +345,32 @@ func TestQuestionValidationErrorsAndReviews(t *testing.T) {
   "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "answer": {"summary": "ok", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "chat", "recorded_by": "@b", "trace_ref": "chat/1"},
-  "written_back_to": [{"path": "knowledge/references/points/rules.md"}]
+  "written_back_to": [{"path": "references/points/rules.md"}]
 }`)
 			},
 		},
 		{
 			name: "written_back_to non-rule non-ADR file",
 			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, "knowledge/references/points/index.md", "[Guide](guide.md)\n")
-				testgit.Write(t, root, "knowledge/references/points/guide.md", "# Just a guide\n")
+				testgit.Write(t, root, ".ket/references/points/index.md", "[Guide](guide.md)\n")
+				testgit.Write(t, root, ".ket/references/points/guide.md", "# Just a guide\n")
 				writeQuestion(t, root, "Q-001", "# Q-001\n", `{
   "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "answer": {"summary": "ok", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "chat", "recorded_by": "@b", "trace_ref": "chat/1"},
-  "written_back_to": [{"path": "knowledge/references/points/guide.md"}]
+  "written_back_to": [{"path": "references/points/guide.md"}]
 }`)
 			},
 		},
 		{
 			name: "written_back_to historical archive file",
 			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, "knowledge/archive/old.md", "# Old\n")
+				testgit.Write(t, root, ".ket/archive/old.md", "# Old\n")
 				writeQuestion(t, root, "Q-001", "# Q-001\n", `{
   "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "answer": {"summary": "ok", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "chat", "recorded_by": "@b", "trace_ref": "chat/1"},
-  "written_back_to": [{"path": "knowledge/archive/old.md"}]
+  "written_back_to": [{"path": "archive/old.md"}]
 }`)
 			},
 		},
@@ -410,8 +410,8 @@ func TestQuestionValidationErrorsAndReviews(t *testing.T) {
 func TestADRV2ValidationAndCrossChecks(t *testing.T) {
 	t.Run("oral product ADR with empty review_evidence and answered source_question is valid", func(t *testing.T) {
 		root := setupV2QuestionsProject(t)
-		testgit.Write(t, root, "knowledge/decisions/ADR-001.md", "# ADR-001\n")
-		testgit.Write(t, root, "knowledge/decisions/ADR-001.meta.json", `{
+		testgit.Write(t, root, ".ket/decisions/ADR-001.md", "# ADR-001\n")
+		testgit.Write(t, root, ".ket/decisions/ADR-001.meta.json", `{
   "schema_version": 2, "decision_id": "ADR-001", "document": "ADR-001.md",
   "status": "accepted", "decision_kind": "product", "provenance": "oral_recorded",
   "source_questions": ["Q-001"],
@@ -421,7 +421,7 @@ func TestADRV2ValidationAndCrossChecks(t *testing.T) {
   "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "answer": {"summary": "confirmed", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "oral", "recorded_by": "@b", "trace_ref": "note/1"},
-  "written_back_to": [{"path": "knowledge/decisions/ADR-001.md"}]
+  "written_back_to": [{"path": "decisions/ADR-001.md"}]
 }`)
 		r, _ := run(t, root, 0, "validate", "--json")
 		if slices.ContainsFunc(r.Diagnostics, func(d v2.Diagnostic) bool { return d.Severity == "ERROR" }) {
@@ -431,8 +431,8 @@ func TestADRV2ValidationAndCrossChecks(t *testing.T) {
 
 	t.Run("oral product ADR with empty review_evidence and no source_questions fails", func(t *testing.T) {
 		root := setupV2QuestionsProject(t)
-		testgit.Write(t, root, "knowledge/decisions/ADR-001.md", "# ADR-001\n")
-		testgit.Write(t, root, "knowledge/decisions/ADR-001.meta.json", `{
+		testgit.Write(t, root, ".ket/decisions/ADR-001.md", "# ADR-001\n")
+		testgit.Write(t, root, ".ket/decisions/ADR-001.meta.json", `{
   "schema_version": 2, "decision_id": "ADR-001", "document": "ADR-001.md",
   "status": "accepted", "decision_kind": "product", "provenance": "oral_recorded",
   "capabilities": ["points"], "contracts": [], "review_evidence": [], "supersedes": []
@@ -447,8 +447,8 @@ func TestADRV2ValidationAndCrossChecks(t *testing.T) {
   "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b"
 }`)
-		testgit.Write(t, root, "knowledge/decisions/ADR-001.md", "# ADR-001\n")
-		testgit.Write(t, root, "knowledge/decisions/ADR-001.meta.json", `{
+		testgit.Write(t, root, ".ket/decisions/ADR-001.md", "# ADR-001\n")
+		testgit.Write(t, root, ".ket/decisions/ADR-001.meta.json", `{
   "schema_version": 2, "decision_id": "ADR-001", "document": "ADR-001.md",
   "status": "accepted", "decision_kind": "product", "provenance": "oral_recorded",
   "source_questions": ["Q-001"],
@@ -460,8 +460,8 @@ func TestADRV2ValidationAndCrossChecks(t *testing.T) {
 
 	t.Run("ADR referencing missing source_question fails", func(t *testing.T) {
 		root := setupV2QuestionsProject(t)
-		testgit.Write(t, root, "knowledge/decisions/ADR-001.md", "# ADR-001\n")
-		testgit.Write(t, root, "knowledge/decisions/ADR-001.meta.json", `{
+		testgit.Write(t, root, ".ket/decisions/ADR-001.md", "# ADR-001\n")
+		testgit.Write(t, root, ".ket/decisions/ADR-001.meta.json", `{
   "schema_version": 2, "decision_id": "ADR-001", "document": "ADR-001.md",
   "status": "accepted", "decision_kind": "technical", "provenance": "written",
   "source_questions": ["Q-999"],
@@ -474,8 +474,8 @@ func TestADRV2ValidationAndCrossChecks(t *testing.T) {
 
 	t.Run("accepted ADR without provenance fails", func(t *testing.T) {
 		root := setupV2QuestionsProject(t)
-		testgit.Write(t, root, "knowledge/decisions/ADR-001.md", "# ADR-001\n")
-		testgit.Write(t, root, "knowledge/decisions/ADR-001.meta.json", `{
+		testgit.Write(t, root, ".ket/decisions/ADR-001.md", "# ADR-001\n")
+		testgit.Write(t, root, ".ket/decisions/ADR-001.meta.json", `{
   "schema_version": 2, "decision_id": "ADR-001", "document": "ADR-001.md",
   "status": "accepted", "decision_kind": "product",
   "capabilities": ["points"], "contracts": [],
@@ -489,9 +489,9 @@ func TestADRV2ValidationAndCrossChecks(t *testing.T) {
 func TestRuleScenarioQuestionCrossChecks(t *testing.T) {
 	t.Run("open scenario missing Q-ID fails", func(t *testing.T) {
 		root := setupV2QuestionsProject(t)
-		testgit.Write(t, root, "knowledge/references/points/index.md", "[Rules](rules.md)\n")
-		testgit.Write(t, root, "knowledge/references/points/rules.md", "# Rules\n")
-		testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+		testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
+		testgit.Write(t, root, ".ket/references/points/rules.md", "# Rules\n")
+		testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": ["@alice"], "status": "draft", "provenance": "written",
   "dimensions": {"d": ["a"]},
@@ -508,9 +508,9 @@ func TestRuleScenarioQuestionCrossChecks(t *testing.T) {
   "capability": "points", "status": "dropped", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "dropped_reason": "No longer relevant."
 }`)
-		testgit.Write(t, root, "knowledge/references/points/index.md", "[Rules](rules.md)\n")
-		testgit.Write(t, root, "knowledge/references/points/rules.md", "# Rules\n")
-		testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+		testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
+		testgit.Write(t, root, ".ket/references/points/rules.md", "# Rules\n")
+		testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": ["@alice"], "status": "draft", "provenance": "written",
   "dimensions": {"d": ["a"]},
@@ -522,9 +522,9 @@ func TestRuleScenarioQuestionCrossChecks(t *testing.T) {
 
 	t.Run("defined scenario question source missing Q-ID fails", func(t *testing.T) {
 		root := setupV2QuestionsProject(t)
-		testgit.Write(t, root, "knowledge/references/points/index.md", "[Rules](rules.md)\n")
-		testgit.Write(t, root, "knowledge/references/points/rules.md", "# Rules\n")
-		testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+		testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
+		testgit.Write(t, root, ".ket/references/points/rules.md", "# Rules\n")
+		testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": ["@alice"], "status": "recorded", "provenance": "written",
   "sources": [{"type": "doc", "ref": "docs/prd.md"}],
@@ -537,9 +537,9 @@ func TestRuleScenarioQuestionCrossChecks(t *testing.T) {
 
 	t.Run("rule-level question source missing Q-ID fails", func(t *testing.T) {
 		root := setupV2QuestionsProject(t)
-		testgit.Write(t, root, "knowledge/references/points/index.md", "[Rules](rules.md)\n")
-		testgit.Write(t, root, "knowledge/references/points/rules.md", "# Rules\n")
-		testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+		testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
+		testgit.Write(t, root, ".ket/references/points/rules.md", "# Rules\n")
+		testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": ["@alice"], "status": "recorded", "provenance": "oral_recorded",
   "sources": [{"type": "question", "ref": "Q-404"}]
@@ -553,7 +553,7 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
 	t.Run("missing related_questions Q-ID fails", func(t *testing.T) {
 		root := setupV2QuestionsProject(t)
 		run(t, root, 0, "task", "init", "t1", "--json")
-		editJSON(t, root, "knowledge/iterations/t1/iteration.json", func(rec map[string]any) {
+		editJSON(t, root, ".ket/iterations/t1/iteration.json", func(rec map[string]any) {
 			rec["related_questions"] = []string{"Q-999"}
 		})
 		r, _ := run(t, root, 1, "validate", "--task", "t1", "--json")
@@ -567,22 +567,22 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
   "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b"
 }`)
-		testgit.Write(t, root, "knowledge/references/points/index.md", "[Rules](rules.md)\n")
-		testgit.Write(t, root, "knowledge/references/points/rules.md", "# Rules\n")
-		testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+		testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
+		testgit.Write(t, root, ".ket/references/points/rules.md", "# Rules\n")
+		testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": ["@alice"], "status": "recorded", "provenance": "written",
   "sources": [{"type": "doc", "ref": "docs/prd.md"}]
 }`)
 		sha := commit(t, root, "add rule")
-		editJSON(t, root, "knowledge/iterations/t1/iteration.json", func(rec map[string]any) {
+		editJSON(t, root, ".ket/iterations/t1/iteration.json", func(rec map[string]any) {
 			rec["related_questions"] = []string{"Q-001"}
 			rec["status"] = "closed"
 			rec["closure"] = map[string]any{
 				"disposition": "updated",
 				"summary":     "Updated rules.",
 				"knowledge_refs": []map[string]string{
-					{"knowledge_revision": sha, "path": "knowledge/references/points/rules.md"},
+					{"knowledge_revision": sha, "path": "references/points/rules.md"},
 				},
 			}
 		})
@@ -598,22 +598,22 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
   "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "answer": {"summary": "yes", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "chat", "recorded_by": "@b", "trace_ref": "c/1"}
 }`)
-		testgit.Write(t, root, "knowledge/references/points/index.md", "[Rules](rules.md)\n")
-		testgit.Write(t, root, "knowledge/references/points/rules.md", "# Rules\n")
-		testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+		testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
+		testgit.Write(t, root, ".ket/references/points/rules.md", "# Rules\n")
+		testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": ["@alice"], "status": "recorded", "provenance": "written",
   "sources": [{"type": "doc", "ref": "docs/prd.md"}]
 }`)
 		sha := commit(t, root, "add rule")
-		editJSON(t, root, "knowledge/iterations/t1/iteration.json", func(rec map[string]any) {
+		editJSON(t, root, ".ket/iterations/t1/iteration.json", func(rec map[string]any) {
 			rec["related_questions"] = []string{"Q-001"}
 			rec["status"] = "closed"
 			rec["closure"] = map[string]any{
 				"disposition": "updated",
 				"summary":     "Updated rules.",
 				"knowledge_refs": []map[string]string{
-					{"knowledge_revision": sha, "path": "knowledge/references/points/rules.md"},
+					{"knowledge_revision": sha, "path": "references/points/rules.md"},
 				},
 			}
 		})
@@ -624,15 +624,15 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
 	t.Run("updated closure rejects writeback target not covered by closure knowledge_refs", func(t *testing.T) {
 		root := setupV2QuestionsProject(t)
 		run(t, root, 0, "task", "init", "t1", "--json")
-		testgit.Write(t, root, "knowledge/references/points/index.md", "[Rules](rules.md)\n")
-		testgit.Write(t, root, "knowledge/references/points/rules.md", "# Rules\n")
-		testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+		testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
+		testgit.Write(t, root, ".ket/references/points/rules.md", "# Rules\n")
+		testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": ["@alice"], "status": "recorded", "provenance": "written",
   "sources": [{"type": "doc", "ref": "docs/prd.md"}]
 }`)
-		testgit.Write(t, root, "knowledge/decisions/ADR-001.md", "# ADR-001\n")
-		testgit.Write(t, root, "knowledge/decisions/ADR-001.meta.json", `{
+		testgit.Write(t, root, ".ket/decisions/ADR-001.md", "# ADR-001\n")
+		testgit.Write(t, root, ".ket/decisions/ADR-001.meta.json", `{
   "schema_version": 2, "decision_id": "ADR-001", "document": "ADR-001.md",
   "status": "accepted", "decision_kind": "technical", "provenance": "written", "capabilities": ["points"], "contracts": [], "review_evidence": [], "supersedes": []
 }`)
@@ -640,18 +640,18 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
   "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "answer": {"summary": "yes", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "chat", "recorded_by": "@b", "trace_ref": "c/1"},
-  "written_back_to": [{"path": "knowledge/references/points/rules.md"}]
+  "written_back_to": [{"path": "references/points/rules.md"}]
 }`)
 		sha := commit(t, root, "add rule and ADR")
 		// closure.knowledge_refs only references ADR-001, NOT rules.md!
-		editJSON(t, root, "knowledge/iterations/t1/iteration.json", func(rec map[string]any) {
+		editJSON(t, root, ".ket/iterations/t1/iteration.json", func(rec map[string]any) {
 			rec["related_questions"] = []string{"Q-001"}
 			rec["status"] = "closed"
 			rec["closure"] = map[string]any{
 				"disposition": "updated",
 				"summary":     "Closed without referencing the actual writeback target.",
 				"knowledge_refs": []map[string]string{
-					{"knowledge_revision": sha, "path": "knowledge/decisions/ADR-001.md"},
+					{"knowledge_revision": sha, "path": "decisions/ADR-001.md"},
 				},
 			}
 		})
@@ -663,9 +663,9 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
 		root := setupV2QuestionsProject(t)
 		run(t, root, 0, "task", "init", "t1", "--json")
 		oldSHA := commit(t, root, "before rules existed")
-		testgit.Write(t, root, "knowledge/references/points/index.md", "[Rules](rules.md)\n")
-		testgit.Write(t, root, "knowledge/references/points/rules.md", "# Rules\n")
-		testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+		testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
+		testgit.Write(t, root, ".ket/references/points/rules.md", "# Rules\n")
+		testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": ["@alice"], "status": "recorded", "provenance": "written",
   "sources": [{"type": "doc", "ref": "docs/prd.md"}]
@@ -674,17 +674,17 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
   "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "answer": {"summary": "yes", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "chat", "recorded_by": "@b", "trace_ref": "c/1"},
-  "written_back_to": [{"path": "knowledge/references/points/rules.md"}]
+  "written_back_to": [{"path": "references/points/rules.md"}]
 }`)
 		// Point closure ref at oldSHA where rules.md does not exist.
-		editJSON(t, root, "knowledge/iterations/t1/iteration.json", func(rec map[string]any) {
+		editJSON(t, root, ".ket/iterations/t1/iteration.json", func(rec map[string]any) {
 			rec["related_questions"] = []string{"Q-001"}
 			rec["status"] = "closed"
 			rec["closure"] = map[string]any{
 				"disposition": "updated",
 				"summary":     "Points at old commit.",
 				"knowledge_refs": []map[string]string{
-					{"knowledge_revision": oldSHA, "path": "knowledge/references/points/rules.md"},
+					{"knowledge_revision": oldSHA, "path": "references/points/rules.md"},
 				},
 			}
 		})
@@ -699,7 +699,7 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
   "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b"
 }`)
-		editJSON(t, root, "knowledge/iterations/t1/iteration.json", func(rec map[string]any) {
+		editJSON(t, root, ".ket/iterations/t1/iteration.json", func(rec map[string]any) {
 			rec["related_questions"] = []string{"Q-001"}
 			rec["status"] = "closed"
 			rec["closure"] = map[string]any{
@@ -720,7 +720,7 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
 		}
 
 		// Missing question ID in deferred.question_ids fails.
-		editJSON(t, root, "knowledge/iterations/t1/iteration.json", func(rec map[string]any) {
+		editJSON(t, root, ".ket/iterations/t1/iteration.json", func(rec map[string]any) {
 			rec["closure"].(map[string]any)["deferred"].(map[string]any)["question_ids"] = []string{"Q-999"}
 		})
 		r, _ = run(t, root, 1, "validate", "--task", "t1", "--json")
@@ -730,9 +730,9 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
 	t.Run("no_update_needed requires summary and all answered related questions written back", func(t *testing.T) {
 		root := setupV2QuestionsProject(t)
 		run(t, root, 0, "task", "init", "t1", "--json")
-		testgit.Write(t, root, "knowledge/references/points/index.md", "[Rules](rules.md)\n")
-		testgit.Write(t, root, "knowledge/references/points/rules.md", "# Rules\n")
-		testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+		testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
+		testgit.Write(t, root, ".ket/references/points/rules.md", "# Rules\n")
+		testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": ["@alice"], "status": "recorded", "provenance": "written",
   "sources": [{"type": "doc", "ref": "docs/prd.md"}]
@@ -743,7 +743,7 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
   "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "answer": {"summary": "already covered", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "chat", "recorded_by": "@b", "trace_ref": "c/1"}
 }`)
-		editJSON(t, root, "knowledge/iterations/t1/iteration.json", func(rec map[string]any) {
+		editJSON(t, root, ".ket/iterations/t1/iteration.json", func(rec map[string]any) {
 			rec["related_questions"] = []string{"Q-001"}
 			rec["status"] = "closed"
 			rec["closure"] = map[string]any{
@@ -759,7 +759,7 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
   "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "answer": {"summary": "already covered", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "chat", "recorded_by": "@b", "trace_ref": "c/1"},
-  "written_back_to": [{"path": "knowledge/references/points/rules.md"}]
+  "written_back_to": [{"path": "references/points/rules.md"}]
 }`)
 		r, _ = run(t, root, 0, "validate", "--task", "t1", "--json")
 		if got := findCheck(t, r, "tasks"); got != "PASS" {
@@ -767,7 +767,7 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
 		}
 
 		// Blank summary reason -> ERROR.
-		editJSON(t, root, "knowledge/iterations/t1/iteration.json", func(rec map[string]any) {
+		editJSON(t, root, ".ket/iterations/t1/iteration.json", func(rec map[string]any) {
 			rec["closure"].(map[string]any)["summary"] = "   "
 		})
 		r, _ = run(t, root, 1, "validate", "--task", "t1", "--json")
@@ -786,9 +786,9 @@ func TestValidateAsOfDueDateBoundariesAndScopes(t *testing.T) {
   "due": "2026-11-28", "source_task": "t1"
 }`)
 	// Q-002: answered, due 2026-11-25 (must NOT be flagged overdue even when as-of > due).
-	testgit.Write(t, root, "knowledge/references/points/index.md", "[Rules](rules.md)\n")
-	testgit.Write(t, root, "knowledge/references/points/rules.md", "# Rules\n")
-	testgit.Write(t, root, "knowledge/references/points/rules.meta.json", `{
+	testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
+	testgit.Write(t, root, ".ket/references/points/rules.md", "# Rules\n")
+	testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
   "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": ["@alice"], "status": "recorded", "provenance": "written",
   "sources": [{"type": "doc", "ref": "docs/prd.md"}]
@@ -798,7 +798,7 @@ func TestValidateAsOfDueDateBoundariesAndScopes(t *testing.T) {
   "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "due": "2026-11-25",
   "answer": {"summary": "done", "answered_by": "@pm", "answered_on": "2026-11-22", "channel": "chat", "recorded_by": "@b", "trace_ref": "c/1"},
-  "written_back_to": [{"path": "knowledge/references/points/rules.md"}]
+  "written_back_to": [{"path": "references/points/rules.md"}]
 }`)
 	// Q-003: dropped, due 2026-11-25 (must NOT be flagged overdue).
 	writeQuestion(t, root, "Q-003", "# Q-003\n", `{

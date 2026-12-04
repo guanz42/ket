@@ -31,17 +31,17 @@ func setupScaffoldProject(t *testing.T, multiRepo bool) string {
 		"schema_version": 2,
 		"project":        map[string]any{"id": "demo"},
 		"knowledge": map[string]any{
-			"task_directory":       "knowledge/iterations",
-			"references_directory": "knowledge/references",
-			"decisions_directory":  "knowledge/decisions",
-			"questions_directory":  "knowledge/questions",
-			"contracts_directory":  "knowledge/contracts/data",
-			"archive_directory":    "knowledge/archive",
+			"task_directory":       "iterations",
+			"references_directory": "references",
+			"decisions_directory":  "decisions",
+			"questions_directory":  "questions",
+			"contracts_directory":  "contracts/data",
+			"archive_directory":    "archive",
 			"entrypoints": []string{
 				"SKILL.md",
-				"knowledge/SKILL.md",
-				"development/SKILL.md",
-				"review/SKILL.md",
+				"skills/knowledge/SKILL.md",
+				"skills/development/SKILL.md",
+				"skills/review/SKILL.md",
 			},
 		},
 		"capabilities": []map[string]any{
@@ -60,10 +60,10 @@ func setupScaffoldProject(t *testing.T, multiRepo bool) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	testgit.Write(t, root, "ket.json", string(raw)+"\n")
-	testgit.Write(t, root, "knowledge/references/billing/index.md", "# billing\n\n[rules](rules.md)\n")
-	testgit.Write(t, root, "knowledge/references/billing/rules.md", "# Billing Rules\n")
-	testgit.Write(t, root, "knowledge/references/billing/rules.meta.json", `{
+	testgit.Write(t, filepath.Join(root, defaultKnowledgeDir), "ket.json", string(raw)+"\n")
+	testgit.Write(t, root, ".ket/references/billing/index.md", "# billing\n\n[rules](rules.md)\n")
+	testgit.Write(t, root, ".ket/references/billing/rules.md", "# Billing Rules\n")
+	testgit.Write(t, root, ".ket/references/billing/rules.meta.json", `{
   "schema_version": 2,
   "document": "rules.md",
   "capability": "billing",
@@ -86,9 +86,9 @@ func setupScaffoldProject(t *testing.T, multiRepo bool) string {
   ]
 }
 `)
-	testgit.Write(t, root, "knowledge/references/auth/index.md", "# auth\n")
-	testgit.Write(t, root, "knowledge/contracts/data/orders.md", "# orders\n")
-	testgit.Write(t, root, "knowledge/contracts/data/orders.meta.json", `{
+	testgit.Write(t, root, ".ket/references/auth/index.md", "# auth\n")
+	testgit.Write(t, root, ".ket/contracts/data/orders.md", "# orders\n")
+	testgit.Write(t, root, ".ket/contracts/data/orders.meta.json", `{
   "schema_version": 2,
   "contract_id": "orders",
   "document": "orders.md",
@@ -104,8 +104,8 @@ func setupScaffoldProject(t *testing.T, multiRepo bool) string {
   "change_rules": "Notify billing owners"
 }
 `)
-	testgit.Write(t, root, "knowledge/questions/Q-001.md", "# Q-001: Existing\n")
-	testgit.Write(t, root, "knowledge/questions/Q-001.meta.json", `{
+	testgit.Write(t, root, ".ket/questions/Q-001.md", "# Q-001: Existing\n")
+	testgit.Write(t, root, ".ket/questions/Q-001.meta.json", `{
   "schema_version": 2,
   "question_id": "Q-001",
   "document": "Q-001.md",
@@ -116,8 +116,8 @@ func setupScaffoldProject(t *testing.T, multiRepo bool) string {
   "owner": "@alice"
 }
 `)
-	testgit.Write(t, root, "knowledge/decisions/ADR-001.md", "# ADR-001: Existing\n")
-	testgit.Write(t, root, "knowledge/decisions/ADR-001.meta.json", `{
+	testgit.Write(t, root, ".ket/decisions/ADR-001.md", "# ADR-001: Existing\n")
+	testgit.Write(t, root, ".ket/decisions/ADR-001.meta.json", `{
   "schema_version": 2,
   "decision_id": "ADR-001",
   "document": "ADR-001.md",
@@ -137,9 +137,9 @@ func setupScaffoldProject(t *testing.T, multiRepo bool) string {
 func TestTaskInitTemplateReuseAndShortcutFlags(t *testing.T) {
 	t.Run("single repo auto-fills repositories, validates shortcut flags, and prefers worktree templates", func(t *testing.T) {
 		root := setupScaffoldProject(t, false)
-		testgit.Write(t, root, "knowledge/templates/task/00-index.md",
+		testgit.Write(t, root, ".ket/templates/task/00-index.md",
 			"# Custom <task-slug>\n\n[知识变更记录](00-knowledge-changes.md)\n\nSlug: `example-task`\nCaps: `example-capability`\n")
-		testgit.Write(t, root, "knowledge/templates/task/00-knowledge-changes.md",
+		testgit.Write(t, root, ".ket/templates/task/00-knowledge-changes.md",
 			"# Custom Changes\n\nCustom worktree template body.\n")
 
 		r, _ := run(t, root, 0,
@@ -170,7 +170,7 @@ func TestTaskInitTemplateReuseAndShortcutFlags(t *testing.T) {
 			t.Fatalf("related_questions = %v, want [Q-001]", got)
 		}
 
-		indexRaw, err := os.ReadFile(filepath.Join(root, "knowledge/iterations/billing-renewal/00-index.md"))
+		indexRaw, err := os.ReadFile(filepath.Join(root, ".ket/iterations/billing-renewal/00-index.md"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -180,7 +180,7 @@ func TestTaskInitTemplateReuseAndShortcutFlags(t *testing.T) {
 				t.Fatalf("00-index.md missing %q:\n%s", want, indexText)
 			}
 		}
-		changesRaw, err := os.ReadFile(filepath.Join(root, "knowledge/iterations/billing-renewal/00-knowledge-changes.md"))
+		changesRaw, err := os.ReadFile(filepath.Join(root, ".ket/iterations/billing-renewal/00-knowledge-changes.md"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -196,11 +196,11 @@ func TestTaskInitTemplateReuseAndShortcutFlags(t *testing.T) {
 
 	t.Run("falls back to embedded templates when worktree templates are absent", func(t *testing.T) {
 		root := setupScaffoldProject(t, false)
-		if err := os.RemoveAll(filepath.Join(root, "knowledge/templates/task")); err != nil {
+		if err := os.RemoveAll(filepath.Join(root, ".ket/templates/task")); err != nil {
 			t.Fatal(err)
 		}
 		run(t, root, 0, "task", "init", "fallback-task", "--capability", "billing", "--question", "Q-001", "--source", "ISSUE-42", "--json")
-		indexRaw, err := os.ReadFile(filepath.Join(root, "knowledge/iterations/fallback-task/00-index.md"))
+		indexRaw, err := os.ReadFile(filepath.Join(root, ".ket/iterations/fallback-task/00-index.md"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -260,14 +260,14 @@ func TestQuestionInitScaffoldingAndConcurrency(t *testing.T) {
 	t.Run("allocates next ID across HEAD and worktree, skips orphan md, and keeps iteration.json unmodified", func(t *testing.T) {
 		root := setupScaffoldProject(t, false)
 		run(t, root, 0, "task", "init", "q-task", "--capability", "billing", "--json")
-		iterPath := filepath.Join(root, "knowledge/iterations/q-task/iteration.json")
+		iterPath := filepath.Join(root, ".ket/iterations/q-task/iteration.json")
 		iterBefore, err := os.ReadFile(iterPath)
 		if err != nil {
 			t.Fatal(err)
 		}
 
 		// Orphan Q-002.md in worktree (no meta): allocation scans both .md and .meta.json so next is Q-003.
-		testgit.Write(t, root, "knowledge/questions/Q-002.md", "# orphan\n")
+		testgit.Write(t, root, ".ket/questions/Q-002.md", "# orphan\n")
 
 		r, _ := run(t, root, 0,
 			"question", "init",
@@ -287,7 +287,7 @@ func TestQuestionInitScaffoldingAndConcurrency(t *testing.T) {
 		if repos := stringSliceField(t, qObj, "impact_repositories"); !slices.Equal(repos, []string{"main"}) {
 			t.Fatalf("impact_repositories = %v, want [main]", repos)
 		}
-		mdRaw, err := os.ReadFile(filepath.Join(root, "knowledge/questions/Q-003.md"))
+		mdRaw, err := os.ReadFile(filepath.Join(root, ".ket/questions/Q-003.md"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -304,12 +304,12 @@ func TestQuestionInitScaffoldingAndConcurrency(t *testing.T) {
 		if !bytes.Equal(iterBefore, iterAfter) {
 			t.Fatal("question init mutated existing iteration.json")
 		}
-		orphanRaw, err := os.ReadFile(filepath.Join(root, "knowledge/questions/Q-002.md"))
+		orphanRaw, err := os.ReadFile(filepath.Join(root, ".ket/questions/Q-002.md"))
 		if err != nil || string(orphanRaw) != "# orphan\n" {
 			t.Fatalf("orphan Q-002.md changed: %q %v", orphanRaw, err)
 		}
 		// Remove orphan so validate checks our generated Q-003 cleanly.
-		if err := os.Remove(filepath.Join(root, "knowledge/questions/Q-002.md")); err != nil {
+		if err := os.Remove(filepath.Join(root, ".ket/questions/Q-002.md")); err != nil {
 			t.Fatal(err)
 		}
 		val, _ := run(t, root, 0, "validate", "--as-of", "2026-12-03", "--json")
@@ -371,7 +371,7 @@ func TestQuestionInitScaffoldingAndConcurrency(t *testing.T) {
 func TestADRInitScaffoldingAndConcurrency(t *testing.T) {
 	t.Run("allocates next ADR ID, validates references, and supports custom worktree template", func(t *testing.T) {
 		root := setupScaffoldProject(t, false)
-		testgit.Write(t, root, "knowledge/templates/decision/ADR-001.md", "# Custom ADR-001 — <决策结论>\n")
+		testgit.Write(t, root, ".ket/templates/decision/ADR-001.md", "# Custom ADR-001 — <决策结论>\n")
 
 		r, _ := run(t, root, 0,
 			"adr", "init",
@@ -386,7 +386,7 @@ func TestADRInitScaffoldingAndConcurrency(t *testing.T) {
 			"--json",
 		)
 		resultField(t, r, "decision_id", "ADR-002")
-		mdRaw, err := os.ReadFile(filepath.Join(root, "knowledge/decisions/ADR-002.md"))
+		mdRaw, err := os.ReadFile(filepath.Join(root, ".ket/decisions/ADR-002.md"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -444,6 +444,21 @@ func TestADRInitScaffoldingAndConcurrency(t *testing.T) {
 			t.Fatalf("validate failed after concurrent adr init: %+v", val.Diagnostics)
 		}
 	})
+
+	t.Run("works before .ket is committed to HEAD (nil headTree)", func(t *testing.T) {
+		root := testgit.Init(t, "sha1")
+		testgit.Write(t, root, "README.md", "# Repo\n")
+		commit(t, root, "initial code commit without .ket")
+		run(t, root, 0, "setup", "--yes", "--project-id", "uncommitted-dotket")
+		editJSON(t, filepath.Join(root, defaultKnowledgeDir), configFile, func(c map[string]any) {
+			c["capabilities"] = []map[string]any{{"id": "billing", "owners": []string{"@alice"}}}
+		})
+
+		qResp, _ := run(t, root, 0, "question", "init", "--capability", "billing", "--title", "Uncommitted Q", "--json")
+		resultField(t, qResp, "question_id", "Q-001")
+		adrResp, _ := run(t, root, 0, "adr", "init", "--title", "Uncommitted ADR", "--capability", "billing", "--json")
+		resultField(t, adrResp, "decision_id", "ADR-001")
+	})
 }
 
 func TestTaskStatusReadOnlySummary(t *testing.T) {
@@ -458,7 +473,7 @@ func TestTaskStatusReadOnlySummary(t *testing.T) {
 		"--json",
 	)
 	// Update Q-001 in worktree with a past due date so overdue is visible.
-	testgit.Write(t, root, "knowledge/questions/Q-001.meta.json", `{
+	testgit.Write(t, root, ".ket/questions/Q-001.meta.json", `{
   "schema_version": 2,
   "question_id": "Q-001",
   "document": "Q-001.md",
@@ -508,7 +523,7 @@ func TestTaskStatusReadOnlySummary(t *testing.T) {
 
 	// Commit task and verify pinned --knowledge-rev replay works without reading worktree edits.
 	sha := commit(t, root, "commit status-demo")
-	testgit.Write(t, root, "knowledge/questions/Q-001.meta.json", `{
+	testgit.Write(t, root, ".ket/questions/Q-001.meta.json", `{
   "schema_version": 2,
   "question_id": "Q-001",
   "document": "Q-001.md",

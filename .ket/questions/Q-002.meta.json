@@ -1,0 +1,33 @@
+{
+  "schema_version": 2,
+  "question_id": "Q-002",
+  "document": "Q-002.md",
+  "capability": "protocol-config",
+  "status": "answered",
+  "raised_by": "coding-agent",
+  "raised_on": "2026-12-03",
+  "owner": "guanz42",
+  "asked_to": "guanz42",
+  "due": "2026-12-10",
+  "impact_repositories": [
+    "main"
+  ],
+  "source_task": "zh-cn-knowledge-docs",
+  "answer": {
+    "summary": "采用中文优先默认策略，不新增 ket.json 字段或 --lang 参数，保持 Schema v2 零变更；需要英文模板的项目通过 ket setup 既有不覆盖自定义模板机制自行覆盖。",
+    "answered_by": "guanz42",
+    "answered_on": "2026-12-03",
+    "channel": "chat",
+    "recorded_by": "coding-agent",
+    "trace_ref": "chat:zh-cn-knowledge-docs-2026-12-03"
+  },
+  "written_back_to": [
+    {
+      "path": "decisions/ADR-004.md"
+    },
+    {
+      "path": "references/protocol-config/rules.md",
+      "anchor": "边界与异常"
+    }
+  ]
+}
