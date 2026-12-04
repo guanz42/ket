@@ -1,6 +1,17 @@
 # KET 快速开始
 
-## 安装
+## 安装 KET Skill
+
+在 Codex 中打开本仓库即可发现 `.agents/skills/ket/`。如果要在其他仓库使用，在 KET 源码仓库根目录执行以下命令安装到个人目录。使用相同源码版本构建下方 CLI。
+
+```sh
+mkdir -p "$HOME/.agents/skills"
+cp -R .agents/skills/ket "$HOME/.agents/skills/"
+```
+
+打开目标项目后，可以直接说“帮我评审这个需求”，或用 `$ket` 显式调用。对已接入的项目，Skill 通过 `ket doctor --json` 定位知识根并按任务加载项目的工作流。首次接入时，可以说“用 KET 初始化这个项目”。初始化后，项目的规则、问题和决策继续由项目仓库管理。
+
+## 安装 CLI
 
 在 macOS 或 Linux 上安装 Go 1.27.4 或更新版本，以及支持 `--no-lazy-fetch` 的 Git。下载依赖后可离线构建和运行。
 
@@ -92,10 +103,10 @@ ket validate --repo backend --repo-path backend=/checkout/backend \
 
 ## Agent 接入
 
-完整的 Codex 与 Claude Code 项目级配置（`AGENTS.md`、`CLAUDE.md`）、三类 Skill 加载方式和 v2 CLI 速查（`doctor`、`task init`、`context`、`validate --as-of`、`scan`、`impact`、`stale`）见 [Codex 与 Claude Code 项目级接入指南](agent-integration.md)。
+团队若要通过共享的 `AGENTS.md` 固定项目级流程，见 [Codex 与 Claude Code 项目级接入指南](agent-integration.md)。Claude Code 需要 `2.1.277` 或更新版本，且工作目录及上级目录中没有 `CLAUDE.md` 或 `CLAUDE.local.md`。指南也提供三类工作流和 v2 CLI 速查。
 
-- **Codex。** 通过项目评审，把入口加入仓库的 `AGENTS.md`，或在任务中显式要求读取 `.ket/skills/knowledge/SKILL.md`、`.ket/skills/development/SKILL.md`、`.ket/skills/review/SKILL.md`。
-- **Claude Code。** 通过项目评审，把入口加入仓库的 `CLAUDE.md`，或用 `--append-system-prompt-file` 加载对应 Skill 文件。
+- **Codex。** 使用上面的 `ket` Skill，或通过项目评审把工作流入口加入仓库的 `AGENTS.md`。
+- **Claude Code。** 通过项目评审使用共享的 `AGENTS.md`。已有 `CLAUDE.md` 的项目需先合并并移除重复文件，或把 Project instructions 配置为同时加载 `CLAUDE.md` 与 `AGENTS.md`。
 - **手动使用。** 先阅读 `.ket/SKILL.md` 与对应 Skill，从 `.ket/templates/` 实例化对象模板，然后执行上述命令。KET 模板源码位于 `skills/`，项目副本随项目配置一起走 Git 评审。
 
 可由项目审核合入的入口文本如下。

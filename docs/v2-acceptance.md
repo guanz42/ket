@@ -33,6 +33,8 @@ python3 scripts/benchmark-scan.py /tmp/ket-bench --files 50000 --samples 3
 
 ## Codex 与 Claude Code 接入实测
 
+本节记录执行时的历史验证结果。当前接入建议已统一为共享 `AGENTS.md`：Claude Code `2.1.277` 或更新版本在工作目录及上级目录不存在 `CLAUDE.md` / `CLAUDE.local.md` 时直接读取 `AGENTS.md`。
+
 在临时 Git 仓库运行 `ket setup --yes --project-id agent-pilot`，实例化能力规则（`billing`，含 2/4 维度覆盖缺口）、待决问题（`Q-001`，`due=2026-06-01`）、数据契约（`points_ledger`）与任务（`renewal-check`），并写入 [接入指南](agent-integration.md) 提供的 `AGENTS.md` 与 `CLAUDE.md`：
 
 | Agent | 接入方式 | 实测结果 |

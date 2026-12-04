@@ -228,6 +228,16 @@
       "reason": "Embedded Knowledge/Development/Review skills and v2 object templates"
     },
     {
+      "id": "agent-skill",
+      "repository": "main",
+      "glob": ".agents/skills/ket/**",
+      "capabilities": [
+        "knowledge-lifecycle"
+      ],
+      "contracts": [],
+      "reason": "Installable KET entrypoint for coding agents"
+    },
+    {
       "id": "cli-context",
       "repository": "main",
       "glob": "internal/cli/context*.go",

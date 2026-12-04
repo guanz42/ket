@@ -1,10 +1,14 @@
 # Knowledge Engineering Toolkit (KET)
 
-KET 是面向开发者、编码 Agent 和 CI 的知识工程工具包。它用 Git 管理项目知识，让研发任务能按固定版本读取上下文、校验知识记录并追溯来源。
+KET 帮助编码 Agent 按项目规则评审需求、推进研发和回写决策。项目知识由 Git 管理，开发者与 CI 可用同一个 CLI 按固定版本读取上下文、校验知识记录并追溯来源。
 
 KET v2 提供项目初始化、任务上下文、能力规则、待决问题回写和数据契约。Knowledge、Development 和 Review 三个 Skill 随 CLI 分发。多仓工作流支持表引用扫描、变更影响、知识过期检查和受保护 PR 校验。
 
 配置、知识元数据、本机绑定、变更声明和 JSON 输出使用 `schema_version: 2`。参见 [v2 规格](docs/spec-v2.md)和 [GitHub 受保护 PR 示例](examples/github-actions/README.md)。
+
+## 从 Agent 开始
+
+Codex 可从本仓库的 `ket` Skill 进入 KET 工作流。Claude Code `2.1.277` 或更新版本可直接读取共享的 `AGENTS.md`。把 Skill 安装到个人目录后，Codex 也能在其他 KET 项目中直接说“帮我评审这个需求”或“把刚确认的结论写回项目”。见 [首次使用](docs/quick-start.md)。
 
 ## 构建与验证
 

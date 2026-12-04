@@ -13,4 +13,4 @@
 
 - `docs/spec-v2.md`（KET v2 需求规格）
 - `docs/agent-integration.md`（Coding Agent 接入指南）
-- `skills/**`、`internal/cli/{rules,questions,decisions,task,context,context_output,markdown,validate}.go`
+- `.agents/skills/ket/**`、`skills/**`、`internal/cli/{rules,questions,decisions,task,context,context_output,markdown,validate}.go`

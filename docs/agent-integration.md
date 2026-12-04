@@ -48,9 +48,11 @@ CI 环境可通过 `--repo-path ID=ABS_PATH` 临时覆盖本机绑定。
 
 ---
 
-## 2. Codex 项目级接入
+## 2. Codex 与 Claude Code 共享项目级接入
 
-推荐通过项目评审将下方片段合入仓库根目录的 `AGENTS.md`（对本仓库内所有 Codex 会话生效），也可以在单次任务提示中显式要求 Codex 读取对应 Skill 文件。
+默认使用 [可安装的 `ket` Skill](quick-start.md#安装-ket-skill)。需要在项目中固定团队流程时，可以通过项目评审将下方片段合入仓库根目录的 `AGENTS.md`，也可以在单次任务中显式指定工作流。
+
+Claude Code `2.1.277` 或更新版本支持直接读取 `AGENTS.md`。默认情况下，只要工作目录或任意上级目录存在 `CLAUDE.md`、`.claude/CLAUDE.md` 或 `CLAUDE.local.md`，Claude Code 就只读这些文件并跳过 `AGENTS.md`。因此采用共享入口的项目应移除重复的 `CLAUDE.md`，或把 **Project instructions** 设置为 `claude-md-and-agents-md`。见 [Claude Code 官方项目指令规则](https://code.claude.com/docs/en/memory#agents-md)。
 
 ### `AGENTS.md` 推荐配置
 
@@ -72,9 +74,9 @@ CI 环境可通过 `--repo-path ID=ABS_PATH` 临时覆盖本机绑定。
 4. 完成后按 `.ket/skills/knowledge/SKILL.md` 完成回写与收尾检查，运行 `ket validate --task <slug>`，再走项目原 Git 评审流程。
 ```
 
-### Codex 显式加载示例
+### Agent 显式加载示例
 
-在未修改 `AGENTS.md` 或做专项复核时，可在 Codex 提示中直接指定：
+在未修改 `AGENTS.md` 或做专项复核时，可在 Codex 或 Claude Code 提示中直接指定：
 
 ```text
 请先读取 .ket/SKILL.md 和 .ket/skills/review/SKILL.md，针对任务 billing-v2 运行
@@ -85,41 +87,7 @@ CI 环境可通过 `--repo-path ID=ABS_PATH` 临时覆盖本机绑定。
 
 ---
 
-## 3. Claude Code 项目级接入
-
-推荐通过项目评审将下方片段合入仓库根目录的 `CLAUDE.md`（Claude Code 启动时自动加载）；也可以在命令中显式阅读 Skill，或使用 `--append-system-prompt-file` 按需注入。
-
-### `CLAUDE.md` 推荐配置
-
-```markdown
-## KET Workflow
-
-This repository uses KET (`.ket/ket.json`) for capability rules, open questions (`Q-ID`), ADRs, data contracts, and task context.
-
-### Load the relevant Skill before acting
-- Pre-review checks & review reports: read `.ket/skills/review/SKILL.md`.
-- Task development, fast Q-ID creation, interim assumptions & answer verification: read `.ket/skills/development/SKILL.md`.
-- Provenance-backed knowledge authoring, writeback, staleness & task closure: read `.ket/skills/knowledge/SKILL.md`.
-- Root index and templates: `.ket/SKILL.md` and `.ket/templates/`.
-
-### Standard CLI commands & rules
-- Start tasks with `ket doctor`, `ket task init <slug>`, and `ket context --task <slug> --format markdown`.
-- Run `ket validate --task <slug> --as-of YYYY-MM-DD` before review and before closing a task.
-- For shared tables and code changes, run `ket scan`, `ket impact`, and `ket stale`.
-- Treat `recorded` rules (`written` / `oral_recorded`) as authoritative; keep `code_derived` and `ai_draft` proposals clearly labeled (`ai_draft` for AI-proposed review scenarios) and never promote them without human confirmation.
-- Never auto-commit or bypass normal Git review.
-```
-
-### Claude Code 临时注入方式（无需改动 `CLAUDE.md`）
-
-```sh
-cat .ket/SKILL.md .ket/skills/review/SKILL.md > /tmp/ket-review-prompt.md
-claude --append-system-prompt-file /tmp/ket-review-prompt.md
-```
-
----
-
-## 4. 标准 CLI 命令速查
+## 3. 标准 CLI 命令速查
 
 结构化调用统一追加 `--json`。输出使用 `schema_version: 2`，符合 `schemas/v2/envelope.schema.json`。Context 的固定提交见 `resolved_revision`，知识条目的 `eligibility` 为 `AUTHORITATIVE`、`CANDIDATE`、`TASK_ONLY` 或 `HISTORICAL`。
 

@@ -4,11 +4,13 @@
 
 本仓库使用 KET v2（`schema_version: 2`）自举管理项目能力规则、待决问题（`Q-ID`）、决策记录（`ADR`）与任务上下文，知识库统一收拢在 `.ket/` 目录，共享配置见 `.ket/ket.json`。
 
+Codex 与 Claude Code 共享本文件作为项目级入口。Claude Code `2.1.277` 或更新版本在没有 `CLAUDE.md` / `CLAUDE.local.md` 时直接读取 `AGENTS.md`；Codex 还可从 `.agents/skills/ket/SKILL.md` 进入 KET 工作流。
+
 ### 项目能力划分
 
 - `protocol-config`：Schema v2 协议、严格 JSON 校验、`setup`/`doctor`/`repo`、CLI 写入与退出码边界（`cmd/ket/**`、`schemas/v2/**`、`internal/cli/{cli,project,setup,doctor,repo,terminal}.go`）
 - `snapshot-storage`：Git 离线确定性快照读取、路径安全与跨平台原子文件系统操作（`internal/{snapshot,gitlocal,pathguard,atomicfs}/**`）
-- `knowledge-lifecycle`：来源纪律、能力规则覆盖校验、待决问题回写、任务上下文隔离与内置 Skill（`skills/**`、`internal/cli/{context*,rules*,questions*,decisions,task,markdown,validate}.go`）
+- `knowledge-lifecycle`：来源纪律、能力规则覆盖校验、待决问题回写、任务上下文隔离与 Skill（`.agents/skills/ket/**`、`skills/**`、`internal/cli/{context*,rules*,questions*,decisions,task,markdown,validate}.go`）
 - `cross-repo-governance`：数据契约、跨仓表静态扫描、路径/表级影响分析、核对点过期检查与受保护 PR 门禁（`internal/cli/{contracts*,scan*,impact*,stale*,validate_pr*}.go`、`examples/github-actions/**`）
 
 ### 按场景加载 Skill

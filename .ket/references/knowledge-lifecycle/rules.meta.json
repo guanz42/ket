@@ -62,6 +62,11 @@
       "type": "issue",
       "ref": "https://github.com/guanz42/ket/issues/7",
       "note": "脚手架统一使用 templates/** 模板路径，并修复未提交知识树下 nextSequentialNumber 空指针边界（ADR-008）"
+    },
+    {
+      "type": "doc",
+      "ref": ".agents/skills/ket/SKILL.md",
+      "note": "可安装 Coding Agent 入口的 CLI 兼容、初始化、固定快照与工作树草案边界"
     }
   ],
   "interacting_capabilities": [
