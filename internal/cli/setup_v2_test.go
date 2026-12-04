@@ -35,7 +35,7 @@ func TestSetupV2ScaffoldsDirectoriesTemplatesAndReviewSkill(t *testing.T) {
 		"questions",
 		"contracts/data",
 		"archive",
-		"SKILL.md",
+		"README.md",
 		"skills/knowledge/SKILL.md",
 		"skills/development/SKILL.md",
 		"skills/review/SKILL.md",
@@ -62,7 +62,7 @@ func TestSetupV2ScaffoldsDirectoriesTemplatesAndReviewSkill(t *testing.T) {
 	r, _ := run(t, root, 0, "setup", "--yes", "--project-id", "v2-app", "--json")
 	resultField(t, r, "outcome", "created")
 	resultField(t, r, "knowledge_prefix", ".ket")
-	for _, forbiddenRoot := range []string{"ket.json", "SKILL.md", "knowledge", "development", "review"} {
+	for _, forbiddenRoot := range []string{"ket.json", "README.md", "knowledge", "development", "review"} {
 		if _, err := os.Stat(filepath.Join(root, forbiddenRoot)); !os.IsNotExist(err) {
 			t.Fatalf("setup unexpectedly created root entry %q: %v", forbiddenRoot, err)
 		}
@@ -79,7 +79,7 @@ func TestSetupV2ScaffoldsDirectoriesTemplatesAndReviewSkill(t *testing.T) {
 	if cfg.Knowledge.Contracts != "contracts/data" {
 		t.Fatalf("contracts_directory = %q, want contracts/data", cfg.Knowledge.Contracts)
 	}
-	wantEntrypoints := []string{"SKILL.md", "skills/knowledge/SKILL.md", "skills/development/SKILL.md", "skills/review/SKILL.md"}
+	wantEntrypoints := []string{"README.md", "skills/knowledge/SKILL.md", "skills/development/SKILL.md", "skills/review/SKILL.md"}
 	if !slices.Equal(cfg.Knowledge.Entrypoints, wantEntrypoints) {
 		t.Fatalf("entrypoints = %v, want %v", cfg.Knowledge.Entrypoints, wantEntrypoints)
 	}
@@ -94,7 +94,7 @@ func TestSetupV2ScaffoldsDirectoriesTemplatesAndReviewSkill(t *testing.T) {
 
 	// Verify Skill contents cover required v2 workflows.
 	skillChecks := map[string][]string{
-		"SKILL.md": {
+		"README.md": {
 			"v2-app",
 			"skills/knowledge/SKILL.md",
 			"skills/development/SKILL.md",
@@ -347,7 +347,7 @@ func TestAgentIntegrationDocsCoverCodexAndClaudeCode(t *testing.T) {
 		"AGENTS.md",
 		"Claude Code",
 		"CLAUDE.md",
-		".ket/SKILL.md",
+		".ket/README.md",
 		".ket/skills/knowledge/SKILL.md",
 		".ket/skills/development/SKILL.md",
 		".ket/skills/review/SKILL.md",
@@ -376,7 +376,7 @@ func TestSetupV2AndTaskInitGenerateChineseKnowledgeDocs(t *testing.T) {
 
 	// All four embedded Skills default to Simplified Chinese and keep protocol identifiers intact.
 	chineseSkillChecks := map[string][]string{
-		"SKILL.md":                    {"内置 Skill", "Agent-Executed, Human-Decided", "单一真相源（SSOT）", "对象模板", "文档语言约定", "默认使用简体中文"},
+		"README.md":                   {"内置 Skill", "Agent-Executed, Human-Decided", "单一真相源（SSOT）", "对象模板", "文档语言约定", "默认使用简体中文"},
 		"skills/knowledge/SKILL.md":   {"Knowledge Skill（知识建库与维护）", "默认使用简体中文", "严守来源纪律", "ADR 沉淀克制原则"},
 		"skills/development/SKILL.md": {"Development Skill（任务研发与缺口跟踪）", "默认使用简体中文", "先行假设与 PR 引用", "ket task status"},
 		"skills/review/SKILL.md":      {"Review Skill（评审前检查与风险发现）", "默认使用简体中文", "输出五段式评审前报告", "Agent-Executed, Human-Decided"},

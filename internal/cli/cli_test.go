@@ -363,7 +363,7 @@ func TestSetupRejectsConflictingGeneratedNavigation(t *testing.T) {
 	root := testgit.Init(t, "sha1")
 	run(t, root, 0, "setup", "--yes", "--project-id", "original")
 	ket := filepath.Join(root, defaultKnowledgeDir)
-	original := read(t, ket, "SKILL.md")
+	original := read(t, ket, "README.md")
 	if err := os.Remove(filepath.Join(ket, configFile)); err != nil {
 		t.Fatal(err)
 	}
@@ -373,7 +373,7 @@ func TestSetupRejectsConflictingGeneratedNavigation(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(ket, configFile)); !os.IsNotExist(err) {
 		t.Fatalf("setup persisted a conflicting configuration: %v", err)
 	}
-	if got := read(t, ket, "SKILL.md"); got != original {
+	if got := read(t, ket, "README.md"); got != original {
 		t.Fatal("setup rewrote the existing navigation file")
 	}
 	run(t, root, 0, "setup", "--yes", "--project-id", "original")
@@ -384,9 +384,9 @@ func TestValidationRejectsKnowledgeReferencesOutsideContextScope(t *testing.T) {
 	run(t, root, 0, "setup", "--yes")
 	run(t, root, 0, "task", "init", "selected")
 	ket := filepath.Join(root, defaultKnowledgeDir)
-	testgit.Write(t, ket, "README.md", "# Project")
+	testgit.Write(t, ket, "notes.md", "# Project")
 	editJSON(t, ket, "iterations/selected/iteration.json", func(record map[string]any) {
-		record["knowledge_refs"] = []string{"README.md"}
+		record["knowledge_refs"] = []string{"notes.md"}
 	})
 	r, _ := run(t, root, 1, "validate", "--task", "selected", "--json")
 	expectDiagnostic(t, r, "KET_CONTEXT_SCOPE")

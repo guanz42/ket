@@ -35,7 +35,7 @@ func TestImpactClassifiesManagedKnowledgePaths(t *testing.T) {
 		base := commit(t, root, "base")
 
 		run(t, root, 0, "task", "init", "snr-check")
-		testgit.Write(t, ket, "SKILL.md", "# updated entrypoint\n")
+		testgit.Write(t, ket, "README.md", "# updated entrypoint\n")
 		testgit.Write(t, ket, "skills/knowledge/SKILL.md", "# updated knowledge skill\n")
 		testgit.Write(t, ket, "questions/Q-001.md", "# Q-001\n")
 		testgit.Write(t, ket, "decisions/ADR-001.md", "# ADR-001\n")
@@ -54,7 +54,7 @@ func TestImpactClassifiesManagedKnowledgePaths(t *testing.T) {
 		}
 		knowledgeFiles := stringSliceField(t, r.Result, "knowledge_files")
 		for _, want := range []string{
-			".ket/SKILL.md",
+			".ket/README.md",
 			".ket/skills/knowledge/SKILL.md",
 			".ket/archive/legacy.md",
 			".ket/contracts/data/orders.md",
@@ -122,10 +122,10 @@ func TestImpactClassifiesManagedKnowledgePaths(t *testing.T) {
 		ket := filepath.Join(root, defaultKnowledgeDir)
 		temporaryConfig(t, t.TempDir())
 		run(t, root, 0, "setup", "--yes")
-		addImpactRule(t, root, "main", ".ket/SKILL.md")
+		addImpactRule(t, root, "main", ".ket/README.md")
 		base := commit(t, root, "base")
 
-		testgit.Write(t, ket, "SKILL.md", "# explicitly mapped skill\n")
+		testgit.Write(t, ket, "README.md", "# explicitly mapped skill\n")
 		testgit.Write(t, ket, "questions/Q-001.md", "# Q-001\n")
 
 		r, _ := run(t, root, 0, "impact", "--base", base, "--worktree", "--json")
@@ -140,7 +140,7 @@ func TestImpactClassifiesManagedKnowledgePaths(t *testing.T) {
 			t.Fatalf("unmapped_files = %v, want empty", got)
 		}
 		if candidates := r.Result["candidate_impacts"].([]any); len(candidates) != 2 {
-			t.Fatalf("expected explicit rule candidates for .ket/SKILL.md, got %v", candidates)
+			t.Fatalf("expected explicit rule candidates for .ket/README.md, got %v", candidates)
 		}
 	})
 
@@ -196,7 +196,7 @@ func TestImpactClassifiesManagedKnowledgePaths(t *testing.T) {
 		code := testgit.Init(t, "sha1")
 		testgit.Write(t, code, "README.md", "base\n")
 		base := commit(t, code, "base")
-		testgit.Write(t, code, ".ket/SKILL.md", "external skill file\n")
+		testgit.Write(t, code, ".ket/README.md", "external skill file\n")
 		testgit.Write(t, code, ".ket/questions/Q-001.md", "external knowledge doc\n")
 		head := commit(t, code, "add colliding names")
 
@@ -206,7 +206,7 @@ func TestImpactClassifiesManagedKnowledgePaths(t *testing.T) {
 		if got := stringSliceField(t, r.Result, "knowledge_files"); len(got) != 0 {
 			t.Fatalf("external repo knowledge_files = %v, want empty", got)
 		}
-		if got := stringSliceField(t, r.Result, "unmapped_files"); !slices.Equal(got, []string{".ket/SKILL.md", ".ket/questions/Q-001.md"}) {
+		if got := stringSliceField(t, r.Result, "unmapped_files"); !slices.Equal(got, []string{".ket/README.md", ".ket/questions/Q-001.md"}) {
 			t.Fatalf("external repo unmapped_files = %v", got)
 		}
 	})
@@ -221,7 +221,7 @@ func TestImpactClassifiesManagedKnowledgePaths(t *testing.T) {
 		run(t, sub, 0, "setup", "--yes", "--project-id", "subproj")
 		base := commit(t, repo, "base")
 
-		testgit.Write(t, repo, "docs-ket/SKILL.md", "# sub skill\n")
+		testgit.Write(t, repo, "docs-ket/README.md", "# sub skill\n")
 		testgit.Write(t, repo, "docs-ket/questions/Q-001.md", "# sub Q-001\n")
 		testgit.Write(t, repo, "docs-ket/templates/rules/rules.md", "# sub tpl\n")
 		editJSON(t, sub, configFile, func(cfg map[string]any) {
@@ -233,7 +233,7 @@ func TestImpactClassifiesManagedKnowledgePaths(t *testing.T) {
 		r, _ := run(t, sub, 0, "impact", "--base", base, "--worktree", "--json")
 		resultField(t, r, "mapping_coverage", "NONE")
 		if got := stringSliceField(t, r.Result, "knowledge_files"); !slices.Equal(got, []string{
-			"docs-ket/SKILL.md",
+			"docs-ket/README.md",
 			"docs-ket/questions/Q-001.md",
 			"docs-ket/templates/rules/rules.md",
 		}) {

@@ -23,17 +23,17 @@ type operation struct {
 	Path   string `json:"path"`
 }
 
-const rootSkill = "SKILL.md"
+const rootEntrypoint = "README.md"
 
 var setupNextSteps = []string{
-	"Read SKILL.md, skills/knowledge/SKILL.md, skills/development/SKILL.md and skills/review/SKILL.md under the knowledge root",
+	"Read README.md, skills/knowledge/SKILL.md, skills/development/SKILL.md and skills/review/SKILL.md under the knowledge root",
 	"Instantiate templates from templates/ to build initial evidence-backed knowledge, then run ket validate",
 	"Review and commit the configuration and knowledge through the project's Git workflow",
 	"Run ket doctor and ket context --task SLUG --format markdown",
 }
 
 var setupEntrypointSources = map[string]string{
-	rootSkill:                     "SKILL.md",
+	rootEntrypoint:                "README.md",
 	"skills/knowledge/SKILL.md":   "knowledge/SKILL.md",
 	"skills/development/SKILL.md": "development/SKILL.md",
 	"skills/review/SKILL.md":      "review/SKILL.md",
@@ -164,7 +164,7 @@ func (a *invocation) setup() {
 	}
 	for _, name := range current.Knowledge.Entrypoints {
 		op := a.planEntry(w, name, snapshot.File)
-		if !configured && name == rootSkill && op.Action == "reuse" {
+		if !configured && name == rootEntrypoint && op.Action == "reuse" {
 			if err := checkSetupNavigation(a, w, current.Project.ID); err != nil {
 				op.Action = "conflict"
 				a.problem(1, "KET_SETUP_CONFLICT", name, err)
@@ -228,11 +228,11 @@ func (a *invocation) setup() {
 }
 
 func checkSetupNavigation(a *invocation, w snapshot.SnapshotReader, projectID string) error {
-	actual, err := w.ReadFile(a, rootSkill)
+	actual, err := w.ReadFile(a, rootEntrypoint)
 	if err != nil {
 		return err
 	}
-	template, err := setupTemplate(rootSkill, "{{project}}")
+	template, err := setupTemplate(rootEntrypoint, "{{project}}")
 	if err != nil {
 		return err
 	}

@@ -18,12 +18,12 @@ Codex 与 Claude Code 共享本文件作为项目级入口。Claude Code `2.1.27
 - **需求 / 设计 / 变更评审前**：读取 `.ket/skills/review/SKILL.md`。
 - **任务研发、缺口登记、先行假设与答复核对**：读取 `.ket/skills/development/SKILL.md`。
 - **建库、规则/契约/ADR 起草、答复回写与任务收尾**：读取 `.ket/skills/knowledge/SKILL.md`。
-- 完整导航与模板路径见 `.ket/SKILL.md` 与 `.ket/templates/`。
+- 完整导航与模板路径见 `.ket/README.md` 与 `.ket/templates/`。
 
 ### 标准执行约束
 
 1. 任务开始时运行 `ket doctor`；按需执行 `ket task init <slug>`，在 `.ket/iterations/<slug>/iteration.json` 填写关联能力、契约与问题后运行 `ket context --task <slug> --format markdown`。
 2. 评审前运行 `ket validate --task <slug> --as-of YYYY-MM-DD --json`；涉及代码改动时补充运行 `ket impact --base <SHA> --worktree --json` 与 `ket stale --json`（如涉及共享表则补充 `ket scan --runtime-only --json`）。
 3. 严格区分权威规则（`recorded` + `written`/`oral_recorded`）与候选内容（`draft`/`code_derived`/`ai_draft`）。AI 新提出的场景或待确认问题必须标记 `ai_draft`，不得伪造正式产品答复。
-4. 修改 `skills/` 下的嵌入式 Skill 或模板后，如需同步到本仓自举副本（`.ket/SKILL.md`、`.ket/skills/{knowledge,development,review}/SKILL.md`、`.ket/templates/`），应一并核对并走常规测试。
+4. 修改 `skills/` 下的嵌入式 Skill 或模板后，如需同步到本仓自举副本（`.ket/README.md`、`.ket/skills/{knowledge,development,review}/SKILL.md`、`.ket/templates/`），应一并核对并走常规测试。
 5. 提交前运行 `go vet ./...`、`go test -count=1 ./...` 与 `ket validate`，再走项目原 Git 评审流程（KET CLI 永不自动 `git commit` / `git push`）。

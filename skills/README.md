@@ -2,6 +2,8 @@
 
 KET 方法版本 {{version}}
 
+本文件是项目知识导航入口，不是面向 Coding Agent 自动发现的 Skill；标准 `ket` Skill 通常位于 `.agents/skills/ket/SKILL.md` 或个人 Skill 目录。
+
 ## 协作定位（Agent-Executed, Human-Decided）
 
 - KET 采用 **「Agent 执行、人类拍板」** 协作模式：由 Coding Agent 负责加载上下文、运行校验、维护任务与 `.meta.json` 元数据同步、起草评审报告与知识回写；人类聚焦审阅 `02-review.md` 与拍板业务/架构决策。

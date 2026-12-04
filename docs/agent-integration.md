@@ -24,8 +24,8 @@ ket doctor
 
 新项目 `ket setup` 会将所有知识库文件聚合创建在单一目录 `.ket/` 下（原项目根目录零平铺污染）：
 
-- `.ket/ket.json`（含默认 `iterations`、`references`、`decisions`、`questions`、`contracts/data`、`archive` 及四个 Skill 入口）
-- `.ket/SKILL.md`（统一总入口）以及 `.ket/skills/knowledge/SKILL.md`、`.ket/skills/development/SKILL.md`、`.ket/skills/review/SKILL.md`
+- `.ket/ket.json`（含默认 `iterations`、`references`、`decisions`、`questions`、`contracts/data`、`archive` 及一个导航入口与三个场景 Skill）
+- `.ket/README.md`（统一导航入口）以及 `.ket/skills/knowledge/SKILL.md`、`.ket/skills/development/SKILL.md`、`.ket/skills/review/SKILL.md`
 - 五类知识对象模板（位于 `.ket/templates/`）：
   - 能力规则：`.ket/templates/rules/rules.md` + `rules.meta.json`
   - 待决问题：`.ket/templates/question/Q-000.md` + `Q-000.meta.json`
@@ -65,7 +65,7 @@ Claude Code `2.1.277` 或更新版本支持直接读取 `AGENTS.md`。默认情�
 - **需求 / 设计 / 变更评审前**：读取 `.ket/skills/review/SKILL.md`。
 - **任务研发、缺口登记、先行假设与答复核对**：读取 `.ket/skills/development/SKILL.md`。
 - **建库、规则/契约/ADR 起草、答复回写与任务收尾**：读取 `.ket/skills/knowledge/SKILL.md`。
-- 完整导航与模板路径见 `.ket/SKILL.md` 与 `.ket/templates/`。
+- 完整导航与模板路径见 `.ket/README.md` 与 `.ket/templates/`。
 
 ### 标准执行约束
 1. 任务开始时运行 `ket doctor`；按需执行 `ket task init <slug>`，在 `iteration.json` 填写关联能力、契约与问题后运行 `ket context --task <slug> --format markdown`。
@@ -79,7 +79,7 @@ Claude Code `2.1.277` 或更新版本支持直接读取 `AGENTS.md`。默认情�
 在未修改 `AGENTS.md` 或做专项复核时，可在 Codex 或 Claude Code 提示中直接指定：
 
 ```text
-请先读取 .ket/SKILL.md 和 .ket/skills/review/SKILL.md，针对任务 billing-v2 运行
+请先读取 .ket/README.md 和 .ket/skills/review/SKILL.md，针对任务 billing-v2 运行
 `ket context --task billing-v2 --format markdown` 和
 `ket validate --task billing-v2 --as-of 2026-06-10 --json`，
 按 Review Skill 要求的五个分区输出评审前报告，并将你新提出的场景标为 ai_draft。

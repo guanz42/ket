@@ -172,13 +172,13 @@ func TestDecodeConfigV2SemanticRejections(t *testing.T) {
 		{
 			name: "entrypoint overlaps default questions_directory",
 			edit: func(c map[string]any) {
-				c["knowledge"].(map[string]any)["entrypoints"] = []string{"SKILL.md", "questions/README.md"}
+				c["knowledge"].(map[string]any)["entrypoints"] = []string{"README.md", "questions/README.md"}
 			},
 		},
 		{
 			name: "entrypoint overlaps default contracts_directory",
 			edit: func(c map[string]any) {
-				c["knowledge"].(map[string]any)["entrypoints"] = []string{"SKILL.md", "contracts/data/index.md"}
+				c["knowledge"].(map[string]any)["entrypoints"] = []string{"README.md", "contracts/data/index.md"}
 			},
 		},
 		{

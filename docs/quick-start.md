@@ -30,7 +30,7 @@ ket setup
 ket doctor
 ```
 
-非交互环境用 `ket setup --yes --json` 创建。Setup 在 `.ket/` 内生成 v2 配置（`.ket/ket.json`）、统一入口 `.ket/SKILL.md`、三个场景 Skill（`.ket/skills/{knowledge,development,review}/SKILL.md`）和五类知识对象模板（`.ket/templates/`）。用 `.ket/skills/knowledge/SKILL.md` 建立首个能力，例如在 `.ket/ket.json` 声明 `access` 和 owner，再从模板创建 `.ket/references/access/rules.md` 与 `rules.meta.json`。填入可追溯来源，按项目 Git 流程审查并提交。
+非交互环境用 `ket setup --yes --json` 创建。Setup 在 `.ket/` 内生成 v2 配置（`.ket/ket.json`）、统一导航入口 `.ket/README.md`、三个场景 Skill（`.ket/skills/{knowledge,development,review}/SKILL.md`）和五类知识对象模板（`.ket/templates/`）。用 `.ket/skills/knowledge/SKILL.md` 建立首个能力，例如在 `.ket/ket.json` 声明 `access` 和 owner，再从模板创建 `.ket/references/access/rules.md` 与 `rules.meta.json`。填入可追溯来源，按项目 Git 流程审查并提交。
 
 ```sh
 ket validate
@@ -107,7 +107,7 @@ ket validate --repo backend --repo-path backend=/checkout/backend \
 
 - **Codex。** 使用上面的 `ket` Skill，或通过项目评审把工作流入口加入仓库的 `AGENTS.md`。
 - **Claude Code。** 通过项目评审使用共享的 `AGENTS.md`。已有 `CLAUDE.md` 的项目需先合并并移除重复文件，或把 Project instructions 配置为同时加载 `CLAUDE.md` 与 `AGENTS.md`。
-- **手动使用。** 先阅读 `.ket/SKILL.md` 与对应 Skill，从 `.ket/templates/` 实例化对象模板，然后执行上述命令。KET 模板源码位于 `skills/`，项目副本随项目配置一起走 Git 评审。
+- **手动使用。** 先阅读 `.ket/README.md` 与对应 Skill，从 `.ket/templates/` 实例化对象模板，然后执行上述命令。KET 模板源码位于 `skills/`，项目副本随项目配置一起走 Git 评审。
 
 可由项目审核合入的入口文本如下。
 

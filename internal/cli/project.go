@@ -206,7 +206,7 @@ func defaultConfig(id string) configuration {
 			Decisions: "decisions", Questions: "questions",
 			Contracts: "contracts/data", Archive: "archive",
 			Entrypoints: []string{
-				rootSkill,
+				rootEntrypoint,
 				"skills/knowledge/SKILL.md",
 				"skills/development/SKILL.md",
 				"skills/review/SKILL.md",
@@ -231,7 +231,7 @@ func (l *layout) defaults() {
 		l.Archive = "archive"
 	}
 	if l.Entrypoints == nil {
-		l.Entrypoints = []string{rootSkill, "skills/knowledge/SKILL.md", "skills/development/SKILL.md", "skills/review/SKILL.md"}
+		l.Entrypoints = []string{rootEntrypoint, "skills/knowledge/SKILL.md", "skills/development/SKILL.md", "skills/review/SKILL.md"}
 	}
 }
 

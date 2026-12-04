@@ -106,7 +106,7 @@ func TestValidateDataContractsHappyPathAndScopes(t *testing.T) {
 
 	// 1. Recorded written contract covering impact_rules["points-rule"].contracts.
 	writeContract(t, root, dir, "points_ledger", validContractMeta("points_ledger", "points_ledger", sha40),
-		"# Points Ledger\n\nSee [billing draft](billing_draft.md) and [root skill](../../SKILL.md).\n")
+		"# Points Ledger\n\nSee [billing draft](billing_draft.md) and [root entrypoint](../../README.md).\n")
 
 	// 2. Draft ai_draft contract with empty owners, empty writers/readers, external sha256 verified_against, oral/draft coverage.
 	draftMeta := map[string]any{
