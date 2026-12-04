@@ -238,8 +238,8 @@ func (v *validation) tasks() {
 		}
 		relative := strings.TrimPrefix(entry.Path, k.Tasks+"/")
 		slug, tail, _ := strings.Cut(relative, "/")
-		if !validSlug(slug) || tail == "" && entry.Kind != snapshot.Directory {
-			v.problem(1, "KET_TASK_METADATA_INVALID", entry.Path, errors.New("expected a directory with a valid task slug"))
+		if !validTaskSlug(slug) || tail == "" && entry.Kind != snapshot.Directory {
+			v.problem(1, "KET_TASK_METADATA_INVALID", entry.Path, errors.New("expected an NNN-name task directory (001-999)"))
 			if entry.Kind == snapshot.Directory {
 				return fs.SkipDir
 			}

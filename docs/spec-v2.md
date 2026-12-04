@@ -97,7 +97,7 @@ Knowledge、Development、Review 三个 Skill 分别支持建库和收尾、研�
 | 问题答复 | `answer` 包含 `summary`、`answered_by`、`answered_on`、`channel`、`recorded_by`，可填 `trace_ref`。渠道为 `oral`、`meeting`、`chat`、`other`。open 阶段省略 answer，dropped 阶段填 `dropped_reason`。`written_back_to[]` 每项含 `path` 和可选 `anchor`。 |
 | 决策记录 | 在决策目录中用稳定 ID 和正文路径配对，例如 `ADR-001`。口头产品决策的 `review_evidence` 可为空，此时 `source_questions` 至少关联一条已答问题。 |
 | 数据契约 | 用 `contract_id` 命名配对文件，`document` 指向同名正文。`kind` 为 `data_table`，包含 `tables[].name`、`owner_repository`、`owners`、`declared_writers`、`declared_readers`、`capabilities` 和 `change_rules`。读写数组允许为空，每项含登记的 `repository_id`，省略或留空 `paths` 表示仓库级使用。recorded 要求非空 owners 和书面或口头记录来源，依据记在正文。 |
-| 任务与核对点 | `iteration.json` 的 `related_questions` 为去重的 Q-ID 列表，缺省为空。`closure.knowledge_refs` 含 `knowledge_revision` 和 `path`。`verified_against[]` 含 `repository_id`、`revision` 和 `verified_on`。 |
+| 任务与核对点 | 任务目录名、`task_slug`、问题的 `source_task` 以及 CLI 的任务参数均使用 `NNN-<主题>`，例如 `001-fix-access`。序号范围是 `001` 到 `999`，主题由小写字母、数字及分隔用连字符组成，完整 slug 最长 64 个字符。`related_questions` 为去重的 Q-ID 列表，缺省为空。`closure.knowledge_refs` 含 `knowledge_revision` 和 `path`。`verified_against[]` 含 `repository_id`、`revision` 和 `verified_on`。 |
 
 场景用稳定 ID 定位。场景的 `when` 键必须属于声明的维度，取值来自该维度的唯一值列表或通配符 `*`。完成问题回写时一并更新场景状态，并用 Q-ID 追溯答复。覆盖检查统计场景登记情况，规则语义由研发 owner 核对。
 

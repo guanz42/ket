@@ -1,0 +1,42 @@
+{
+  "schema_version": 2,
+  "task_slug": "007-cli-human-ergonomics",
+  "title": "优化日常 CLI 命令智能默认值与面向人类的终端输出体验",
+  "source_type": "self_driven",
+  "source": "https://github.com/guanz42/ket/issues/6",
+  "owner": "guanz42",
+  "status": "closed",
+  "stages": [
+    "design",
+    "review"
+  ],
+  "knowledge_base_sha": "06ea5fb778595466c6d8031ce7b83f87bc71ec28",
+  "repositories": [
+    {
+      "id": "main"
+    }
+  ],
+  "related_capabilities": [
+    "protocol-config",
+    "cross-repo-governance",
+    "knowledge-lifecycle"
+  ],
+  "related_contracts": [],
+  "related_questions": [],
+  "knowledge_refs": [],
+  "closure": {
+    "disposition": "updated",
+    "summary": "已完成 ket impact --worktree 默认 HEAD 基线、ket validate --scope worktree 默认本地当天到期检查（保持 --scope baseline 无墙钟确定性 NOT_RUN）及 validate/impact/stale 面向人类的非 JSON 分组输出增强，补充回归测试并同步文档与 protocol-config、knowledge-lifecycle、cross-repo-governance 能力规则。",
+    "knowledge_refs": [
+      {
+        "path": "references/protocol-config/rules.md"
+      },
+      {
+        "path": "references/knowledge-lifecycle/rules.md"
+      },
+      {
+        "path": "references/cross-repo-governance/rules.md"
+      }
+    ]
+  }
+}

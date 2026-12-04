@@ -1,0 +1,35 @@
+{
+  "schema_version": 2,
+  "task_slug": "010-iteration-directory-order",
+  "title": "按三位序号排列迭代目录",
+  "source_type": "self_driven",
+  "source": "2026-12-04 用户确认三位迭代序号、迁移历史目录并停用无编号格式",
+  "owner": null,
+  "status": "closed",
+  "stages": [],
+  "knowledge_base_sha": "2bc418b929e6d051667923c800a7f7724e1fba5e",
+  "repositories": [
+    {
+      "id": "main"
+    }
+  ],
+  "related_capabilities": [
+    "knowledge-lifecycle",
+    "protocol-config"
+  ],
+  "closure": {
+    "disposition": "updated",
+    "summary": "明确获准实施后的自举时点，统一迁移前序迭代与引用，并通过 CLI 和 Schema 强制三位编号。",
+    "knowledge_refs": [
+      {
+        "path": "skills/development/SKILL.md"
+      },
+      {
+        "path": "README.md"
+      },
+      {
+        "path": "decisions/ADR-009.md"
+      }
+    ]
+  }
+}

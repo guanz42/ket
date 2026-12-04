@@ -56,15 +56,15 @@ func TestV2ContextImmediateNewTaskAndWorktreeIsolation(t *testing.T) {
 	baseSHA := commit(t, root, "baseline before task creation")
 
 	// Create two new tasks in worktree without committing.
-	run(t, root, 0, "task", "init", "new-task", "--owner", "@dev-one", "--json")
-	run(t, root, 0, "task", "init", "other-task", "--owner", "@dev-two", "--json")
+	run(t, root, 0, "task", "init", "001-new-task", "--owner", "@dev-one", "--json")
+	run(t, root, 0, "task", "init", "002-other-task", "--owner", "@dev-two", "--json")
 
-	editJSON(t, root, ".ket/iterations/new-task/iteration.json", func(rec map[string]any) {
+	editJSON(t, root, ".ket/iterations/001-new-task/iteration.json", func(rec map[string]any) {
 		rec["related_capabilities"] = []string{"subscription"}
 	})
-	const draftBody = "# new-task\n\nNEW TASK DRAFT MARKER\n"
-	testgit.Write(t, root, ".ket/iterations/new-task/00-index.md", draftBody)
-	testgit.Write(t, root, ".ket/iterations/other-task/00-index.md", "# other-task\n\nOTHER TASK DRAFT MUST NOT LEAK\n")
+	const draftBody = "# 001-new-task\n\nNEW TASK DRAFT MARKER\n"
+	testgit.Write(t, root, ".ket/iterations/001-new-task/00-index.md", draftBody)
+	testgit.Write(t, root, ".ket/iterations/002-other-task/00-index.md", "# 002-other-task\n\nOTHER TASK DRAFT MUST NOT LEAK\n")
 	// Uncommitted edit to long-term knowledge must never leak into context.
 	testgit.Write(t, root, ".ket/references/subscription/rules.md", "# Subscription Rules\n\nUNCOMMITTED RULE EDIT MUST NOT LEAK.\n")
 
@@ -72,17 +72,17 @@ func TestV2ContextImmediateNewTaskAndWorktreeIsolation(t *testing.T) {
 	wantDraftHex := hex.EncodeToString(wantDraftHash[:])
 
 	// 1. Default context immediately reads new task worktree draft + pins knowledge HEAD.
-	r, raw := run(t, root, 0, "context", "--task", "new-task", "--json")
+	r, raw := run(t, root, 0, "context", "--task", "001-new-task", "--json")
 	resultField(t, r, "resolved_revision", baseSHA)
 	resultField(t, r, "snapshot_consistency", "best_effort")
 	foundDraft := false
 	for _, it := range r.Result["items"].([]any) {
 		item := it.(map[string]any)
 		p := item["path"].(string)
-		if strings.Contains(p, "other-task") {
+		if strings.Contains(p, "002-other-task") {
 			t.Fatalf("other task leaked into items: %s", raw)
 		}
-		if p == "iterations/new-task/00-index.md" && item["source_kind"] == "task_worktree" {
+		if p == "iterations/001-new-task/00-index.md" && item["source_kind"] == "task_worktree" {
 			foundDraft = true
 			if item["content_sha256"] != wantDraftHex {
 				t.Fatalf("draft sha256 = %v, want %s", item["content_sha256"], wantDraftHex)
@@ -93,10 +93,10 @@ func TestV2ContextImmediateNewTaskAndWorktreeIsolation(t *testing.T) {
 		}
 	}
 	if !foundDraft {
-		t.Fatalf("missing new-task worktree draft item: %s", raw)
+		t.Fatalf("missing 001-new-task worktree draft item: %s", raw)
 	}
 
-	_, md := run(t, root, 0, "context", "--task", "new-task", "--format", "markdown")
+	_, md := run(t, root, 0, "context", "--task", "001-new-task", "--format", "markdown")
 	if !strings.Contains(md, "NEW TASK DRAFT MARKER") || !strings.Contains(md, "COMMITTED WRITTEN RULE BODY.") {
 		t.Fatalf("expected worktree draft and committed rule body:\n%s", md)
 	}
@@ -110,17 +110,17 @@ func TestV2ContextImmediateNewTaskAndWorktreeIsolation(t *testing.T) {
 	}
 
 	// 2. Explicit --knowledge-rev pinned before task creation WITHOUT --include-worktree must not include worktree draft.
-	r, raw = run(t, root, 2, "context", "--task", "new-task", "--knowledge-rev", baseSHA, "--json")
+	r, raw = run(t, root, 2, "context", "--task", "001-new-task", "--knowledge-rev", baseSHA, "--json")
 	expectDiagnostic(t, r, "KET_TASK_NOT_FOUND")
-	if strings.Contains(raw, "task_worktree") || strings.Contains(raw, "new-task/00-index.md") {
+	if strings.Contains(raw, "task_worktree") || strings.Contains(raw, "001-new-task/00-index.md") {
 		t.Fatalf("fixed --knowledge-rev leaked worktree draft: %s", raw)
 	}
 
 	// 3. Explicit --knowledge-rev pinned before task creation WITH --include-worktree overlays current task draft only.
-	r, _ = run(t, root, 0, "context", "--task", "new-task", "--knowledge-rev", baseSHA, "--include-worktree", "--json")
+	r, _ = run(t, root, 0, "context", "--task", "001-new-task", "--knowledge-rev", baseSHA, "--include-worktree", "--json")
 	resultField(t, r, "resolved_revision", baseSHA)
 	resultField(t, r, "snapshot_consistency", "best_effort")
-	_, md = run(t, root, 0, "context", "--task", "new-task", "--knowledge-rev", baseSHA, "--include-worktree", "--format", "markdown")
+	_, md = run(t, root, 0, "context", "--task", "001-new-task", "--knowledge-rev", baseSHA, "--include-worktree", "--format", "markdown")
 	if !strings.Contains(md, "NEW TASK DRAFT MARKER") || !strings.Contains(md, "COMMITTED WRITTEN RULE BODY.") {
 		t.Fatalf("expected overlaid draft and pinned rule body:\n%s", md)
 	}
@@ -130,21 +130,21 @@ func TestV2ContextImmediateNewTaskAndWorktreeIsolation(t *testing.T) {
 		}
 	}
 
-	// 4. Commit new-task (restoring rule), then edit new-task in worktree to verify fixed vs overlaid snapshot.
+	// 4. Commit 001-new-task (restoring rule), then edit 001-new-task in worktree to verify fixed vs overlaid snapshot.
 	testgit.Write(t, root, ".ket/references/subscription/rules.md", "# Subscription Rules\n\nCOMMITTED WRITTEN RULE BODY.\n")
-	taskSHA := commit(t, root, "commit new-task")
-	testgit.Write(t, root, ".ket/iterations/new-task/00-index.md", "# new-task\n\nUPDATED WORKTREE DRAFT\n")
+	taskSHA := commit(t, root, "commit 001-new-task")
+	testgit.Write(t, root, ".ket/iterations/001-new-task/00-index.md", "# 001-new-task\n\nUPDATED WORKTREE DRAFT\n")
 
-	_, mdFixed := run(t, root, 0, "context", "--task", "new-task", "--knowledge-rev", taskSHA, "--format", "markdown")
+	_, mdFixed := run(t, root, 0, "context", "--task", "001-new-task", "--knowledge-rev", taskSHA, "--format", "markdown")
 	if !strings.Contains(mdFixed, "NEW TASK DRAFT MARKER") || strings.Contains(mdFixed, "UPDATED WORKTREE DRAFT") {
 		t.Fatalf("fixed --knowledge-rev should read committed task only:\n%s", mdFixed)
 	}
-	rOverlay, _ := run(t, root, 0, "context", "--task", "new-task", "--knowledge-rev", taskSHA, "--include-worktree", "--json")
+	rOverlay, _ := run(t, root, 0, "context", "--task", "001-new-task", "--knowledge-rev", taskSHA, "--include-worktree", "--json")
 	resultField(t, rOverlay, "snapshot_consistency", "best_effort")
 	sawOverride := false
 	for _, it := range rOverlay.Result["items"].([]any) {
 		item := it.(map[string]any)
-		if item["path"] == "iterations/new-task/00-index.md" && item["source_kind"] == "task_worktree" {
+		if item["path"] == "iterations/001-new-task/00-index.md" && item["source_kind"] == "task_worktree" {
 			if item["overrides_snapshot"] != true {
 				t.Fatalf("expected overrides_snapshot=true when overlaying committed task file, got %v", item["overrides_snapshot"])
 			}
@@ -291,14 +291,14 @@ func TestV2ContextKnowledgeEligibilityAndProvenance(t *testing.T) {
   "supersedes": []
 }`)
 
-	run(t, root, 0, "task", "init", "check-prov", "--json")
-	editJSON(t, root, ".ket/iterations/check-prov/iteration.json", func(rec map[string]any) {
+	run(t, root, 0, "task", "init", "003-check-prov", "--json")
+	editJSON(t, root, ".ket/iterations/003-check-prov/iteration.json", func(rec map[string]any) {
 		rec["related_capabilities"] = []string{"subscription"}
 	})
 	commit(t, root, "mixed v2 knowledge")
 
 	// Validate JSON classification for the selected snapshot.
-	r, raw := run(t, root, 0, "context", "--task", "check-prov", "--json")
+	r, raw := run(t, root, 0, "context", "--task", "003-check-prov", "--json")
 	byPath := map[string]map[string]any{}
 	for _, it := range r.Result["items"].([]any) {
 		item := it.(map[string]any)
@@ -335,7 +335,7 @@ func TestV2ContextKnowledgeEligibilityAndProvenance(t *testing.T) {
 	}
 
 	// Default Markdown: shows authoritative bodies + oral recording provenance; hides candidate bodies (shows refs + reasons only).
-	_, mdDefault := run(t, root, 0, "context", "--task", "check-prov", "--format", "markdown")
+	_, mdDefault := run(t, root, 0, "context", "--task", "003-check-prov", "--format", "markdown")
 	for _, want := range []string{
 		"WRITTEN RECORDED BODY",
 		"ORAL RECORDED BODY",
@@ -366,7 +366,7 @@ func TestV2ContextKnowledgeEligibilityAndProvenance(t *testing.T) {
 	}
 
 	// With --include-candidates: expands candidate bodies with provenance markers.
-	_, mdCand := run(t, root, 0, "context", "--task", "check-prov", "--format", "markdown", "--include-candidates")
+	_, mdCand := run(t, root, 0, "context", "--task", "003-check-prov", "--format", "markdown", "--include-candidates")
 	for _, want := range []string{
 		"DRAFT CANDIDATE BODY",
 		"CODE DERIVED CANDIDATE BODY",
@@ -431,7 +431,7 @@ func TestV2ContextFirstScreenSummaryQuestionsContractsAndLimited(t *testing.T) {
   "change_rules": "Coordinate schema changes with @dba and reporting-svc"
 }`)
 
-	// Q-001: open, directly linked by t-direct AND in capability subscription AND referenced by rule scenario.
+	// Q-001: open, directly linked by 004-t-direct AND in capability subscription AND referenced by rule scenario.
 	testgit.Write(t, root, ".ket/questions/Q-001.md", "# Q-001: Short month renewal\n\nNeeds product confirmation.\n")
 	testgit.Write(t, root, ".ket/questions/Q-001.meta.json", `{
   "schema_version": 2,
@@ -506,22 +506,22 @@ func TestV2ContextFirstScreenSummaryQuestionsContractsAndLimited(t *testing.T) {
 }`)
 
 	// Tasks: direct open link, indirect only, and unmapped.
-	run(t, root, 0, "task", "init", "t-direct", "--owner", "@dev-owner", "--json")
-	editJSON(t, root, ".ket/iterations/t-direct/iteration.json", func(rec map[string]any) {
+	run(t, root, 0, "task", "init", "004-t-direct", "--owner", "@dev-owner", "--json")
+	editJSON(t, root, ".ket/iterations/004-t-direct/iteration.json", func(rec map[string]any) {
 		rec["related_capabilities"] = []string{"subscription"}
 		rec["related_contracts"] = []string{"c-subscription"}
 		rec["related_questions"] = []string{"Q-001"}
 	})
-	run(t, root, 0, "task", "init", "t-indirect", "--json")
-	editJSON(t, root, ".ket/iterations/t-indirect/iteration.json", func(rec map[string]any) {
+	run(t, root, 0, "task", "init", "005-t-indirect", "--json")
+	editJSON(t, root, ".ket/iterations/005-t-indirect/iteration.json", func(rec map[string]any) {
 		rec["related_capabilities"] = []string{"subscription"}
 	})
-	run(t, root, 0, "task", "init", "t-unmapped", "--json")
+	run(t, root, 0, "task", "init", "006-t-unmapped", "--json")
 
 	commit(t, root, "summary fixture")
 
 	// 1. Direct task with open question Q-001.
-	r, raw := run(t, root, 0, "context", "--task", "t-direct", "--json")
+	r, raw := run(t, root, 0, "context", "--task", "004-t-direct", "--json")
 	resultField(t, r, "discovery_status", "COMPLETE")
 	summary, ok := r.Result["summary"].(map[string]any)
 	if !ok {
@@ -546,7 +546,7 @@ func TestV2ContextFirstScreenSummaryQuestionsContractsAndLimited(t *testing.T) {
 	}
 
 	// Verify first-screen Markdown summary appears BEFORE document partitions.
-	_, md := run(t, root, 0, "context", "--task", "t-direct", "--format", "markdown")
+	_, md := run(t, root, 0, "context", "--task", "004-t-direct", "--format", "markdown")
 	firstSectionIdx := strings.Index(md, "\n## Eligible project knowledge")
 	if firstSectionIdx < 0 {
 		t.Fatalf("missing authoritative section:\n%s", md)
@@ -583,7 +583,7 @@ func TestV2ContextFirstScreenSummaryQuestionsContractsAndLimited(t *testing.T) {
 	}
 
 	// 2. Indirect task (no direct related_questions): open questions still counted, design_converged is true.
-	rInd, _ := run(t, root, 0, "context", "--task", "t-indirect", "--json")
+	rInd, _ := run(t, root, 0, "context", "--task", "005-t-indirect", "--json")
 	indSummary := rInd.Result["summary"].(map[string]any)
 	if indSummary["open_question_count"] != float64(2) {
 		t.Fatalf("indirect open_question_count = %v, want 2", indSummary["open_question_count"])
@@ -591,13 +591,13 @@ func TestV2ContextFirstScreenSummaryQuestionsContractsAndLimited(t *testing.T) {
 	if indSummary["design_converged"] != true {
 		t.Fatalf("indirect design_converged = %v, want true", indSummary["design_converged"])
 	}
-	_, mdInd := run(t, root, 0, "context", "--task", "t-indirect", "--format", "markdown")
+	_, mdInd := run(t, root, 0, "context", "--task", "005-t-indirect", "--format", "markdown")
 	if strings.Contains(mdInd, "Design not converged") {
 		t.Fatalf("indirect task should not show design-not-converged prompt:\n%s", mdInd)
 	}
 
 	// 3. Unmapped task: LIMITED with usable navigation hints in JSON and Markdown.
-	rLim, rawLim := run(t, root, 0, "context", "--task", "t-unmapped", "--json")
+	rLim, rawLim := run(t, root, 0, "context", "--task", "006-t-unmapped", "--json")
 	resultField(t, rLim, "discovery_status", "LIMITED")
 	expectDiagnostic(t, rLim, "KET_EVIDENCE_INCOMPLETE")
 	limSummary := rLim.Result["summary"].(map[string]any)
@@ -605,7 +605,7 @@ func TestV2ContextFirstScreenSummaryQuestionsContractsAndLimited(t *testing.T) {
 	if len(hints) == 0 {
 		t.Fatalf("LIMITED context missing navigation_hints:\n%s", rawLim)
 	}
-	_, mdLim := run(t, root, 0, "context", "--task", "t-unmapped", "--format", "markdown")
+	_, mdLim := run(t, root, 0, "context", "--task", "006-t-unmapped", "--format", "markdown")
 	if !strings.Contains(mdLim, "Discovery: LIMITED") || !strings.Contains(mdLim, "Navigation") || !strings.Contains(mdLim, "subscription") {
 		t.Fatalf("LIMITED markdown missing usable navigation hints:\n%s", mdLim)
 	}
@@ -635,21 +635,21 @@ func TestV2ContextDeterminismAndMarkdownBudget(t *testing.T) {
   "provenance": "written",
   "sources": [{"type": "doc", "ref": "DOC-B"}]
 }`)
-	run(t, root, 0, "task", "init", "budget-task", "--json")
-	editJSON(t, root, ".ket/iterations/budget-task/iteration.json", func(rec map[string]any) {
+	run(t, root, 0, "task", "init", "007-budget-task", "--json")
+	editJSON(t, root, ".ket/iterations/007-budget-task/iteration.json", func(rec map[string]any) {
 		rec["related_capabilities"] = []string{"subscription"}
 	})
 	sha := commit(t, root, "large v2 rules for budget test")
 
 	// Determinism check for both JSON and Markdown.
-	_, json1 := run(t, root, 0, "context", "--task", "budget-task", "--knowledge-rev", sha, "--json")
-	_, json2 := run(t, root, 0, "context", "--task", "budget-task", "--knowledge-rev", sha, "--json")
+	_, json1 := run(t, root, 0, "context", "--task", "007-budget-task", "--knowledge-rev", sha, "--json")
+	_, json2 := run(t, root, 0, "context", "--task", "007-budget-task", "--knowledge-rev", sha, "--json")
 	if json1 != json2 {
 		t.Fatal("non-deterministic JSON output for identical fixed inputs")
 	}
 
-	_, md1 := run(t, root, 0, "context", "--task", "budget-task", "--knowledge-rev", sha, "--format", "markdown")
-	_, md2 := run(t, root, 0, "context", "--task", "budget-task", "--knowledge-rev", sha, "--format", "markdown")
+	_, md1 := run(t, root, 0, "context", "--task", "007-budget-task", "--knowledge-rev", sha, "--format", "markdown")
+	_, md2 := run(t, root, 0, "context", "--task", "007-budget-task", "--knowledge-rev", sha, "--format", "markdown")
 	if md1 != md2 {
 		t.Fatal("non-deterministic Markdown output for identical fixed inputs")
 	}
@@ -706,8 +706,8 @@ func TestV2ContextDecisionProvenanceGuard(t *testing.T) {
   "review_evidence": [{"system": "git-pr", "reference": "PR-4"}], "supersedes": []
 }`)
 
-	run(t, root, 0, "task", "init", "adr-prov-task", "--json")
-	editJSON(t, root, ".ket/iterations/adr-prov-task/iteration.json", func(rec map[string]any) {
+	run(t, root, 0, "task", "init", "008-adr-prov-task", "--json")
+	editJSON(t, root, ".ket/iterations/008-adr-prov-task/iteration.json", func(rec map[string]any) {
 		rec["related_capabilities"] = []string{"subscription"}
 	})
 	sha := commit(t, root, "adrs for provenance guard")
@@ -734,7 +734,7 @@ func TestV2ContextDecisionProvenanceGuard(t *testing.T) {
 		}
 	}
 
-	checkEligibility("fixed snapshot", "context", "--task", "adr-prov-task", "--knowledge-rev", sha, "--json")
+	checkEligibility("fixed snapshot", "context", "--task", "008-adr-prov-task", "--knowledge-rev", sha, "--json")
 }
 
 func TestV2ContextManyUnrelatedMetaFilesDoNotExhaustDocumentBudget(t *testing.T) {
@@ -793,13 +793,13 @@ func TestV2ContextManyUnrelatedMetaFilesDoNotExhaustDocumentBudget(t *testing.T)
 }`, qid, qid))
 	}
 
-	run(t, root, 0, "task", "init", "single-cap-task", "--json")
-	editJSON(t, root, ".ket/iterations/single-cap-task/iteration.json", func(rec map[string]any) {
+	run(t, root, 0, "task", "init", "009-single-cap-task", "--json")
+	editJSON(t, root, ".ket/iterations/009-single-cap-task/iteration.json", func(rec map[string]any) {
 		rec["related_capabilities"] = []string{"subscription"}
 	})
 	sha := commit(t, root, "270 unrelated meta files plus target subscription objects")
 
-	r, _ := run(t, root, 0, "context", "--task", "single-cap-task", "--knowledge-rev", sha, "--json")
+	r, _ := run(t, root, 0, "context", "--task", "009-single-cap-task", "--knowledge-rev", sha, "--json")
 	resultField(t, r, "discovery_status", "COMPLETE")
 	if got := r.Result["omitted_count"].(float64); got != 0 {
 		t.Fatalf("expected omitted_count=0, got %v (omitted=%+v)", got, r.Result["omitted_references"])
@@ -881,16 +881,16 @@ func TestV2ContextWorktreeNewAndModifiedQuestions(t *testing.T) {
   "supersedes": []
 }`)
 
-	run(t, root, 0, "task", "init", "wt-q-task", "--owner", "@alice", "--json")
-	editJSON(t, root, ".ket/iterations/wt-q-task/iteration.json", func(rec map[string]any) {
+	run(t, root, 0, "task", "init", "010-wt-q-task", "--owner", "@alice", "--json")
+	editJSON(t, root, ".ket/iterations/010-wt-q-task/iteration.json", func(rec map[string]any) {
 		rec["related_capabilities"] = []string{"subscription"}
 		rec["related_questions"] = []string{"Q-001", "Q-002"}
 	})
-	run(t, root, 0, "task", "init", "other-q-task", "--owner", "@bob", "--json")
+	run(t, root, 0, "task", "init", "011-other-q-task", "--owner", "@bob", "--json")
 	baseSHA := commit(t, root, "baseline with committed open questions and task")
 
 	// Worktree updates (uncommitted):
-	// 1. Add new Q-010 and link it in wt-q-task iteration.json and 00-index.md.
+	// 1. Add new Q-010 and link it in 010-wt-q-task iteration.json and 00-index.md.
 	const q010Body = "# Q-010\n\nWORKTREE NEW Q-010 BODY.\n"
 	testgit.Write(t, root, ".ket/questions/Q-010.md", q010Body)
 	testgit.Write(t, root, ".ket/questions/Q-010.meta.json", `{
@@ -905,10 +905,10 @@ func TestV2ContextWorktreeNewAndModifiedQuestions(t *testing.T) {
   "due": "2026-04-25",
   "interim_assumption": "Use 3-day grace window"
 }`)
-	editJSON(t, root, ".ket/iterations/wt-q-task/iteration.json", func(rec map[string]any) {
+	editJSON(t, root, ".ket/iterations/010-wt-q-task/iteration.json", func(rec map[string]any) {
 		rec["related_questions"] = []string{"Q-001", "Q-002", "Q-010"}
 	})
-	testgit.Write(t, root, ".ket/iterations/wt-q-task/00-index.md", "# wt-q-task\n\nSee [Q-010](../../questions/Q-010.md) and [Q-001](../../questions/Q-001.md).\n")
+	testgit.Write(t, root, ".ket/iterations/010-wt-q-task/00-index.md", "# 010-wt-q-task\n\nSee [Q-010](../../questions/Q-010.md) and [Q-001](../../questions/Q-001.md).\n")
 
 	// 2. Answer committed Q-001 in worktree (pending writeback).
 	const q001UpdatedBody = "# Q-001\n\nWORKTREE ANSWERED Q-001 BODY.\n"
@@ -933,7 +933,7 @@ func TestV2ContextWorktreeNewAndModifiedQuestions(t *testing.T) {
   }
 }`)
 
-	// 3. Create unrelated uncommitted Q-011 in the SAME capability (referenced only by other-q-task): must NEVER leak.
+	// 3. Create unrelated uncommitted Q-011 in the SAME capability (referenced only by 011-other-q-task): must NEVER leak.
 	testgit.Write(t, root, ".ket/questions/Q-011.md", "# Q-011\n\nUNRELATED WORKTREE Q-011 MUST NOT LEAK.\n")
 	testgit.Write(t, root, ".ket/questions/Q-011.meta.json", `{
   "schema_version": 2,
@@ -945,7 +945,7 @@ func TestV2ContextWorktreeNewAndModifiedQuestions(t *testing.T) {
   "raised_on": "2026-03-10",
   "owner": "@bob"
 }`)
-	editJSON(t, root, ".ket/iterations/other-q-task/iteration.json", func(rec map[string]any) {
+	editJSON(t, root, ".ket/iterations/011-other-q-task/iteration.json", func(rec map[string]any) {
 		rec["related_capabilities"] = []string{"subscription"}
 		rec["related_questions"] = []string{"Q-011"}
 	})
@@ -957,7 +957,7 @@ func TestV2ContextWorktreeNewAndModifiedQuestions(t *testing.T) {
 
 	verifyWorktreeOverlay := func(label string, extraArgs ...string) {
 		t.Helper()
-		jsonArgs := append([]string{"context", "--task", "wt-q-task"}, extraArgs...)
+		jsonArgs := append([]string{"context", "--task", "010-wt-q-task"}, extraArgs...)
 		jsonArgs = append(jsonArgs, "--json")
 		r, raw := run(t, root, 0, jsonArgs...)
 		resultField(t, r, "resolved_revision", baseSHA)
@@ -1048,7 +1048,7 @@ func TestV2ContextWorktreeNewAndModifiedQuestions(t *testing.T) {
 		}
 
 		// Default Markdown: shows [worktree] tags and SHA-256 headers, keeps CANDIDATE bodies collapsed.
-		mdArgs := append([]string{"context", "--task", "wt-q-task"}, extraArgs...)
+		mdArgs := append([]string{"context", "--task", "010-wt-q-task"}, extraArgs...)
 		mdArgs = append(mdArgs, "--format", "markdown")
 		_, md := run(t, root, 0, mdArgs...)
 		for _, want := range []string{
@@ -1096,7 +1096,7 @@ func TestV2ContextWorktreeNewAndModifiedQuestions(t *testing.T) {
 	verifyWorktreeOverlay("pinned + include-worktree", "--knowledge-rev", baseSHA, "--include-worktree")
 
 	// 3. Explicit --knowledge-rev WITHOUT --include-worktree must replay immutable commit only.
-	rFixed, rawFixed := run(t, root, 0, "context", "--task", "wt-q-task", "--knowledge-rev", baseSHA, "--json")
+	rFixed, rawFixed := run(t, root, 0, "context", "--task", "010-wt-q-task", "--knowledge-rev", baseSHA, "--json")
 	resultField(t, rFixed, "snapshot_consistency", "fixed_git_commits")
 	resultField(t, rFixed, "discovery_status", "COMPLETE")
 	if strings.Contains(rawFixed, "task_worktree") || strings.Contains(rawFixed, "Q-010") || strings.Contains(rawFixed, "Q-011") {
@@ -1106,7 +1106,7 @@ func TestV2ContextWorktreeNewAndModifiedQuestions(t *testing.T) {
 	if fixedSummary["open_question_count"] != float64(2) || fixedSummary["pending_writeback_count"] != float64(0) {
 		t.Fatalf("pinned --knowledge-rev should see committed open Q-001 and Q-002 only: %+v", fixedSummary)
 	}
-	_, mdFixed := run(t, root, 0, "context", "--task", "wt-q-task", "--knowledge-rev", baseSHA, "--format", "markdown")
+	_, mdFixed := run(t, root, 0, "context", "--task", "010-wt-q-task", "--knowledge-rev", baseSHA, "--format", "markdown")
 	if strings.Contains(mdFixed, "[worktree]") || strings.Contains(mdFixed, "Q-010") {
 		t.Fatalf("pinned markdown leaked worktree marker or Q-010:\n%s", mdFixed)
 	}
@@ -1126,8 +1126,8 @@ func TestV2ContextWorktreeQuestionBodyEditAndInvalidMeta(t *testing.T) {
   "raised_on": "2026-03-01",
   "owner": "@alice"
 }`)
-	run(t, root, 0, "task", "init", "body-edit-task", "--json")
-	editJSON(t, root, ".ket/iterations/body-edit-task/iteration.json", func(rec map[string]any) {
+	run(t, root, 0, "task", "init", "012-body-edit-task", "--json")
+	editJSON(t, root, ".ket/iterations/012-body-edit-task/iteration.json", func(rec map[string]any) {
 		rec["related_questions"] = []string{"Q-001"}
 	})
 	commit(t, root, "baseline for body edit test")
@@ -1138,7 +1138,7 @@ func TestV2ContextWorktreeQuestionBodyEditAndInvalidMeta(t *testing.T) {
 	sum := sha256.Sum256([]byte(editedBody))
 	wantHex := hex.EncodeToString(sum[:])
 
-	r, raw := run(t, root, 0, "context", "--task", "body-edit-task", "--json")
+	r, raw := run(t, root, 0, "context", "--task", "012-body-edit-task", "--json")
 	resultField(t, r, "discovery_status", "COMPLETE")
 	found := false
 	for _, rawItem := range r.Result["items"].([]any) {
@@ -1157,10 +1157,10 @@ func TestV2ContextWorktreeQuestionBodyEditAndInvalidMeta(t *testing.T) {
 	// 2. Malformed worktree Q-099.meta.json fails loud with KET_SCHEMA_INVALID and does not emit misleading missing_question.
 	testgit.Write(t, root, ".ket/questions/Q-099.md", "# Q-099\n")
 	testgit.Write(t, root, ".ket/questions/Q-099.meta.json", `{"schema_version": 2, "question_id": "Q-099"`)
-	editJSON(t, root, ".ket/iterations/body-edit-task/iteration.json", func(rec map[string]any) {
+	editJSON(t, root, ".ket/iterations/012-body-edit-task/iteration.json", func(rec map[string]any) {
 		rec["related_questions"] = []string{"Q-001", "Q-099"}
 	})
-	rBad, rawBad := run(t, root, 1, "context", "--task", "body-edit-task", "--json")
+	rBad, rawBad := run(t, root, 1, "context", "--task", "012-body-edit-task", "--json")
 	resultField(t, rBad, "discovery_status", "LIMITED")
 	expectDiagnostic(t, rBad, "KET_SCHEMA_INVALID")
 	if strings.Contains(rawBad, "missing_question") {

@@ -237,7 +237,7 @@ func TestSetupV2EndToEndInstantiateAllFiveTemplates(t *testing.T) {
 		m["document"] = "Q-001.md"
 		m["capability"] = "billing"
 		m["owner"] = "@alice"
-		m["source_task"] = "billing-v2"
+		m["source_task"] = "002-billing-v2"
 		m["due"] = "2026-06-15"
 	})
 
@@ -264,11 +264,11 @@ func TestSetupV2EndToEndInstantiateAllFiveTemplates(t *testing.T) {
 	})
 
 	// 5. Instantiate Task from .ket/templates/task/
-	testgit.Write(t, ket, "iterations/billing-v2/00-index.md", read(t, ket, "templates/task/00-index.md"))
-	testgit.Write(t, ket, "iterations/billing-v2/00-knowledge-changes.md", read(t, ket, "templates/task/00-knowledge-changes.md"))
-	testgit.Write(t, ket, "iterations/billing-v2/iteration.json", read(t, ket, "templates/task/iteration.json"))
-	editJSON(t, ket, "iterations/billing-v2/iteration.json", func(m map[string]any) {
-		m["task_slug"] = "billing-v2"
+	testgit.Write(t, ket, "iterations/002-billing-v2/00-index.md", read(t, ket, "templates/task/00-index.md"))
+	testgit.Write(t, ket, "iterations/002-billing-v2/00-knowledge-changes.md", read(t, ket, "templates/task/00-knowledge-changes.md"))
+	testgit.Write(t, ket, "iterations/002-billing-v2/iteration.json", read(t, ket, "templates/task/iteration.json"))
+	editJSON(t, ket, "iterations/002-billing-v2/iteration.json", func(m map[string]any) {
+		m["task_slug"] = "002-billing-v2"
 		m["title"] = "Billing v2 rollout"
 		m["related_capabilities"] = []string{"billing"}
 		m["related_contracts"] = []string{"billing-ledger"}
@@ -283,7 +283,7 @@ func TestSetupV2EndToEndInstantiateAllFiveTemplates(t *testing.T) {
 	if summary["errors"].(float64) != 0 {
 		t.Fatalf("validate reported errors: %+v", val.Diagnostics)
 	}
-	run(t, root, 0, "validate", "--task", "billing-v2", "--as-of", "2026-06-10", "--json")
+	run(t, root, 0, "validate", "--task", "002-billing-v2", "--as-of", "2026-06-10", "--json")
 
 	// ket doctor reaches USABLE after committing a recorded rule.
 	doc, _ := run(t, root, 0, "doctor", "--json")
@@ -291,7 +291,7 @@ func TestSetupV2EndToEndInstantiateAllFiveTemplates(t *testing.T) {
 	resultField(t, doc, "knowledge_readiness", "USABLE")
 
 	// ket context renders cleanly in markdown and JSON.
-	ctxResp, _ := run(t, root, 0, "context", "--task", "billing-v2", "--json")
+	ctxResp, _ := run(t, root, 0, "context", "--task", "002-billing-v2", "--json")
 	if ctxResp.Status != "completed" && ctxResp.Status != "completed_with_issues" {
 		t.Fatalf("unexpected context status: %q", ctxResp.Status)
 	}
@@ -305,7 +305,7 @@ func TestSetupV2EndToEndInstantiateAllFiveTemplates(t *testing.T) {
 	if !foundEntry {
 		t.Fatalf("context items did not include skills/review/SKILL.md: %+v", ctxResp.Result["items"])
 	}
-	_, md := run(t, root, 0, "context", "--task", "billing-v2", "--format", "markdown")
+	_, md := run(t, root, 0, "context", "--task", "002-billing-v2", "--format", "markdown")
 	if !strings.Contains(md, "billing") || !strings.Contains(md, "references/billing/rules.md") {
 		t.Fatalf("context markdown missing expected billing rule reference:\n%s", md)
 	}
@@ -410,18 +410,18 @@ func TestSetupV2AndTaskInitGenerateChineseKnowledgeDocs(t *testing.T) {
 
 	// ket task init generates Chinese 00-index.md and 00-knowledge-changes.md that pass ket validate.
 	commit(t, root, "setup chinese ket workspace")
-	run(t, root, 0, "task", "init", "zh-task", "--title", "中文任务验证", "--json")
+	run(t, root, 0, "task", "init", "001-zh-task", "--title", "中文任务验证", "--json")
 
-	indexBody := read(t, ket, "iterations/zh-task/00-index.md")
+	indexBody := read(t, ket, "iterations/001-zh-task/00-index.md")
 	if !strings.Contains(indexBody, "[知识变更记录](00-knowledge-changes.md)") {
 		t.Fatalf("task init 00-index.md missing Chinese link:\n%s", indexBody)
 	}
-	changesBody := read(t, ket, "iterations/zh-task/00-knowledge-changes.md")
+	changesBody := read(t, ket, "iterations/001-zh-task/00-knowledge-changes.md")
 	if !strings.Contains(changesBody, "# 知识变更记录") || !strings.Contains(changesBody, "closure") {
 		t.Fatalf("task init 00-knowledge-changes.md missing expected Chinese scaffold:\n%s", changesBody)
 	}
 
-	val, _ := run(t, root, 0, "validate", "--task", "zh-task", "--json")
+	val, _ := run(t, root, 0, "validate", "--task", "001-zh-task", "--json")
 	summary := val.Result["summary"].(map[string]any)
 	if summary["errors"].(float64) != 0 {
 		t.Fatalf("validate failed on Chinese task init output: %+v", val.Diagnostics)

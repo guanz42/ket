@@ -25,6 +25,22 @@ KET 方法版本 0.1.0
 - 数据契约（`data_table`）：`templates/contract/contract-id.md` 与 `templates/contract/contract-id.meta.json`
 - 任务工作区：`templates/task/00-index.md`、`templates/task/00-knowledge-changes.md` 与 `templates/task/iteration.json`（`ket task init`）
 
+## 迭代顺序
+
+迭代目录和任务 slug 统一采用 `NNN-<主题>`，序号范围为 `001` 到 `999`。下表按任务首次进入 Git 主线的提交排列，同一提交中的迭代按对应 Issue 编号排列。目录、`iteration.json` 的 `task_slug`、问题的 `source_task` 和 CLI 参数均使用完整编号。
+
+| 首次提交 | 任务 |
+| --- | --- |
+| `3fe9fef` | `001-zh-cn-knowledge-docs` |
+| `eb221c9` | `002-impact-validate-snr` |
+| `6718d74` | `003-context-worktree-questions` |
+| `06ea5fb` | `004-task-init-scaffolding`、`005-closure-commit-ergonomics` |
+| `86783a8` | `006-task-doc-slimming`、`007-cli-human-ergonomics` |
+| `2d2a6c2` | `008-unified-dot-ket-layout` |
+| `3485525` | `009-skill-first-delivery` |
+
+迁移前的评审命令和证据引用对应当时的 Git 快照。回放这些命令时使用该快照对应的 KET 版本。迁移决策见 [ADR-009](decisions/ADR-009.md)。
+
 ## 文档语言约定
 
 - 生成和维护面向团队阅读的知识文档（能力规则、待决问题、决策记录、数据契约、任务笔记）及评审前报告时，**默认使用简体中文**撰写。

@@ -13,7 +13,7 @@ import (
 func TestSameCommitClosureAndSquashCompatibility(t *testing.T) {
 	t.Run("same-commit updated closure passes in worktree, baseline, and after history rewrite", func(t *testing.T) {
 		root := setupScaffoldProject(t, false)
-		run(t, root, 0, "task", "init", "single-commit-task", "--capability", "billing", "--question", "Q-001", "--json")
+		run(t, root, 0, "task", "init", "001-single-commit-task", "--capability", "billing", "--question", "Q-001", "--json")
 
 		// Answer Q-001, write back to rules.md, and close task in the exact same uncommitted change (omitting knowledge_revision).
 		testgit.Write(t, root, ".ket/references/billing/rules.md", "# Billing Rules\n\nUpdated with Q-001 decision.\n")
@@ -39,7 +39,7 @@ func TestSameCommitClosureAndSquashCompatibility(t *testing.T) {
   ]
 }
 `)
-		iterPath := filepath.Join(root, ".ket/iterations/single-commit-task/iteration.json")
+		iterPath := filepath.Join(root, ".ket/iterations/001-single-commit-task/iteration.json")
 		rawIter, err := os.ReadFile(iterPath)
 		if err != nil {
 			t.Fatal(err)
@@ -60,17 +60,17 @@ func TestSameCommitClosureAndSquashCompatibility(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		testgit.Write(t, root, ".ket/iterations/single-commit-task/iteration.json", string(updatedIter)+"\n")
+		testgit.Write(t, root, ".ket/iterations/001-single-commit-task/iteration.json", string(updatedIter)+"\n")
 
 		// Passes worktree validation before committing.
-		valWT, _ := run(t, root, 0, "validate", "--task", "single-commit-task", "--json")
+		valWT, _ := run(t, root, 0, "validate", "--task", "001-single-commit-task", "--json")
 		if valWT.Status != "completed" {
 			t.Fatalf("worktree validate status = %q, diagnostics = %+v", valWT.Status, valWT.Diagnostics)
 		}
 
 		// Commit once and verify baseline validation passes.
 		sha1 := commit(t, root, "single commit closure")
-		valBase, _ := run(t, root, 0, "validate", "--scope", "baseline", "--knowledge-rev", sha1, "--task", "single-commit-task", "--json")
+		valBase, _ := run(t, root, 0, "validate", "--scope", "baseline", "--knowledge-rev", sha1, "--task", "001-single-commit-task", "--json")
 		if valBase.Status != "completed" {
 			t.Fatalf("baseline validate status = %q, diagnostics = %+v", valBase.Status, valBase.Diagnostics)
 		}
@@ -81,7 +81,7 @@ func TestSameCommitClosureAndSquashCompatibility(t *testing.T) {
 		if shaSquashed == sha1 {
 			t.Fatal("expected amended commit SHA to differ")
 		}
-		valSquashed, _ := run(t, root, 0, "validate", "--scope", "baseline", "--knowledge-rev", shaSquashed, "--task", "single-commit-task", "--json")
+		valSquashed, _ := run(t, root, 0, "validate", "--scope", "baseline", "--knowledge-rev", shaSquashed, "--task", "001-single-commit-task", "--json")
 		if valSquashed.Status != "completed" {
 			t.Fatalf("post-squash baseline validate status = %q, diagnostics = %+v", valSquashed.Status, valSquashed.Diagnostics)
 		}
@@ -89,8 +89,8 @@ func TestSameCommitClosureAndSquashCompatibility(t *testing.T) {
 
 	t.Run("same-commit closure still rejects missing, out-of-scope, or uncovered writeback targets", func(t *testing.T) {
 		root := setupScaffoldProject(t, false)
-		run(t, root, 0, "task", "init", "bad-closure", "--capability", "billing", "--json")
-		iterPath := filepath.Join(root, ".ket/iterations/bad-closure/iteration.json")
+		run(t, root, 0, "task", "init", "002-bad-closure", "--capability", "billing", "--json")
+		iterPath := filepath.Join(root, ".ket/iterations/002-bad-closure/iteration.json")
 		setClosurePath := func(targetPath string) {
 			raw, err := os.ReadFile(iterPath)
 			if err != nil {
@@ -107,17 +107,17 @@ func TestSameCommitClosureAndSquashCompatibility(t *testing.T) {
 				"knowledge_refs": []map[string]any{{"path": targetPath}},
 			}
 			out, _ := json.MarshalIndent(rec, "", "  ")
-			testgit.Write(t, root, ".ket/iterations/bad-closure/iteration.json", string(out)+"\n")
+			testgit.Write(t, root, ".ket/iterations/002-bad-closure/iteration.json", string(out)+"\n")
 		}
 
 		setClosurePath("references/billing/nonexistent.md")
-		r1, _ := run(t, root, 1, "validate", "--task", "bad-closure", "--json")
+		r1, _ := run(t, root, 1, "validate", "--task", "002-bad-closure", "--json")
 		if !hasDiagnostic(r1, "KET_TASK_CLOSURE_INVALID") {
 			t.Fatalf("missing target: expected KET_TASK_CLOSURE_INVALID, got %+v", r1.Diagnostics)
 		}
 
-		setClosurePath("iterations/bad-closure/00-index.md")
-		r2, _ := run(t, root, 1, "validate", "--task", "bad-closure", "--json")
+		setClosurePath("iterations/002-bad-closure/00-index.md")
+		r2, _ := run(t, root, 1, "validate", "--task", "002-bad-closure", "--json")
 		if !hasDiagnostic(r2, "KET_TASK_CLOSURE_INVALID") {
 			t.Fatalf("task doc target: expected KET_TASK_CLOSURE_INVALID, got %+v", r2.Diagnostics)
 		}

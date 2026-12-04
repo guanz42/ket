@@ -12,7 +12,7 @@
   "impact_repositories": [
     "main"
   ],
-  "source_task": "zh-cn-knowledge-docs",
+  "source_task": "001-zh-cn-knowledge-docs",
   "answer": {
     "summary": "采用中文优先默认策略，不新增 ket.json 字段或 --lang 参数，保持 Schema v2 零变更；需要英文模板的项目通过 ket setup 既有不覆盖自定义模板机制自行覆盖。",
     "answered_by": "guanz42",

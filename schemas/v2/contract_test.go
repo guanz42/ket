@@ -28,7 +28,7 @@ func TestDesignFixturesAndGoWireTypes(t *testing.T) {
 		{
 			name: Iteration,
 			record: &TaskInitRecord{
-				SchemaVersion: Version, TaskSlug: "fix-points", Title: "fix-points",
+				SchemaVersion: Version, TaskSlug: "001-fix-points", Title: "001-fix-points",
 				SourceType: "unspecified", Status: "in_progress", Stages: []string{}, Repositories: []TaskRepository{},
 			},
 		},
@@ -46,7 +46,7 @@ func TestDesignFixturesAndGoWireTypes(t *testing.T) {
 				Diagnostics: []Diagnostic{{
 					Code: "KET_OBJECT_UNAVAILABLE", Severity: "ERROR",
 					Message: "The required object is missing locally",
-					File:    "knowledge/iterations/fix-points/iteration.json", Location: ptr("/knowledge_base_sha"),
+					File:    "knowledge/iterations/001-fix-points/iteration.json", Location: ptr("/knowledge_base_sha"),
 				}},
 			},
 		},
@@ -79,7 +79,7 @@ func TestDesignFixturesAndGoWireTypes(t *testing.T) {
 	}
 	response := Response{
 		SchemaVersion: Version, Command: "task init", Status: "completed",
-		Result: map[string]any{"slug": "fix-points"}, Diagnostics: []Diagnostic{},
+		Result: map[string]any{"slug": "001-fix-points"}, Diagnostics: []Diagnostic{},
 	}
 	raw, err := json.Marshal(response)
 	if err != nil {
@@ -130,8 +130,9 @@ func TestStructuralConstraints(t *testing.T) {
 		{name: "retired public ref", schema: Config, before: `"require_git_isolation": false`, after: `"require_git_isolation": false, "public_ref": null`},
 		{name: "unknown version", schema: Iteration, before: `"schema_version": 2`, after: `"schema_version": 3`},
 		{name: "unknown nested field", schema: Config, before: `"location": "self"`, after: `"location": "self", "token": "invalid"`},
-		{name: "invalid slug", schema: Iteration, before: `"task_slug": "fix-points"`, after: `"task_slug": "a--b"`},
-		{name: "reserved slug", schema: Iteration, before: `"task_slug": "fix-points"`, after: `"task_slug": "con"`},
+		{name: "invalid slug", schema: Iteration, before: `"task_slug": "001-fix-points"`, after: `"task_slug": "001-a--b"`},
+		{name: "unnumbered slug", schema: Iteration, before: `"task_slug": "001-fix-points"`, after: `"task_slug": "fix-points"`},
+		{name: "zero slug number", schema: Iteration, before: `"task_slug": "001-fix-points"`, after: `"task_slug": "000-fix-points"`},
 		{name: "closed without closure", schema: Iteration, before: `"in_progress"`, after: `"closed"`},
 		{name: "wrong enum", schema: Iteration, before: `"unspecified"`, after: `"manual"`},
 		{name: "invalid SHA", schema: Iteration, before: `"knowledge_base_sha": null`, after: `"knowledge_base_sha":"abcd"`},

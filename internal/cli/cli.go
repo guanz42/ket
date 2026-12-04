@@ -50,6 +50,7 @@ Usage: ket [--root DIR] <command> [options]
   context --task SLUG [--knowledge-rev SHA] [--include-worktree]
                       [--format markdown [--include-candidates]]
 
+Task slugs use NNN-name (001-999), for example 001-billing.
 All commands support --json. Use --root or KET_ROOT to select the knowledge root.
 Run ket validate to check the current knowledge worktree.
 `
@@ -457,8 +458,9 @@ func (a *invocation) command(args []string) {
 		a.problem(2, "KET_INPUT_REQUIRED", "", fmt.Errorf("invalid repository ID %q", a.repoID))
 		return
 	}
-	if a.task != "" && !validSlug(a.task) {
-		a.problem(2, "KET_INPUT_REQUIRED", "", fmt.Errorf("invalid task slug %q", a.task))
+	hasTask := a.task != "" || cmd == "task init" || cmd == "task status"
+	if hasTask && !validTaskSlug(a.task) {
+		a.problem(2, "KET_INPUT_REQUIRED", "", fmt.Errorf("invalid task slug %q; expected NNN-name (001-999)", a.task))
 		return
 	}
 	if !a.validOptions(cmd) {

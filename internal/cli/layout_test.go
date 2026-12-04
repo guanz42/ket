@@ -73,7 +73,7 @@ func TestSubmoduleDiscoveryKeepsKnowledgeInsideTheSubmodule(t *testing.T) {
 	if !strings.Contains(read(t, filepath.Join(module, defaultKnowledgeDir), configFile), `"id": "child"`) {
 		t.Fatal("setup did not use the submodule as its own project")
 	}
-	run(t, module, 0, "task", "init", "submodule-task", "--json")
+	run(t, module, 0, "task", "init", "001-submodule-task", "--json")
 }
 
 func TestUnifiedDotKetDiscoveryCompatibilityAndSafety(t *testing.T) {
@@ -264,11 +264,11 @@ func TestUnifiedDotKetDiscoveryCompatibilityAndSafety(t *testing.T) {
   "scenarios": [{"id": "s1", "status": "defined", "when": {"a": "x", "b": "y"}, "sources": [{"type": "doc", "ref": "docs/core.md"}]}]
 }
 `)
-		testgit.Write(t, root, "knowledge/iterations/old-task/00-index.md", "# old-task\n")
-		testgit.Write(t, root, "knowledge/iterations/old-task/00-knowledge-changes.md", "# changes\n")
-		testgit.Write(t, root, "knowledge/iterations/old-task/iteration.json", `{
+		testgit.Write(t, root, "knowledge/iterations/003-old-task/00-index.md", "# 003-old-task\n")
+		testgit.Write(t, root, "knowledge/iterations/003-old-task/00-knowledge-changes.md", "# changes\n")
+		testgit.Write(t, root, "knowledge/iterations/003-old-task/iteration.json", `{
   "schema_version": 2,
-  "task_slug": "old-task",
+  "task_slug": "003-old-task",
   "title": "Old task",
   "source_type": "self_driven",
   "source": null,
@@ -321,7 +321,7 @@ func TestUnifiedDotKetDiscoveryCompatibilityAndSafety(t *testing.T) {
 		resultField(t, doc, "knowledge_readiness", "USABLE")
 		resultField(t, doc, "knowledge_prefix", ".ket")
 
-		_, oldMD := run(t, root, 0, "context", "--task", "old-task", "--knowledge-rev", oldSHA, "--format", "markdown")
+		_, oldMD := run(t, root, 0, "context", "--task", "003-old-task", "--knowledge-rev", oldSHA, "--format", "markdown")
 		if !strings.Contains(oldMD, "OLD COMMIT RULE BODY.") {
 			t.Fatalf("historical replay of oldSHA missing old rule body:\n%s", oldMD)
 		}
@@ -332,7 +332,7 @@ func TestUnifiedDotKetDiscoveryCompatibilityAndSafety(t *testing.T) {
 		newSHA := commit(t, root, "migrate to .ket layout")
 
 		// Historical replay of oldSHA still works from migrated .ket/ repo.
-		_, oldMD = run(t, root, 0, "context", "--task", "old-task", "--knowledge-rev", oldSHA, "--format", "markdown")
+		_, oldMD = run(t, root, 0, "context", "--task", "003-old-task", "--knowledge-rev", oldSHA, "--format", "markdown")
 		if !strings.Contains(oldMD, "OLD COMMIT RULE BODY.") {
 			t.Fatalf("post-commit replay of oldSHA missing old rule body:\n%s", oldMD)
 		}
@@ -369,8 +369,8 @@ func TestConcurrentSetupAndTaskInit(t *testing.T) {
 	if codes := runInParallel([]string{"setup", "--yes", "--json"}); !slices.Equal(codes, []int{0, 0, 0, 0}) {
 		t.Fatalf("setup exit codes %v", codes)
 	}
-	if codes := runInParallel([]string{"task", "init", "once", "--json"}); !slices.Equal(codes, []int{0, 1, 1, 1}) {
+	if codes := runInParallel([]string{"task", "init", "002-once", "--json"}); !slices.Equal(codes, []int{0, 1, 1, 1}) {
 		t.Fatalf("init exit codes %v", codes)
 	}
-	run(t, root, 0, "validate", "--task", "once", "--json")
+	run(t, root, 0, "validate", "--task", "002-once", "--json")
 }

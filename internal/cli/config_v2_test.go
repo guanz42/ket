@@ -303,7 +303,7 @@ func TestV2ConfigCLIIntegrationAndIdempotentSetup(t *testing.T) {
 	root := testgit.Init(t, "sha1")
 	ket := filepath.Join(root, defaultKnowledgeDir)
 	run(t, root, 0, "setup", "--yes", "--project-id", "v2-demo", "--json")
-	run(t, root, 0, "task", "init", "v2-task", "--json")
+	run(t, root, 0, "task", "init", "001-v2-task", "--json")
 
 	// Add v2 config sections while keeping directories minimal.
 	editJSON(t, ket, configFile, func(c map[string]any) {
@@ -332,7 +332,7 @@ func TestV2ConfigCLIIntegrationAndIdempotentSetup(t *testing.T) {
 	run(t, root, 0, "validate", "--json")
 	r, _ := run(t, root, 0, "doctor", "--json")
 	resultField(t, r, "environment_state", "READY")
-	run(t, root, 0, "context", "--task", "v2-task", "--json")
+	run(t, root, 0, "context", "--task", "001-v2-task", "--json")
 
 	// Repeating ket setup on an already-configured v2 project returns already_configured without modifying files.
 	r, _ = run(t, root, 0, "setup", "--yes", "--json")

@@ -143,7 +143,7 @@ func TestTaskInitTemplateReuseAndShortcutFlags(t *testing.T) {
 			"# Custom Changes\n\nCustom worktree template body.\n")
 
 		r, _ := run(t, root, 0,
-			"task", "init", "billing-renewal",
+			"task", "init", "001-billing-renewal",
 			"--title", "Billing renewal",
 			"--source-type", "product",
 			"--source", "https://example.invalid/issues/9",
@@ -170,17 +170,17 @@ func TestTaskInitTemplateReuseAndShortcutFlags(t *testing.T) {
 			t.Fatalf("related_questions = %v, want [Q-001]", got)
 		}
 
-		indexRaw, err := os.ReadFile(filepath.Join(root, ".ket/iterations/billing-renewal/00-index.md"))
+		indexRaw, err := os.ReadFile(filepath.Join(root, ".ket/iterations/001-billing-renewal/00-index.md"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		indexText := string(indexRaw)
-		for _, want := range []string{"# Custom billing-renewal", "Slug: `billing-renewal`", "Caps: `billing`、`auth`"} {
+		for _, want := range []string{"# Custom 001-billing-renewal", "Slug: `001-billing-renewal`", "Caps: `billing`、`auth`"} {
 			if !strings.Contains(indexText, want) {
 				t.Fatalf("00-index.md missing %q:\n%s", want, indexText)
 			}
 		}
-		changesRaw, err := os.ReadFile(filepath.Join(root, ".ket/iterations/billing-renewal/00-knowledge-changes.md"))
+		changesRaw, err := os.ReadFile(filepath.Join(root, ".ket/iterations/001-billing-renewal/00-knowledge-changes.md"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -188,7 +188,7 @@ func TestTaskInitTemplateReuseAndShortcutFlags(t *testing.T) {
 			t.Fatalf("expected custom worktree 00-knowledge-changes.md, got:\n%s", changesRaw)
 		}
 
-		val, _ := run(t, root, 0, "validate", "--task", "billing-renewal", "--json")
+		val, _ := run(t, root, 0, "validate", "--task", "001-billing-renewal", "--json")
 		if val.Status != "completed" {
 			t.Fatalf("validate status = %q, diagnostics = %+v", val.Status, val.Diagnostics)
 		}
@@ -199,8 +199,8 @@ func TestTaskInitTemplateReuseAndShortcutFlags(t *testing.T) {
 		if err := os.RemoveAll(filepath.Join(root, ".ket/templates/task")); err != nil {
 			t.Fatal(err)
 		}
-		run(t, root, 0, "task", "init", "fallback-task", "--capability", "billing", "--question", "Q-001", "--source", "ISSUE-42", "--json")
-		indexRaw, err := os.ReadFile(filepath.Join(root, ".ket/iterations/fallback-task/00-index.md"))
+		run(t, root, 0, "task", "init", "002-fallback-task", "--capability", "billing", "--question", "Q-001", "--source", "ISSUE-42", "--json")
+		indexRaw, err := os.ReadFile(filepath.Join(root, ".ket/iterations/002-fallback-task/00-index.md"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -208,12 +208,12 @@ func TestTaskInitTemplateReuseAndShortcutFlags(t *testing.T) {
 		if strings.Contains(indexText, "<task-slug>") || strings.Contains(indexText, "example-task") || strings.Contains(indexText, "example-capability") {
 			t.Fatalf("embedded template placeholders left unreplaced:\n%s", indexText)
 		}
-		for _, want := range []string{"# fallback-task", "ket task status fallback-task", "## 背景与范围补充", "## 实现取舍与上下文笔记"} {
+		for _, want := range []string{"# 002-fallback-task", "ket task status 002-fallback-task", "## 背景与范围补充", "## 实现取舍与上下文笔记"} {
 			if !strings.Contains(indexText, want) {
 				t.Fatalf("00-index.md missing %q:\n%s", want, indexText)
 			}
 		}
-		val, _ := run(t, root, 0, "validate", "--task", "fallback-task", "--json")
+		val, _ := run(t, root, 0, "validate", "--task", "002-fallback-task", "--json")
 		if val.Status != "completed" {
 			t.Fatalf("validate failed on embedded fallback: %+v", val.Diagnostics)
 		}
@@ -221,35 +221,35 @@ func TestTaskInitTemplateReuseAndShortcutFlags(t *testing.T) {
 
 	t.Run("multi-repo keeps repositories empty unless --repo passed and validates inputs", func(t *testing.T) {
 		root := setupScaffoldProject(t, true)
-		r, _ := run(t, root, 0, "task", "init", "multi-empty", "--json")
+		r, _ := run(t, root, 0, "task", "init", "003-multi-empty", "--json")
 		repos := r.Result["iteration"].(map[string]any)["repositories"].([]any)
 		if len(repos) != 0 {
 			t.Fatalf("expected empty repositories in multi-repo project without --repo, got %#v", repos)
 		}
 
-		r2, _ := run(t, root, 0, "task", "init", "multi-explicit", "--repo", "billing,main", "--json")
+		r2, _ := run(t, root, 0, "task", "init", "004-multi-explicit", "--repo", "billing,main", "--json")
 		repos2 := r2.Result["iteration"].(map[string]any)["repositories"].([]any)
 		if len(repos2) != 2 || repos2[0].(map[string]any)["id"] != "billing" || repos2[1].(map[string]any)["id"] != "main" {
 			t.Fatalf("repositories = %#v, want [billing main]", repos2)
 		}
 
 		// Invalid flag syntax -> exit 2
-		run(t, root, 2, "task", "init", "bad-q", "--question", "NOT-A-Q", "--json")
-		run(t, root, 2, "task", "init", "bad-cap", "--capability", "bad cap", "--json")
+		run(t, root, 2, "task", "init", "005-bad-q", "--question", "NOT-A-Q", "--json")
+		run(t, root, 2, "task", "init", "006-bad-cap", "--capability", "bad cap", "--json")
 		// Unknown declared / missing objects -> exit 1
-		rRepo, _ := run(t, root, 1, "task", "init", "unknown-repo", "--repo", "ghost", "--json")
+		rRepo, _ := run(t, root, 1, "task", "init", "007-unknown-repo", "--repo", "ghost", "--json")
 		if !hasDiagnostic(rRepo, "KET_REPOSITORY_UNKNOWN") {
 			t.Fatalf("expected KET_REPOSITORY_UNKNOWN, got %+v", rRepo.Diagnostics)
 		}
-		rCap, _ := run(t, root, 1, "task", "init", "unknown-cap", "--capability", "ghost", "--json")
+		rCap, _ := run(t, root, 1, "task", "init", "008-unknown-cap", "--capability", "ghost", "--json")
 		if !hasDiagnostic(rCap, "KET_TASK_METADATA_INVALID") {
 			t.Fatalf("expected KET_TASK_METADATA_INVALID, got %+v", rCap.Diagnostics)
 		}
-		rContract, _ := run(t, root, 1, "task", "init", "missing-contract", "--contract", "ghost", "--json")
+		rContract, _ := run(t, root, 1, "task", "init", "009-missing-contract", "--contract", "ghost", "--json")
 		if !hasDiagnostic(rContract, "KET_TASK_METADATA_INVALID") {
 			t.Fatalf("expected KET_TASK_METADATA_INVALID, got %+v", rContract.Diagnostics)
 		}
-		rQ, _ := run(t, root, 1, "task", "init", "missing-q", "--question", "Q-999", "--json")
+		rQ, _ := run(t, root, 1, "task", "init", "010-missing-q", "--question", "Q-999", "--json")
 		if !hasDiagnostic(rQ, "KET_QUESTION_NOT_FOUND") {
 			t.Fatalf("expected KET_QUESTION_NOT_FOUND, got %+v", rQ.Diagnostics)
 		}
@@ -259,8 +259,8 @@ func TestTaskInitTemplateReuseAndShortcutFlags(t *testing.T) {
 func TestQuestionInitScaffoldingAndConcurrency(t *testing.T) {
 	t.Run("allocates next ID across HEAD and worktree, skips orphan md, and keeps iteration.json unmodified", func(t *testing.T) {
 		root := setupScaffoldProject(t, false)
-		run(t, root, 0, "task", "init", "q-task", "--capability", "billing", "--json")
-		iterPath := filepath.Join(root, ".ket/iterations/q-task/iteration.json")
+		run(t, root, 0, "task", "init", "011-q-task", "--capability", "billing", "--json")
+		iterPath := filepath.Join(root, ".ket/iterations/011-q-task/iteration.json")
 		iterBefore, err := os.ReadFile(iterPath)
 		if err != nil {
 			t.Fatal(err)
@@ -275,13 +275,13 @@ func TestQuestionInitScaffoldingAndConcurrency(t *testing.T) {
 			"--title", "Short month accrual rule",
 			"--asked-to", "@pm",
 			"--due", "2026-12-20",
-			"--task", "q-task",
+			"--task", "011-q-task",
 			"--interim-assumption", "Use calendar end of month",
 			"--json",
 		)
 		resultField(t, r, "question_id", "Q-003")
 		qObj := r.Result["question"].(map[string]any)
-		if qObj["owner"] != "@alice" || qObj["raised_by"] != "@alice" || qObj["source_task"] != "q-task" {
+		if qObj["owner"] != "@alice" || qObj["raised_by"] != "@alice" || qObj["source_task"] != "011-q-task" {
 			t.Fatalf("unexpected question metadata: %#v", qObj)
 		}
 		if repos := stringSliceField(t, qObj, "impact_repositories"); !slices.Equal(repos, []string{"main"}) {
@@ -291,7 +291,7 @@ func TestQuestionInitScaffoldingAndConcurrency(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, want := range []string{"# Q-003: Short month accrual rule", "`billing`", "`q-task`"} {
+		for _, want := range []string{"# Q-003: Short month accrual rule", "`billing`", "`011-q-task`"} {
 			if !strings.Contains(string(mdRaw), want) {
 				t.Fatalf("Q-003.md missing %q:\n%s", want, mdRaw)
 			}
@@ -323,7 +323,7 @@ func TestQuestionInitScaffoldingAndConcurrency(t *testing.T) {
 		run(t, root, 2, "question", "init", "--json") // multi-capability requires --capability
 		run(t, root, 2, "question", "init", "--capability", "billing", "--due", "2026-02-30", "--json")
 		run(t, root, 1, "question", "init", "--capability", "ghost", "--json")
-		run(t, root, 1, "question", "init", "--capability", "billing", "--task", "missing-task", "--json")
+		run(t, root, 1, "question", "init", "--capability", "billing", "--task", "014-missing-task", "--json")
 	})
 
 	t.Run("concurrent invocations allocate distinct question IDs", func(t *testing.T) {
@@ -463,7 +463,7 @@ func TestADRInitScaffoldingAndConcurrency(t *testing.T) {
 
 func TestTaskStatusReadOnlySummary(t *testing.T) {
 	root := setupScaffoldProject(t, false)
-	run(t, root, 0, "task", "init", "status-demo",
+	run(t, root, 0, "task", "init", "012-status-demo",
 		"--title", "Task status summary",
 		"--owner", "@alice",
 		"--stages", "design,review",
@@ -486,8 +486,8 @@ func TestTaskStatusReadOnlySummary(t *testing.T) {
 }
 `)
 
-	r, _ := run(t, root, 0, "task", "status", "status-demo", "--as-of", "2026-12-03", "--json")
-	resultField(t, r, "task_slug", "status-demo")
+	r, _ := run(t, root, 0, "task", "status", "012-status-demo", "--as-of", "2026-12-03", "--json")
+	resultField(t, r, "task_slug", "012-status-demo")
 	resultField(t, r, "status", "in_progress")
 	resultField(t, r, "source_kind", "task_worktree")
 	counts := r.Result["counts"].(map[string]any)
@@ -500,9 +500,9 @@ func TestTaskStatusReadOnlySummary(t *testing.T) {
 		t.Fatalf("unexpected question summary: %#v", q0)
 	}
 
-	_, text := run(t, root, 0, "task", "status", "status-demo", "--as-of", "2026-12-03")
+	_, text := run(t, root, 0, "task", "status", "012-status-demo", "--as-of", "2026-12-03")
 	for _, want := range []string{
-		"Task status-demo [in_progress] (task_worktree)",
+		"Task 012-status-demo [in_progress] (task_worktree)",
 		"Capabilities (1):",
 		"billing (declared, recorded=1/1",
 		"Contracts (1):",
@@ -516,13 +516,13 @@ func TestTaskStatusReadOnlySummary(t *testing.T) {
 	}
 
 	// Missing task -> exit 1
-	rMiss, _ := run(t, root, 1, "task", "status", "nonexistent", "--json")
+	rMiss, _ := run(t, root, 1, "task", "status", "013-nonexistent", "--json")
 	if !hasDiagnostic(rMiss, "KET_TASK_NOT_FOUND") {
 		t.Fatalf("expected KET_TASK_NOT_FOUND, got %+v", rMiss.Diagnostics)
 	}
 
 	// Commit task and verify pinned --knowledge-rev replay works without reading worktree edits.
-	sha := commit(t, root, "commit status-demo")
+	sha := commit(t, root, "commit 012-status-demo")
 	testgit.Write(t, root, ".ket/questions/Q-001.meta.json", `{
   "schema_version": 2,
   "question_id": "Q-001",
@@ -541,7 +541,7 @@ func TestTaskStatusReadOnlySummary(t *testing.T) {
   }
 }
 `)
-	rPinned, _ := run(t, root, 0, "task", "status", "status-demo", "--knowledge-rev", sha, "--json")
+	rPinned, _ := run(t, root, 0, "task", "status", "012-status-demo", "--knowledge-rev", sha, "--json")
 	resultField(t, rPinned, "source_kind", "git_tree")
 	if rPinned.Result["counts"].(map[string]any)["open_questions"].(float64) != 1 {
 		t.Fatalf("pinned replay leaked worktree answer: %#v", rPinned.Result["counts"])

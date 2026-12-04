@@ -34,7 +34,7 @@ func diagnosticByCode(r v2.Response, code string) (v2.Diagnostic, bool) {
 
 func TestQuestionLifecycleOpenAnsweredWritebackAndClosure(t *testing.T) {
 	root := setupV2QuestionsProject(t)
-	run(t, root, 0, "task", "init", "short-month-points", "--json")
+	run(t, root, 0, "task", "init", "001-short-month-points", "--json")
 
 	// 1. Open question linked to task and rule open scenario.
 	writeQuestion(t, root, "Q-001", "# Q-001: Short month accrual day\n\nPending PM answer.\n", `{
@@ -49,7 +49,7 @@ func TestQuestionLifecycleOpenAnsweredWritebackAndClosure(t *testing.T) {
   "asked_to": "@pm-carol",
   "due": "2026-11-28",
   "impact_repositories": ["main"],
-  "source_task": "short-month-points",
+  "source_task": "001-short-month-points",
   "interim_assumption": "Use last calendar day of the month."
 }`)
 	testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
@@ -68,7 +68,7 @@ func TestQuestionLifecycleOpenAnsweredWritebackAndClosure(t *testing.T) {
     {"id": "short", "status": "open", "when": {"month_type": "short"}, "question_id": "Q-001"}
   ]
 }`)
-	editJSON(t, root, ".ket/iterations/short-month-points/iteration.json", func(rec map[string]any) {
+	editJSON(t, root, ".ket/iterations/001-short-month-points/iteration.json", func(rec map[string]any) {
 		rec["related_capabilities"] = []string{"points"}
 		rec["related_questions"] = []string{"Q-001"}
 		rec["knowledge_refs"] = []string{"questions/Q-001.md"}
@@ -94,7 +94,7 @@ func TestQuestionLifecycleOpenAnsweredWritebackAndClosure(t *testing.T) {
   "raised_by": "@alice",
   "raised_on": "2026-11-20",
   "owner": "@bob",
-  "source_task": "short-month-points",
+  "source_task": "001-short-month-points",
   "answer": {
     "summary": "Accrue on the last calendar day of the month.",
     "answered_by": "@pm-carol",
@@ -156,7 +156,7 @@ func TestQuestionLifecycleOpenAnsweredWritebackAndClosure(t *testing.T) {
   "raised_by": "@alice",
   "raised_on": "2026-11-20",
   "owner": "@bob",
-  "source_task": "short-month-points",
+  "source_task": "001-short-month-points",
   "answer": {
     "summary": "Accrue on the last calendar day of the month.",
     "answered_by": "@pm-carol",
@@ -179,12 +179,12 @@ func TestQuestionLifecycleOpenAnsweredWritebackAndClosure(t *testing.T) {
   "raised_by": "@alice",
   "raised_on": "2026-11-20",
   "owner": "@bob",
-  "source_task": "short-month-points",
+  "source_task": "001-short-month-points",
   "dropped_reason": "Out of scope for this release."
 }`)
 	writebackSHA := commit(t, root, "write back Q-001 to rule and ADR")
 
-	editJSON(t, root, ".ket/iterations/short-month-points/iteration.json", func(rec map[string]any) {
+	editJSON(t, root, ".ket/iterations/001-short-month-points/iteration.json", func(rec map[string]any) {
 		rec["related_questions"] = []string{"Q-001", "Q-002"}
 		rec["status"] = "closed"
 		rec["closure"] = map[string]any{
@@ -392,7 +392,7 @@ func TestQuestionValidationErrorsAndReviews(t *testing.T) {
 		writeQuestion(t, root, "Q-001", "# Q-001\n", `{
   "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "undeclared-cap", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
-  "source_task": "ghost-task"
+  "source_task": "003-ghost-task"
 }`)
 		r, _ := run(t, root, 0, "validate", "--json")
 		if got := findCheck(t, r, "questions"); got != "NEEDS_REVIEW" {
@@ -552,17 +552,17 @@ func TestRuleScenarioQuestionCrossChecks(t *testing.T) {
 func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
 	t.Run("missing related_questions Q-ID fails", func(t *testing.T) {
 		root := setupV2QuestionsProject(t)
-		run(t, root, 0, "task", "init", "t1", "--json")
-		editJSON(t, root, ".ket/iterations/t1/iteration.json", func(rec map[string]any) {
+		run(t, root, 0, "task", "init", "002-t1", "--json")
+		editJSON(t, root, ".ket/iterations/002-t1/iteration.json", func(rec map[string]any) {
 			rec["related_questions"] = []string{"Q-999"}
 		})
-		r, _ := run(t, root, 1, "validate", "--task", "t1", "--json")
+		r, _ := run(t, root, 1, "validate", "--task", "002-t1", "--json")
 		expectDiagnostic(t, r, "KET_QUESTION_NOT_FOUND")
 	})
 
 	t.Run("updated closure rejects still-open related question", func(t *testing.T) {
 		root := setupV2QuestionsProject(t)
-		run(t, root, 0, "task", "init", "t1", "--json")
+		run(t, root, 0, "task", "init", "002-t1", "--json")
 		writeQuestion(t, root, "Q-001", "# Q-001\n", `{
   "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b"
@@ -575,7 +575,7 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
   "sources": [{"type": "doc", "ref": "docs/prd.md"}]
 }`)
 		sha := commit(t, root, "add rule")
-		editJSON(t, root, ".ket/iterations/t1/iteration.json", func(rec map[string]any) {
+		editJSON(t, root, ".ket/iterations/002-t1/iteration.json", func(rec map[string]any) {
 			rec["related_questions"] = []string{"Q-001"}
 			rec["status"] = "closed"
 			rec["closure"] = map[string]any{
@@ -586,13 +586,13 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
 				},
 			}
 		})
-		r, _ := run(t, root, 1, "validate", "--task", "t1", "--json")
+		r, _ := run(t, root, 1, "validate", "--task", "002-t1", "--json")
 		expectDiagnostic(t, r, "KET_TASK_CLOSURE_INVALID")
 	})
 
 	t.Run("updated closure rejects answered related question without written_back_to", func(t *testing.T) {
 		root := setupV2QuestionsProject(t)
-		run(t, root, 0, "task", "init", "t1", "--json")
+		run(t, root, 0, "task", "init", "002-t1", "--json")
 		writeQuestion(t, root, "Q-001", "# Q-001\n", `{
   "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
@@ -606,7 +606,7 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
   "sources": [{"type": "doc", "ref": "docs/prd.md"}]
 }`)
 		sha := commit(t, root, "add rule")
-		editJSON(t, root, ".ket/iterations/t1/iteration.json", func(rec map[string]any) {
+		editJSON(t, root, ".ket/iterations/002-t1/iteration.json", func(rec map[string]any) {
 			rec["related_questions"] = []string{"Q-001"}
 			rec["status"] = "closed"
 			rec["closure"] = map[string]any{
@@ -617,13 +617,13 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
 				},
 			}
 		})
-		r, _ := run(t, root, 1, "validate", "--task", "t1", "--json")
+		r, _ := run(t, root, 1, "validate", "--task", "002-t1", "--json")
 		expectDiagnostic(t, r, "KET_TASK_CLOSURE_INVALID")
 	})
 
 	t.Run("updated closure rejects writeback target not covered by closure knowledge_refs", func(t *testing.T) {
 		root := setupV2QuestionsProject(t)
-		run(t, root, 0, "task", "init", "t1", "--json")
+		run(t, root, 0, "task", "init", "002-t1", "--json")
 		testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
 		testgit.Write(t, root, ".ket/references/points/rules.md", "# Rules\n")
 		testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
@@ -644,7 +644,7 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
 }`)
 		sha := commit(t, root, "add rule and ADR")
 		// closure.knowledge_refs only references ADR-001, NOT rules.md!
-		editJSON(t, root, ".ket/iterations/t1/iteration.json", func(rec map[string]any) {
+		editJSON(t, root, ".ket/iterations/002-t1/iteration.json", func(rec map[string]any) {
 			rec["related_questions"] = []string{"Q-001"}
 			rec["status"] = "closed"
 			rec["closure"] = map[string]any{
@@ -655,13 +655,13 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
 				},
 			}
 		})
-		r, _ := run(t, root, 1, "validate", "--task", "t1", "--json")
+		r, _ := run(t, root, 1, "validate", "--task", "002-t1", "--json")
 		expectDiagnostic(t, r, "KET_TASK_CLOSURE_INVALID")
 	})
 
 	t.Run("updated closure rejects writeback target unreadable at closure commit", func(t *testing.T) {
 		root := setupV2QuestionsProject(t)
-		run(t, root, 0, "task", "init", "t1", "--json")
+		run(t, root, 0, "task", "init", "002-t1", "--json")
 		oldSHA := commit(t, root, "before rules existed")
 		testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
 		testgit.Write(t, root, ".ket/references/points/rules.md", "# Rules\n")
@@ -677,7 +677,7 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
   "written_back_to": [{"path": "references/points/rules.md"}]
 }`)
 		// Point closure ref at oldSHA where rules.md does not exist.
-		editJSON(t, root, ".ket/iterations/t1/iteration.json", func(rec map[string]any) {
+		editJSON(t, root, ".ket/iterations/002-t1/iteration.json", func(rec map[string]any) {
 			rec["related_questions"] = []string{"Q-001"}
 			rec["status"] = "closed"
 			rec["closure"] = map[string]any{
@@ -688,18 +688,18 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
 				},
 			}
 		})
-		r, _ := run(t, root, 1, "validate", "--task", "t1", "--json")
+		r, _ := run(t, root, 1, "validate", "--task", "002-t1", "--json")
 		expectDiagnostic(t, r, "KET_TASK_CLOSURE_INVALID")
 	})
 
 	t.Run("deferred closure supports question_ids and validates existence", func(t *testing.T) {
 		root := setupV2QuestionsProject(t)
-		run(t, root, 0, "task", "init", "t1", "--json")
+		run(t, root, 0, "task", "init", "002-t1", "--json")
 		writeQuestion(t, root, "Q-001", "# Q-001\n", `{
   "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b"
 }`)
-		editJSON(t, root, ".ket/iterations/t1/iteration.json", func(rec map[string]any) {
+		editJSON(t, root, ".ket/iterations/002-t1/iteration.json", func(rec map[string]any) {
 			rec["related_questions"] = []string{"Q-001"}
 			rec["status"] = "closed"
 			rec["closure"] = map[string]any{
@@ -714,22 +714,22 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
 				},
 			}
 		})
-		r, _ := run(t, root, 0, "validate", "--task", "t1", "--json")
+		r, _ := run(t, root, 0, "validate", "--task", "002-t1", "--json")
 		if got := findCheck(t, r, "tasks"); got != "PASS" {
 			t.Fatalf("tasks = %q, want PASS; diagnostics: %+v", got, r.Diagnostics)
 		}
 
 		// Missing question ID in deferred.question_ids fails.
-		editJSON(t, root, ".ket/iterations/t1/iteration.json", func(rec map[string]any) {
+		editJSON(t, root, ".ket/iterations/002-t1/iteration.json", func(rec map[string]any) {
 			rec["closure"].(map[string]any)["deferred"].(map[string]any)["question_ids"] = []string{"Q-999"}
 		})
-		r, _ = run(t, root, 1, "validate", "--task", "t1", "--json")
+		r, _ = run(t, root, 1, "validate", "--task", "002-t1", "--json")
 		expectDiagnostic(t, r, "KET_QUESTION_NOT_FOUND")
 	})
 
 	t.Run("no_update_needed requires summary and all answered related questions written back", func(t *testing.T) {
 		root := setupV2QuestionsProject(t)
-		run(t, root, 0, "task", "init", "t1", "--json")
+		run(t, root, 0, "task", "init", "002-t1", "--json")
 		testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
 		testgit.Write(t, root, ".ket/references/points/rules.md", "# Rules\n")
 		testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
@@ -743,7 +743,7 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
   "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "answer": {"summary": "already covered", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "chat", "recorded_by": "@b", "trace_ref": "c/1"}
 }`)
-		editJSON(t, root, ".ket/iterations/t1/iteration.json", func(rec map[string]any) {
+		editJSON(t, root, ".ket/iterations/002-t1/iteration.json", func(rec map[string]any) {
 			rec["related_questions"] = []string{"Q-001"}
 			rec["status"] = "closed"
 			rec["closure"] = map[string]any{
@@ -751,7 +751,7 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
 				"summary":     "Existing rules already cover this behavior.",
 			}
 		})
-		r, _ := run(t, root, 1, "validate", "--task", "t1", "--json")
+		r, _ := run(t, root, 1, "validate", "--task", "002-t1", "--json")
 		expectDiagnostic(t, r, "KET_TASK_CLOSURE_INVALID")
 
 		// Add valid written_back_to -> PASS.
@@ -761,29 +761,29 @@ func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
   "answer": {"summary": "already covered", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "chat", "recorded_by": "@b", "trace_ref": "c/1"},
   "written_back_to": [{"path": "references/points/rules.md"}]
 }`)
-		r, _ = run(t, root, 0, "validate", "--task", "t1", "--json")
+		r, _ = run(t, root, 0, "validate", "--task", "002-t1", "--json")
 		if got := findCheck(t, r, "tasks"); got != "PASS" {
 			t.Fatalf("tasks = %q, want PASS; diagnostics: %+v", got, r.Diagnostics)
 		}
 
 		// Blank summary reason -> ERROR.
-		editJSON(t, root, ".ket/iterations/t1/iteration.json", func(rec map[string]any) {
+		editJSON(t, root, ".ket/iterations/002-t1/iteration.json", func(rec map[string]any) {
 			rec["closure"].(map[string]any)["summary"] = "   "
 		})
-		r, _ = run(t, root, 1, "validate", "--task", "t1", "--json")
+		r, _ = run(t, root, 1, "validate", "--task", "002-t1", "--json")
 		expectDiagnostic(t, r, "KET_TASK_CLOSURE_INVALID")
 	})
 }
 
 func TestValidateAsOfDueDateBoundariesAndScopes(t *testing.T) {
 	root := setupV2QuestionsProject(t)
-	run(t, root, 0, "task", "init", "t1", "--json")
+	run(t, root, 0, "task", "init", "002-t1", "--json")
 
 	// Q-001: open, due 2026-11-28.
 	writeQuestion(t, root, "Q-001", "# Q-001\n", `{
   "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
-  "due": "2026-11-28", "source_task": "t1"
+  "due": "2026-11-28", "source_task": "002-t1"
 }`)
 	// Q-002: answered, due 2026-11-25 (must NOT be flagged overdue even when as-of > due).
 	testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
@@ -851,7 +851,7 @@ func TestValidateAsOfDueDateBoundariesAndScopes(t *testing.T) {
 	for _, scopeArgs := range [][]string{
 		{"validate", "--as-of", "2026-11-29", "--json"},
 		{"validate", "--scope", "baseline", "--knowledge-rev", sha, "--as-of", "2026-11-29", "--json"},
-		{"validate", "--task", "t1", "--as-of", "2026-11-29", "--json"},
+		{"validate", "--task", "002-t1", "--as-of", "2026-11-29", "--json"},
 	} {
 		r, _ = run(t, root, 0, scopeArgs...)
 		if got := findCheck(t, r, "question_due_dates"); got != "NEEDS_REVIEW" {
@@ -872,7 +872,7 @@ func TestValidateAsOfDueDateBoundariesAndScopes(t *testing.T) {
 	writeQuestion(t, root, "Q-001", "# Q-001\n", `{
   "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "dropped", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
-  "due": "2026-11-28", "source_task": "t1", "dropped_reason": "Dropped in worktree."
+  "due": "2026-11-28", "source_task": "002-t1", "dropped_reason": "Dropped in worktree."
 }`)
 	r, _ = run(t, root, 0, "validate", "--as-of", "2026-11-29", "--json")
 	if got := findCheck(t, r, "question_due_dates"); got != "PASS" {

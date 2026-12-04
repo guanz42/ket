@@ -42,13 +42,13 @@ ket doctor
 ## 开发与收尾
 
 ```sh
-ket task init fix-access --capability access --stages design,review
-ket task status fix-access
-ket context --task fix-access --format markdown
-ket validate --task fix-access
+ket task init 001-fix-access --capability access --stages design,review
+ket task status 001-fix-access
+ket context --task 001-fix-access --format markdown
+ket validate --task 001-fix-access
 ```
 
-单仓项目执行 `ket task init` 时会自动填充 `repositories`，并优先读取知识根目录 `templates/task/` 模板（默认 `.ket/templates/task/`，缺失时回退内置模板）。结构化状态与关联列表以 `iteration.json` 及各 `.meta.json` 为唯一真相源，随时可用只读命令 `ket task status <slug>` 查看实时任务进度；新建待决问题或 ADR 可直接使用只增不改脚手架 `ket question init` / `ket adr init`。工作树模式下运行 `ket validate` 未传 `--as-of` 时会自动使用本地当天日期检查 `Q-ID` 超期；固定基线回放（`--scope baseline`）仍须显式传 `--as-of` 以保持无墙钟确定性。
+`ket task init` 接收完整的 `NNN-<主题>`，序号从 `001` 到 `999`。升级已有项目时，同步为历史目录、`iteration.json` 的 `task_slug` 和问题元数据的 `source_task` 添加编号。单仓项目会自动填充 `repositories`，并优先读取知识根目录 `templates/task/` 模板（默认 `.ket/templates/task/`，缺失时回退内置模板）。结构化状态与关联列表以 `iteration.json` 及各 `.meta.json` 为唯一真相源，随时可用只读命令 `ket task status <slug>` 查看实时任务进度；新建待决问题或 ADR 可直接使用只增不改脚手架 `ket question init` / `ket adr init`。工作树模式下运行 `ket validate` 未传 `--as-of` 时会自动使用本地当天日期检查 `Q-ID` 超期；固定基线回放（`--scope baseline`）仍须显式传 `--as-of` 以保持无墙钟确定性。
 
 Markdown 上下文分别呈现合格知识和指定任务内容。候选默认只显示引用，调研时可以加 `--include-candidates`。固定历史回放使用 `--knowledge-rev <完整提交 ID>`。若同一次历史查询还需要当前任务草案，显式传入 `--include-worktree`。
 

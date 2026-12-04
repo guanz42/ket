@@ -1,0 +1,45 @@
+{
+  "schema_version": 2,
+  "task_slug": "008-unified-dot-ket-layout",
+  "title": "聚合 KET 知识库至单一 .ket 目录并支持自动发现",
+  "source_type": "self_driven",
+  "source": "https://github.com/guanz42/ket/issues/7",
+  "owner": "guanz42",
+  "status": "closed",
+  "stages": [
+    "design",
+    "review"
+  ],
+  "knowledge_base_sha": "86783a80db46ea25bb0847aedfa8dd7469feea38",
+  "repositories": [
+    {
+      "id": "main"
+    }
+  ],
+  "related_capabilities": [
+    "protocol-config",
+    "knowledge-lifecycle",
+    "cross-repo-governance"
+  ],
+  "related_contracts": [],
+  "related_questions": [],
+  "knowledge_refs": [],
+  "closure": {
+    "disposition": "updated",
+    "summary": "已完成方案 B 单一 .ket/ 默认目录布局、.ket/ket.json 自动发现、统一 templates/ 路径（移除不必要的旧 knowledge/* 兼容分支）、未提交知识树脚手架 typed-nil 修复，同步嵌入式 Skill/文档/示例测试，并完成 ket 本仓向 .ket/ 的自举迁移与 ADR-008/三项能力规则回写。",
+    "knowledge_refs": [
+      {
+        "path": "decisions/ADR-008.md"
+      },
+      {
+        "path": "references/protocol-config/rules.md"
+      },
+      {
+        "path": "references/knowledge-lifecycle/rules.md"
+      },
+      {
+        "path": "references/cross-repo-governance/rules.md"
+      }
+    ]
+  }
+}

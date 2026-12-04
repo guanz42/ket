@@ -219,7 +219,7 @@ func TestStagedTaskAndSnapshotContracts(t *testing.T) {
 		t.Fatal(err)
 	}
 	record := v2.TaskInitRecord{
-		SchemaVersion: v2.Version, TaskSlug: "fix-points", Title: "fix-points", SourceType: "unspecified",
+		SchemaVersion: v2.Version, TaskSlug: "001-fix-points", Title: "fix-points", SourceType: "unspecified",
 		Status: "in_progress", Stages: []string{}, Repositories: []v2.TaskRepository{},
 	}
 	data, err := json.Marshal(record)
@@ -240,7 +240,7 @@ func TestStagedTaskAndSnapshotContracts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const name = "fix-points/iteration.json"
+	const name = "001-fix-points/iteration.json"
 	if _, err := before.ReadFile(ctx, name); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("uncommitted task appeared in old baseline: %v", err)
 	}

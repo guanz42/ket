@@ -12,7 +12,7 @@
   "impact_repositories": [
     "main"
   ],
-  "source_task": "impact-validate-snr",
+  "source_task": "002-impact-validate-snr",
   "answer": {
     "summary": "采用方案 A1 并同步到 ket context：ket validate 与 ket context 在 result 中统一报告 governance_status: UNVERIFIED，离线 validateDecisions() 与 context 加载 ADR 时不再逐条发出 REVIEW_REQUIRED KET_GOVERNANCE_UNVERIFIED 诊断（无真实缺口时返回干净 completed）；受保护 PR 门禁（--governance-baseline）继续由 validatePrerequisiteADR() 对 breaking_contract 前置 ADR 发出 REVIEW_REQUIRED KET_GOVERNANCE_UNVERIFIED 进入 review_items。",
     "answered_by": "guanz42",

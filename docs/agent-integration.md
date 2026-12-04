@@ -79,9 +79,9 @@ Claude Code `2.1.277` 或更新版本支持直接读取 `AGENTS.md`。默认情�
 在未修改 `AGENTS.md` 或做专项复核时，可在 Codex 或 Claude Code 提示中直接指定：
 
 ```text
-请先读取 .ket/README.md 和 .ket/skills/review/SKILL.md，针对任务 billing-v2 运行
-`ket context --task billing-v2 --format markdown` 和
-`ket validate --task billing-v2 --as-of 2026-06-10 --json`，
+请先读取 .ket/README.md 和 .ket/skills/review/SKILL.md，针对任务 001-billing-v2 运行
+`ket context --task 001-billing-v2 --format markdown` 和
+`ket validate --task 001-billing-v2 --as-of 2026-06-10 --json`，
 按 Review Skill 要求的五个分区输出评审前报告，并将你新提出的场景标为 ai_draft。
 ```
 

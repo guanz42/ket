@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
-  "task_slug": "fix-points",
-  "title": "fix-points",
+  "task_slug": "001-fix-points",
+  "title": "001-fix-points",
   "source_type": "unspecified",
   "source": null,
   "owner": null,

@@ -48,14 +48,7 @@
     "impact_repositories": {
       "$ref": "common.schema.json#/$defs/idList"
     },
-    "source_task": {
-      "type": "string",
-      "maxLength": 64,
-      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
-      "not": {
-        "pattern": "^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$"
-      }
-    },
+    "source_task": {"$ref": "common.schema.json#/$defs/taskSlug"},
     "interim_assumption": {
       "$ref": "common.schema.json#/$defs/text"
     },

@@ -34,7 +34,7 @@ func TestImpactClassifiesManagedKnowledgePaths(t *testing.T) {
 		addImpactRule(t, root, "main", "src/**")
 		base := commit(t, root, "base")
 
-		run(t, root, 0, "task", "init", "snr-check")
+		run(t, root, 0, "task", "init", "001-snr-check")
 		testgit.Write(t, ket, "README.md", "# updated entrypoint\n")
 		testgit.Write(t, ket, "skills/knowledge/SKILL.md", "# updated knowledge skill\n")
 		testgit.Write(t, ket, "questions/Q-001.md", "# Q-001\n")
@@ -59,7 +59,7 @@ func TestImpactClassifiesManagedKnowledgePaths(t *testing.T) {
 			".ket/archive/legacy.md",
 			".ket/contracts/data/orders.md",
 			".ket/decisions/ADR-001.md",
-			".ket/iterations/snr-check/iteration.json",
+			".ket/iterations/001-snr-check/iteration.json",
 			".ket/questions/Q-001.md",
 			".ket/references/points/index.md",
 			".ket/templates/rules/rules.md",
@@ -344,15 +344,15 @@ func TestOfflineValidateAndContextGovernanceSNRAndPRGatePreserved(t *testing.T) 
 		}`)
 	}
 	testgit.Write(t, root, "api/v1.go", "package api\n")
-	run(t, root, 0, "task", "init", "snr-task")
-	editJSON(t, ket, "iterations/snr-task/iteration.json", func(rec map[string]any) {
+	run(t, root, 0, "task", "init", "002-snr-task")
+	editJSON(t, ket, "iterations/002-snr-task/iteration.json", func(rec map[string]any) {
 		rec["related_capabilities"] = []string{"points"}
 	})
 	base := commit(t, root, "clean baseline with two accepted ADRs")
 
 	// 1. Offline validate (worktree and baseline) must be cleanly completed with governance_status UNVERIFIED.
 	for _, args := range [][]string{
-		{"validate", "--task", "snr-task", "--json"},
+		{"validate", "--task", "002-snr-task", "--json"},
 		{"validate", "--scope", "baseline", "--json"},
 	} {
 		r, _ := run(t, root, 0, args...)
@@ -369,7 +369,7 @@ func TestOfflineValidateAndContextGovernanceSNRAndPRGatePreserved(t *testing.T) 
 	}
 
 	// 2. Offline context (JSON and markdown) must also stay cleanly completed with governance_status UNVERIFIED.
-	ctxResp, _ := run(t, root, 0, "context", "--task", "snr-task", "--json")
+	ctxResp, _ := run(t, root, 0, "context", "--task", "002-snr-task", "--json")
 	if ctxResp.Status != "completed" {
 		t.Fatalf("context status = %q, want completed (diagnostics: %+v)", ctxResp.Status, ctxResp.Diagnostics)
 	}
@@ -383,7 +383,7 @@ func TestOfflineValidateAndContextGovernanceSNRAndPRGatePreserved(t *testing.T) 
 		}
 	}
 	var mdOut, mdErr bytes.Buffer
-	if exit := Run(t.Context(), []string{"--root", root, "context", "--task", "snr-task", "--format", "markdown"}, strings.NewReader(""), &mdOut, &mdErr); exit != 0 {
+	if exit := Run(t.Context(), []string{"--root", root, "context", "--task", "002-snr-task", "--format", "markdown"}, strings.NewReader(""), &mdOut, &mdErr); exit != 0 {
 		t.Fatalf("context markdown exit=%d stderr=%s", exit, mdErr.String())
 	}
 	if mdErr.Len() != 0 {

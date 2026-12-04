@@ -188,13 +188,13 @@ func TestContextSurfacesReadinessNoticesForReplayBlindSpots(t *testing.T) {
   "sources": [{"type": "doc", "ref": "docs/spec.md"}],
   "coverage_check": false
 }`)
-	run(t, root, 0, "task", "init", "replay-check", "--owner", "@alice", "--json")
-	editJSON(t, root, ".ket/iterations/replay-check/iteration.json", func(rec map[string]any) {
+	run(t, root, 0, "task", "init", "001-replay-check", "--owner", "@alice", "--json")
+	editJSON(t, root, ".ket/iterations/001-replay-check/iteration.json", func(rec map[string]any) {
 		rec["related_capabilities"] = []string{"subscription"}
 	})
 	commit(t, root, "replay baseline with blind spots")
 
-	r, _ := run(t, root, 0, "context", "--task", "replay-check", "--json")
+	r, _ := run(t, root, 0, "context", "--task", "001-replay-check", "--json")
 	summary := r.Result["summary"].(map[string]any)
 	if got := summary["rule_coverage_summary"]; got != "disabled (0/1 recorded rule(s))" {
 		t.Fatalf("rule_coverage_summary = %v, want disabled (0/1 recorded rule(s))", got)
@@ -204,7 +204,7 @@ func TestContextSurfacesReadinessNoticesForReplayBlindSpots(t *testing.T) {
 		t.Fatalf("expected >=3 readiness notices (coverage disabled, no contracts, no verified_against), got %+v", summary["readiness_notices"])
 	}
 
-	_, md := run(t, root, 0, "context", "--task", "replay-check", "--format", "markdown")
+	_, md := run(t, root, 0, "context", "--task", "001-replay-check", "--format", "markdown")
 	for _, want := range []string{
 		"- Rule coverage: disabled (0/1 recorded rule(s))",
 		"- Readiness notices:",
@@ -257,7 +257,7 @@ func TestContextSurfacesReadinessNoticesForReplayBlindSpots(t *testing.T) {
 }`)
 	commit(t, root, "resolve readiness blind spots")
 
-	r, _ = run(t, root, 0, "context", "--task", "replay-check", "--json")
+	r, _ = run(t, root, 0, "context", "--task", "001-replay-check", "--json")
 	summary = r.Result["summary"].(map[string]any)
 	if got := summary["rule_coverage_summary"]; got != "enabled (1/1 recorded rule(s))" {
 		t.Fatalf("rule_coverage_summary = %v, want enabled (1/1 recorded rule(s))", got)

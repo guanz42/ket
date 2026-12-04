@@ -32,9 +32,9 @@ const (
 )
 
 var (
-	slugPattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
-	idPattern   = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?$`)
-	reserved    = regexp.MustCompile(`(?i)^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)`)
+	taskSlugPattern = regexp.MustCompile(`^[0-9]{3}-[a-z0-9]+(?:-[a-z0-9]+)*$`)
+	idPattern       = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?$`)
+	reserved        = regexp.MustCompile(`(?i)^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)`)
 )
 
 type project struct {
@@ -682,8 +682,8 @@ func safeDocument(name string) bool {
 	return true
 }
 
-func validSlug(name string) bool {
-	return len(name) <= 64 && slugPattern.MatchString(name) && !reserved.MatchString(name)
+func validTaskSlug(name string) bool {
+	return len(name) <= 64 && taskSlugPattern.MatchString(name) && !strings.HasPrefix(name, "000-")
 }
 
 func validGlob(pattern string) bool {

@@ -136,13 +136,13 @@ func TestValidateDataContractsHappyPathAndScopes(t *testing.T) {
 	writeContract(t, root, dir, "oral_contract", oralMeta, "# Member Tiers\n\nRecorded from design review.\n")
 
 	// Reference contract from task knowledge_refs and closure.knowledge_refs.
-	run(t, root, 0, "task", "init", "add-ledger", "--json")
-	editJSON(t, root, ".ket/iterations/add-ledger/iteration.json", func(rec map[string]any) {
+	run(t, root, 0, "task", "init", "001-add-ledger", "--json")
+	editJSON(t, root, ".ket/iterations/001-add-ledger/iteration.json", func(rec map[string]any) {
 		rec["knowledge_refs"] = []string{dir + "/points_ledger.md"}
 	})
 	goodSHA := commit(t, root, "valid contracts")
 
-	editJSON(t, root, ".ket/iterations/add-ledger/iteration.json", func(rec map[string]any) {
+	editJSON(t, root, ".ket/iterations/001-add-ledger/iteration.json", func(rec map[string]any) {
 		rec["status"] = "closed"
 		rec["closure"] = map[string]any{
 			"disposition": "updated",
@@ -431,9 +431,9 @@ func TestValidateDataContractsStrictErrors(t *testing.T) {
 			name: "cross-task markdown link inside contract document",
 			hash: "sha1",
 			setup: func(t *testing.T, root string) {
-				run(t, root, 0, "task", "init", "temp-task", "--json")
+				run(t, root, 0, "task", "init", "002-temp-task", "--json")
 				writeContract(t, root, dir, "points_ledger", validContractMeta("points_ledger", "points_ledger", sha40),
-					"# Points Ledger\n\nSee [draft](../../iterations/temp-task/00-index.md).\n")
+					"# Points Ledger\n\nSee [draft](../../iterations/002-temp-task/00-index.md).\n")
 			},
 			wantCode: "KET_CONTEXT_SCOPE",
 		},

@@ -10,7 +10,7 @@
   "asked_to": "@pm-carol",
   "due": "2026-11-28",
   "impact_repositories": ["main"],
-  "source_task": "short-month-points",
+  "source_task": "001-short-month-points",
   "interim_assumption": "Use last calendar day of the month until product confirms.",
   "answer": {
     "summary": "Short months accrue on the last calendar day of that month.",

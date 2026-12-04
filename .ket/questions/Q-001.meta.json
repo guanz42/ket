@@ -12,7 +12,7 @@
   "impact_repositories": [
     "main"
   ],
-  "source_task": "zh-cn-knowledge-docs",
+  "source_task": "001-zh-cn-knowledge-docs",
   "answer": {
     "summary": "全量生成侧（4 份嵌入式 Skill、5 类对象模板、ket task init 任务正文）与本仓自举副本（含已有 4 份能力规则与 ADR-001~003）统一中文化；CLI 协议/诊断输出与 ket context 标题保持英文。",
     "answered_by": "guanz42",

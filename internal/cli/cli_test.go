@@ -109,7 +109,7 @@ func TestSetupTaskAndDiscovery(t *testing.T) {
 
 	t.Chdir(filepath.Join(scope, "drafts"))
 	t.Setenv("KET_ROOT", scope)
-	r, _ = run(t, scope, 0, "task", "init", "alpha", "--json", "--title", "Alpha")
+	r, _ = run(t, scope, 0, "task", "init", "001-alpha", "--json", "--title", "Alpha")
 	resultField(t, r, "head_revision", nil)
 	record := r.Result["iteration"].(map[string]any)
 	for _, field := range []string{"owner", "source", "knowledge_base_sha"} {
@@ -128,10 +128,10 @@ func TestSetupTaskAndDiscovery(t *testing.T) {
 	if !strings.Contains(out.String(), "CONFIG_WORKTREE_ONLY") {
 		t.Fatalf("wrong state from subdirectory: %s", &out)
 	}
-	r, _ = run(t, scope, 1, "task", "init", "alpha", "--json")
+	r, _ = run(t, scope, 1, "task", "init", "001-alpha", "--json")
 	expectDiagnostic(t, r, "KET_TASK_EXISTS")
-	_, text := run(t, scope, 2, "context", "--task", "alpha", "--format", "markdown")
-	if !strings.Contains(text, "# alpha") || !strings.Contains(text, "Content commit: unavailable") {
+	_, text := run(t, scope, 2, "context", "--task", "001-alpha", "--format", "markdown")
+	if !strings.Contains(text, "# 001-alpha") || !strings.Contains(text, "Content commit: unavailable") {
 		t.Fatalf("missing unborn context provenance: %s", text)
 	}
 	run(t, scope, 0, "validate", "--json")
@@ -141,21 +141,46 @@ func TestSetupTaskAndDiscovery(t *testing.T) {
 	resultField(t, r, "knowledge_readiness", "EMPTY")
 }
 
+func TestNumberedTaskSlugRequired(t *testing.T) {
+	root := testgit.Init(t, "sha1")
+	run(t, root, 0, "setup", "--yes")
+	for _, args := range [][]string{
+		{"task", "init", ""},
+		{"task", "init", "sample"},
+		{"task", "init", "000-sample"},
+		{"task", "init", "1000-sample"},
+		{"task", "status", "sample"},
+		{"context", "--task", "sample"},
+		{"validate", "--task", "sample"},
+		{"question", "init", "--task", "sample"},
+	} {
+		response, _ := run(t, root, 2, append(args, "--json")...)
+		expectDiagnostic(t, response, "KET_INPUT_REQUIRED")
+	}
+	run(t, root, 0, "task", "init", "999-sample")
+	taskParent := filepath.Join(root, defaultKnowledgeDir, "iterations")
+	if err := os.Rename(filepath.Join(taskParent, "999-sample"), filepath.Join(taskParent, "sample")); err != nil {
+		t.Fatal(err)
+	}
+	response, _ := run(t, root, 1, "validate", "--json")
+	expectDiagnostic(t, response, "KET_TASK_METADATA_INVALID")
+}
+
 func TestPinnedContextAndTrust(t *testing.T) {
 	root := testgit.Init(t, "sha256")
 	testgit.Run(t, root, "symbolic-ref", "HEAD", "refs/heads/main")
 	run(t, root, 0, "setup", "--yes", "--json")
-	run(t, root, 0, "task", "init", "first", "--json")
-	run(t, root, 0, "task", "init", "other", "--json")
+	run(t, root, 0, "task", "init", "002-first", "--json")
+	run(t, root, 0, "task", "init", "003-other", "--json")
 	ket := filepath.Join(root, defaultKnowledgeDir)
-	const first = "iterations/first/"
+	const first = "iterations/002-first/"
 	const rules = "references/pin/rules.md"
 	const index = "references/pin/index.md"
 	const adr = "decisions/ADR-001.md"
 	editJSON(t, ket, first+taskMetadata, func(record map[string]any) {
 		record["related_capabilities"] = []string{"pin"}
 	})
-	testgit.Write(t, ket, "iterations/other/00-index.md", "# OTHER DRAFT MUST NOT LEAK")
+	testgit.Write(t, ket, "iterations/003-other/00-index.md", "# OTHER DRAFT MUST NOT LEAK")
 	testgit.Write(t, ket, index, "[Pinning rules][rules]\n\n[rules]: rules.md\n")
 	testgit.Write(t, ket, rules, "FIXED ELIGIBLE BODY\n\nSource: git sha and path.\n")
 	testgit.Write(t, ket, "references/pin/rules.meta.json",
@@ -172,7 +197,7 @@ func TestPinnedContextAndTrust(t *testing.T) {
 	testgit.Write(t, ket, rules, "WORKTREE LONG-TERM BODY MUST NOT LEAK\n")
 	testgit.Write(t, ket, first+taskIndex, "# FIRST WORKTREE TASK\n")
 	testgit.Write(t, ket, "archive/history.md", "# ARCHIVE BODY MUST NOT LEAK\n")
-	r, got := run(t, root, 0, "context", "--task", "first", "--json")
+	r, got := run(t, root, 0, "context", "--task", "002-first", "--json")
 	resultField(t, r, "resolved_revision", head)
 	resultField(t, r, "snapshot_consistency", "best_effort")
 	found := map[string]string{}
@@ -189,7 +214,7 @@ func TestPinnedContextAndTrust(t *testing.T) {
 	if found[rules] != "AUTHORITATIVE" || found[adr] != "AUTHORITATIVE" {
 		t.Fatalf("wrong trust classifications: %s", got)
 	}
-	_, markdown := run(t, root, 0, "context", "--task", "first", "--format", "markdown")
+	_, markdown := run(t, root, 0, "context", "--task", "002-first", "--format", "markdown")
 	for _, forbidden := range []string{"WORKTREE LONG-TERM BODY", "OTHER DRAFT", "ARCHIVE BODY"} {
 		if strings.Contains(markdown, forbidden) {
 			t.Fatalf("context exposed %q:\n%s", forbidden, markdown)
@@ -198,24 +223,24 @@ func TestPinnedContextAndTrust(t *testing.T) {
 	if !strings.Contains(markdown, "ADR BODY") || !strings.Contains(markdown, "FIRST WORKTREE TASK") || !strings.Contains(markdown, "FIXED ELIGIBLE BODY") {
 		t.Fatalf("missing allowed body: %s", markdown)
 	}
-	_, markdown = run(t, root, 0, "context", "--task", "first", "--knowledge-rev", baseline, "--format", "markdown")
+	_, markdown = run(t, root, 0, "context", "--task", "002-first", "--knowledge-rev", baseline, "--format", "markdown")
 	if !strings.Contains(markdown, "FIXED ELIGIBLE BODY") || strings.Contains(markdown, "FIRST WORKTREE TASK") {
 		t.Fatalf("wrong historical selection: %s", markdown)
 	}
-	r, got = run(t, root, 0, "context", "--task", "first", "--knowledge-rev", baseline, "--json")
+	r, got = run(t, root, 0, "context", "--task", "002-first", "--knowledge-rev", baseline, "--json")
 	resultField(t, r, "snapshot_consistency", "fixed_git_commits")
-	_, repeated := run(t, root, 0, "context", "--task", "first", "--knowledge-rev", baseline, "--json")
+	_, repeated := run(t, root, 0, "context", "--task", "002-first", "--knowledge-rev", baseline, "--json")
 	if got != repeated {
 		t.Fatal("fixed context response changed for identical inputs")
 	}
-	r, _ = run(t, root, 0, "context", "--task", "first", "--knowledge-rev", baseline, "--include-worktree", "--json")
+	r, _ = run(t, root, 0, "context", "--task", "002-first", "--knowledge-rev", baseline, "--include-worktree", "--json")
 	resultField(t, r, "snapshot_consistency", "best_effort")
-	run(t, root, 2, "context", "--task", "first", "--knowledge-rev", strings.Repeat("a", 64), "--json")
+	run(t, root, 2, "context", "--task", "002-first", "--knowledge-rev", strings.Repeat("a", 64), "--json")
 	testgit.Write(t, ket, "decisions/ADR-002.md", "Updated decision")
 	testgit.Write(t, ket, "decisions/ADR-002.meta.json",
 		`{"schema_version":2,"decision_id":"ADR-002","document":"ADR-002.md","status":"accepted","decision_kind":"technical","provenance":"written","capabilities":["pin"],"contracts":[],"review_evidence":[],"supersedes":["ADR-001"]}`)
 	newer := commit(t, root, "supersede original decision")
-	_, markdown = run(t, root, 0, "context", "--task", "first", "--knowledge-rev", newer, "--format", "markdown")
+	_, markdown = run(t, root, 0, "context", "--task", "002-first", "--knowledge-rev", newer, "--format", "markdown")
 	if strings.Contains(markdown, "ADR BODY") || !strings.Contains(markdown, "Updated decision") {
 		t.Fatalf("context did not use the superseding decision:\n%s", markdown)
 	}
@@ -224,11 +249,11 @@ func TestPinnedContextAndTrust(t *testing.T) {
 func TestScopeAndContextBudgets(t *testing.T) {
 	root := testgit.Init(t, "sha1")
 	run(t, root, 0, "setup", "--yes")
-	run(t, root, 0, "task", "init", "sample")
-	run(t, root, 0, "task", "init", "hidden")
+	run(t, root, 0, "task", "init", "004-sample")
+	run(t, root, 0, "task", "init", "005-hidden")
 	ket := filepath.Join(root, defaultKnowledgeDir)
-	const sample = "iterations/sample/"
-	const hidden = "iterations/hidden/"
+	const sample = "iterations/004-sample/"
+	const hidden = "iterations/005-hidden/"
 	const docs = "references/selection/"
 	editJSON(t, ket, sample+taskMetadata, func(r map[string]any) {
 		r["related_capabilities"] = []string{"selection"}
@@ -237,13 +262,13 @@ func TestScopeAndContextBudgets(t *testing.T) {
 	testgit.Write(t, ket, "archive/old.md", "ARCHIVE BODY")
 	testgit.Write(t, ket, hidden+taskIndex, "OTHER TASK BODY")
 	testgit.Write(t, ket, docs+"index.md",
-		"[oversize](oversize.md) [cycle](cycle.md) [other](../../iterations/hidden/00-index.md) "+
+		"[oversize](oversize.md) [cycle](cycle.md) [other](../../iterations/005-hidden/00-index.md) "+
 			"[secret](secrets/token.md) [external](https://example.com/review?token=do-not-store)")
 	testgit.Write(t, ket, docs+"cycle.md", "[back](index.md)\n\n```\n[example](never-read.md)\n```")
 	testgit.Write(t, ket, docs+"oversize.md", strings.Repeat("x", contextFileSize+1))
 	testgit.Write(t, ket, docs+"secrets/token.md", "SECRET BODY")
 	sha := commit(t, root, "scope fixture")
-	r, raw := run(t, root, 1, "context", "--task", "sample", "--knowledge-rev", sha, "--include-worktree", "--json")
+	r, raw := run(t, root, 1, "context", "--task", "004-sample", "--knowledge-rev", sha, "--include-worktree", "--json")
 	for _, code := range []string{"KET_CONTEXT_SCOPE", "KET_CONTEXT_LIMIT", "KET_LINK_CYCLE"} {
 		expectDiagnostic(t, r, code)
 	}
@@ -251,7 +276,7 @@ func TestScopeAndContextBudgets(t *testing.T) {
 	if !strings.Contains(raw, `"eligibility":"HISTORICAL"`) || strings.Contains(raw, "do-not-store") {
 		t.Fatalf("unexpected historical or external reference metadata: %s", raw)
 	}
-	_, md := run(t, root, 1, "context", "--task", "sample", "--knowledge-rev", sha, "--include-worktree", "--format", "markdown", "--include-candidates")
+	_, md := run(t, root, 1, "context", "--task", "004-sample", "--knowledge-rev", sha, "--include-worktree", "--format", "markdown", "--include-candidates")
 	for _, forbidden := range []string{"OTHER TASK BODY", "SECRET BODY", "ARCHIVE BODY", strings.Repeat("x", 50)} {
 		if strings.Contains(md, forbidden) {
 			t.Fatalf("context breached bounds: %s", md)
@@ -265,11 +290,11 @@ func TestScopeAndContextBudgets(t *testing.T) {
 func TestValidationClosureAndSelectedTask(t *testing.T) {
 	root := testgit.Init(t, "sha1")
 	run(t, root, 0, "setup", "--yes")
-	run(t, root, 0, "task", "init", "first")
-	run(t, root, 0, "task", "init", "second")
+	run(t, root, 0, "task", "init", "002-first")
+	run(t, root, 0, "task", "init", "006-second")
 	ket := filepath.Join(root, defaultKnowledgeDir)
-	const first = "iterations/first/iteration.json"
-	const second = "iterations/second/iteration.json"
+	const first = "iterations/002-first/iteration.json"
+	const second = "iterations/006-second/iteration.json"
 	const knowledge = "references/closure/saved.md"
 	testgit.Write(t, ket, "references/closure/index.md", "[Saved](saved.md)\n")
 	testgit.Write(t, ket, knowledge, "A reusable invariant")
@@ -284,13 +309,13 @@ func TestValidationClosureAndSelectedTask(t *testing.T) {
 		})
 	}
 	update(first, sha, knowledge)
-	run(t, root, 0, "validate", "--task", "first", "--json")
+	run(t, root, 0, "validate", "--task", "002-first", "--json")
 	update(first, sha, "references/closure/missing.md")
-	r, _ := run(t, root, 1, "validate", "--task", "first", "--json")
+	r, _ := run(t, root, 1, "validate", "--task", "002-first", "--json")
 	expectDiagnostic(t, r, "KET_TASK_CLOSURE_INVALID")
 	update(first, strings.Repeat("a", 40), knowledge)
 	testgit.Write(t, ket, second, `{"schema_version":2,"schema_version":2}`)
-	r, _ = run(t, root, 2, "validate", "--task", "first", "--json")
+	r, _ = run(t, root, 2, "validate", "--task", "002-first", "--json")
 	expectDiagnostic(t, r, "KET_GIT_REV_UNAVAILABLE")
 	expectDiagnostic(t, r, "KET_TASK_METADATA_INVALID")
 	r, _ = run(t, root, 0, "validate", "--scope", "baseline", "--knowledge-rev", sha, "--json")
@@ -300,12 +325,12 @@ func TestValidationClosureAndSelectedTask(t *testing.T) {
 func TestMarkdownBudgetOmitsWholeDocuments(t *testing.T) {
 	root := testgit.Init(t, "sha1")
 	run(t, root, 0, "setup", "--yes")
-	run(t, root, 0, "task", "init", "sample")
+	run(t, root, 0, "task", "init", "004-sample")
 	ket := filepath.Join(root, defaultKnowledgeDir)
-	testgit.Write(t, ket, "iterations/sample/01-first.md", "FIRST WHOLE DOCUMENT\n"+strings.Repeat("a", 160<<10))
-	testgit.Write(t, ket, "iterations/sample/02-second.md", "SECOND WHOLE DOCUMENT\n"+strings.Repeat("b", 160<<10))
+	testgit.Write(t, ket, "iterations/004-sample/01-first.md", "FIRST WHOLE DOCUMENT\n"+strings.Repeat("a", 160<<10))
+	testgit.Write(t, ket, "iterations/004-sample/02-second.md", "SECOND WHOLE DOCUMENT\n"+strings.Repeat("b", 160<<10))
 	commit(t, root, "create two large task documents")
-	_, md := run(t, root, 0, "context", "--task", "sample", "--format", "markdown")
+	_, md := run(t, root, 0, "context", "--task", "004-sample", "--format", "markdown")
 	if len(md) > contextBodySize || !strings.Contains(md, "FIRST WHOLE DOCUMENT") ||
 		strings.Contains(md, "SECOND WHOLE DOCUMENT") || !strings.Contains(md, "Known omissions:") {
 		t.Fatalf("unexpected Markdown selection (%d bytes)", len(md))
@@ -319,7 +344,7 @@ func TestLinkedWorktreeAndUnsafePublication(t *testing.T) {
 	linked := filepath.Join(t.TempDir(), "linked")
 	testgit.Run(t, root, "worktree", "add", "-qb", "pilot", linked)
 	run(t, linked, 0, "setup", "--yes")
-	run(t, linked, 0, "task", "init", "first", "--json")
+	run(t, linked, 0, "task", "init", "002-first", "--json")
 	if _, err := os.Stat(filepath.Join(root, defaultKnowledgeDir, configFile)); !os.IsNotExist(err) {
 		t.Fatalf("linked setup wrote to the primary worktree: %v", err)
 	}
@@ -331,9 +356,9 @@ func TestLinkedWorktreeAndUnsafePublication(t *testing.T) {
 	if err := os.Symlink(outside, filepath.Join(linked, taskDir)); err != nil {
 		t.Fatal(err)
 	}
-	r, _ := run(t, linked, 1, "task", "init", "outside", "--json")
+	r, _ := run(t, linked, 1, "task", "init", "007-outside", "--json")
 	expectDiagnostic(t, r, "KET_PATH_UNSAFE")
-	if _, err := os.Stat(filepath.Join(outside, "outside")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(outside, "007-outside")); !os.IsNotExist(err) {
 		t.Fatalf("wrote through directory symlink: %v", err)
 	}
 	run(t, filepath.Join(root, ".git", "objects"), 2, "setup", "--yes", "--json")
@@ -342,18 +367,18 @@ func TestLinkedWorktreeAndUnsafePublication(t *testing.T) {
 func TestContextWithholdsDraftWhenTaskIdentityDoesNotMatch(t *testing.T) {
 	root := testgit.Init(t, "sha1")
 	run(t, root, 0, "setup", "--yes")
-	run(t, root, 0, "task", "init", "selected")
+	run(t, root, 0, "task", "init", "008-selected")
 	ket := filepath.Join(root, defaultKnowledgeDir)
-	const taskDir = "iterations/selected/"
+	const taskDir = "iterations/008-selected/"
 	testgit.Write(t, ket, taskDir+taskIndex, "# SELECTED FIXED TASK")
 	commit(t, root, "establish selected task")
 	editJSON(t, ket, taskDir+taskMetadata, func(record map[string]any) {
-		record["task_slug"] = "other"
+		record["task_slug"] = "003-other"
 	})
 	testgit.Write(t, ket, taskDir+taskIndex, "# OTHER TASK DRAFT")
 	testgit.Write(t, ket, taskDir+"notes.md", "# OTHER TASK NOTES")
 
-	_, md := run(t, root, 1, "context", "--task", "selected", "--format", "markdown")
+	_, md := run(t, root, 1, "context", "--task", "008-selected", "--format", "markdown")
 	if !strings.Contains(md, "SELECTED FIXED TASK") || strings.Contains(md, "OTHER TASK") {
 		t.Fatalf("context mixed an unverified draft with the selected task:\n%s", md)
 	}
@@ -382,12 +407,12 @@ func TestSetupRejectsConflictingGeneratedNavigation(t *testing.T) {
 func TestValidationRejectsKnowledgeReferencesOutsideContextScope(t *testing.T) {
 	root := testgit.Init(t, "sha1")
 	run(t, root, 0, "setup", "--yes")
-	run(t, root, 0, "task", "init", "selected")
+	run(t, root, 0, "task", "init", "008-selected")
 	ket := filepath.Join(root, defaultKnowledgeDir)
 	testgit.Write(t, ket, "notes.md", "# Project")
-	editJSON(t, ket, "iterations/selected/iteration.json", func(record map[string]any) {
+	editJSON(t, ket, "iterations/008-selected/iteration.json", func(record map[string]any) {
 		record["knowledge_refs"] = []string{"notes.md"}
 	})
-	r, _ := run(t, root, 1, "validate", "--task", "selected", "--json")
+	r, _ := run(t, root, 1, "validate", "--task", "008-selected", "--json")
 	expectDiagnostic(t, r, "KET_CONTEXT_SCOPE")
 }

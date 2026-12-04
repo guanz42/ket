@@ -46,7 +46,7 @@ func TestQuestionSchemaValidation(t *testing.T) {
 				"asked_to": "@pm",
 				"due": "2026-12-01",
 				"impact_repositories": ["main", "reporting"],
-				"source_task": "short-month-fix",
+				"source_task": "001-short-month-fix",
 				"interim_assumption": "Default to last day of month"
 			}`,
 		},
@@ -180,11 +180,11 @@ func TestQuestionSchemaValidation(t *testing.T) {
 		},
 		{
 			name: "bad source_task slug",
-			data: string(change(t, Question, `"source_task": "short-month-points"`, `"source_task": "bad--slug"`)),
+			data: string(change(t, Question, `"source_task": "001-short-month-points"`, `"source_task": "001-bad--slug"`)),
 		},
 		{
-			name: "reserved source_task slug",
-			data: string(change(t, Question, `"source_task": "short-month-points"`, `"source_task": "con"`)),
+			name: "unnumbered source_task slug",
+			data: string(change(t, Question, `"source_task": "001-short-month-points"`, `"source_task": "short-month-points"`)),
 		},
 		{
 			name: "duplicate impact_repositories",

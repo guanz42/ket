@@ -9,12 +9,7 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {"$ref": "common.schema.json#/$defs/version"},
-    "task_slug": {
-      "type": "string",
-      "maxLength": 64,
-      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
-      "not": {"pattern": "^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$"}
-    },
+    "task_slug": {"$ref": "common.schema.json#/$defs/taskSlug"},
     "title": {"$ref": "common.schema.json#/$defs/text"},
     "source_type": {"enum": ["unspecified", "product", "self_driven"]},
     "source": {"type": ["string", "null"], "minLength": 1},

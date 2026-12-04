@@ -564,8 +564,8 @@ func TestUndeclaredCapabilitiesProduceReviewRequired(t *testing.T) {
 	root := setupV2RulesProject(t, []map[string]any{
 		{"id": "points", "owners": []string{"@alice"}},
 	})
-	run(t, root, 0, "task", "init", "check-caps", "--json")
-	editJSON(t, root, ".ket/iterations/check-caps/iteration.json", func(rec map[string]any) {
+	run(t, root, 0, "task", "init", "001-check-caps", "--json")
+	editJSON(t, root, ".ket/iterations/001-check-caps/iteration.json", func(rec map[string]any) {
 		rec["related_capabilities"] = []string{"points", "undeclared-task-cap"}
 	})
 	testgit.Write(t, root, ".ket/references/undeclared-rule-cap/index.md", "# Undeclared\n")
