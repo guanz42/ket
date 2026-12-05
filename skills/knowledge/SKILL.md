@@ -29,7 +29,7 @@ description: 建立有来源依据的中文项目知识，维护能力规则、�
    - 更新目标能力规则（将 `open` 场景更新为 `defined`，在场景和规则的 `sources` 中补充指向该 `Q-ID` 的 `question` 来源）或 ADR（写入 `source_questions`）。
    - 在问题的 `written_back_to` 中登记回写目标路径（`path` 与可选 `anchor`）。若尚未完成回写，保持 `status: "answered"` 且留空 `written_back_to`，确保 `ket context` 与 `ket validate` 持续提示待回写。
 3. **过期检查：** 运行 `ket stale` 检查对象的 `verified_against` 核对提交之后，映射代码路径（`impact_rules`）是否发生变化。由 owner 复核 `STALE_CANDIDATE` 后，更新 `verified_against`（`location: "external"` 外部代码仓须填完整提交 SHA；`location: "self"` 自托管仓可省略 `revision`，仅填 `repository_id` 与 `verified_on`，由 `ket stale` 动态锚定该 `.meta.json` 的最后修改提交，天然兼容单提交与 Squash/Rebase）。
-4. **任务收尾：** 在 `00-knowledge-changes.md` 仅补充增量回写理由与遗留风险（不重复抄写 JSON 字段），并在 `iteration.json` 中将 `status` 设为 `"closed"` 并填写 `closure`：
+4. **任务收尾：** 在 `00-knowledge-changes.md` 仅补充增量回写理由与遗留风险（不重复抄写 JSON 字段）。对照创建时采用的任务模板（项目模板或内置模板），核对 `00-index.md` 和 `00-knowledge-changes.md` 的标题、说明、小节和导航链接，补回本次编辑误删的结构。然后在 `iteration.json` 中将 `status` 设为 `"closed"` 并填写 `closure`：
    - `updated`：要求所有 `related_questions` 已处于 `answered` 或 `dropped`，且每条已答复问题的 `written_back_to` 目标均被 `closure.knowledge_refs` 覆盖。支持单提交收尾：同提交回写时可省略 `knowledge_revision`（仅填 `path`，由 `ket validate` 在当前校验快照验证可读，且天然兼容 Squash/Rebase）；引用历史提交时继续填写完整 `knowledge_revision` + `path`。
    - `no_update_needed`：在 `summary` 中说明无需更新的理由；如有关联已答复问题，须已回写到有效的受管规则或 ADR。
    - `deferred`：填写有效的 `issue_ref`、`owner`、`target`（`date`、`iteration` 或 `milestone`）及未解决的 `question_ids`。
