@@ -22,6 +22,7 @@
     "summary": "明确获准实施后的自举时点，统一迁移前序迭代与引用，并通过 CLI 和 Schema 强制三位编号。",
     "knowledge_refs": [
       {
+        "knowledge_revision": "bf5b3c8c09fc49ef329c20c45c92a6c689bb735b",
         "path": "skills/development/SKILL.md"
       },
       {

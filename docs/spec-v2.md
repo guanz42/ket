@@ -103,7 +103,7 @@ Knowledge、Development、Review 三个 Skill 分别支持建库和收尾、研�
 
 ### 接入、评审和确定性校验
 
-- 新项目的 setup 交付对象模板、问题入口和 Review Skill。doctor 保留环境自检。从固定知识提交判断 `EMPTY`、`CANDIDATE` 或 `USABLE`，USABLE 要求至少一份符合状态与来源条件的长期规则可读。
+- 新项目的 setup 创建知识配置、导航和受管目录。通用工作流和手工建档模板随 Agent Skill 分发，脚手架默认模板随 CLI 分发。doctor 保留环境自检。从固定知识提交判断 `EMPTY`、`CANDIDATE` 或 `USABLE`，USABLE 要求至少一份符合状态与来源条件的长期规则可读。
 - `context --task` 默认一次固定知识仓 HEAD，并读取当前任务的工作树草案。显式 `--knowledge-rev` 仅读取该提交，加 `--include-worktree` 才补入当前任务草案。工作树内容标记路径和指纹。其他任务草案始终隔离。
 - Context 根据显式关联选择规则、问题、契约和已有知识引用。摘要显示能力、去重后的 open 问题数、待回写项、相关仓库和表、owner、来源统计与省略原因。缺映射返回 `LIMITED` 和可用导航。直接关联 open 问题时提示设计尚未收敛。
 - 已记录的书面规则和已记录的口头规则进入权威分区，口头规则显示记录来源。候选默认显示引用和原因，`--include-candidates` 展开独立候选正文。保持稳定排序和现有渲染预算，超限省略整份正文并说明范围。

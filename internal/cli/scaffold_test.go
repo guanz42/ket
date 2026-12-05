@@ -37,12 +37,7 @@ func setupScaffoldProject(t *testing.T, multiRepo bool) string {
 			"questions_directory":  "questions",
 			"contracts_directory":  "contracts/data",
 			"archive_directory":    "archive",
-			"entrypoints": []string{
-				"README.md",
-				"skills/knowledge/SKILL.md",
-				"skills/development/SKILL.md",
-				"skills/review/SKILL.md",
-			},
+			"entrypoints":          []string{"README.md"},
 		},
 		"capabilities": []map[string]any{
 			{"id": "billing", "owners": []string{"@alice"}, "description": "Billing rules"},

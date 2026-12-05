@@ -307,9 +307,9 @@ func TestScanPathKindAndRuntimeOnlyFilter(t *testing.T) {
 		kindByPath[m["path"].(string)] = m["path_kind"].(string)
 	}
 	wantKinds := map[string]string{
-		"dal/dao/seat_overview.go":         "runtime",
-		"dal/dao/seat_overview_test.go":    "test",
-		"docs/specs/seat-reclaim.md":       "doc",
+		"dal/dao/seat_overview.go":          "runtime",
+		"dal/dao/seat_overview_test.go":     "test",
+		"docs/specs/seat-reclaim.md":        "doc",
 		"docs/sql/enterprise_migration.sql": "runtime",
 	}
 	for p, want := range wantKinds {
@@ -353,11 +353,9 @@ func TestScanPathKindAndRuntimeOnlyFilter(t *testing.T) {
 	}
 }
 
-func TestSetupV2EmbedsUpgradedReviewProbesAndTemplates(t *testing.T) {
-	root := testgit.Init(t, "sha1")
-	run(t, root, 0, "setup", "--yes", "--project-id", "probes-demo", "--json")
-
-	reviewSkill := read(t, root, ".ket/skills/review/SKILL.md")
+func TestAgentSkillIncludesReviewProbesAndTemplates(t *testing.T) {
+	root := filepath.Join("..", "..", ".agents", "skills", "ket")
+	reviewSkill := read(t, root, "references/review.md")
 	for _, term := range []string{
 		"Spec-to-Baseline Code & DDL Audit",
 		"P1 · 归属隔离与查询基数（Ownership Isolation & Query Cardinality）",
@@ -370,11 +368,11 @@ func TestSetupV2EmbedsUpgradedReviewProbesAndTemplates(t *testing.T) {
 		"KET_CONTRACTS_UNDECLARED",
 	} {
 		if !strings.Contains(reviewSkill, term) {
-			t.Errorf("review/SKILL.md missing upgraded guidance %q", term)
+			t.Errorf("references/review.md missing guidance %q", term)
 		}
 	}
 
-	contractTmpl := read(t, root, ".ket/templates/contract/contract-id.md")
+	contractTmpl := read(t, root, "assets/templates/contract/contract-id.md")
 	for _, term := range []string{
 		"归属与隔离键（Ownership & Isolation Key）",
 		"唯一键与 1:N 基数（Unique Keys & 1:N Cardinality）",
@@ -387,7 +385,7 @@ func TestSetupV2EmbedsUpgradedReviewProbesAndTemplates(t *testing.T) {
 		}
 	}
 
-	rulesMeta := read(t, root, ".ket/templates/rules/rules.meta.json")
+	rulesMeta := read(t, root, "assets/templates/rules/rules.meta.json")
 	if !strings.Contains(rulesMeta, `"coverage_check": true`) || !strings.Contains(rulesMeta, `"subject_state"`) {
 		t.Errorf("rules.meta.json template should default to orthogonal dimensions with coverage_check: true:\n%s", rulesMeta)
 	}

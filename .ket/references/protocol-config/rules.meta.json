@@ -47,6 +47,11 @@
       "type": "issue",
       "ref": "https://github.com/guanz42/ket/issues/7",
       "note": "聚合默认知识库至单一 .ket/ 目录与自动发现 .ket/ket.json，不保留旧 knowledge/* 兼容分支（ADR-008）"
+    },
+    {
+      "type": "doc",
+      "ref": ".ket/decisions/ADR-010.md",
+      "note": "确认默认项目知识目录、可安装 Skill 与 CLI 脚手架模板的分发边界"
     }
   ],
   "interacting_capabilities": [
@@ -58,7 +63,7 @@
   "verified_against": [
     {
       "repository_id": "main",
-      "verified_on": "2026-12-04"
+      "verified_on": "2026-12-05"
     }
   ],
   "coverage_check": true,

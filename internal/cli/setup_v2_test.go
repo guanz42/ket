@@ -12,11 +12,11 @@ import (
 	"ket/schemas/v2"
 )
 
-func TestSetupV2ScaffoldsDirectoriesTemplatesAndReviewSkill(t *testing.T) {
+func TestSetupV2CreatesOnlyProjectKnowledge(t *testing.T) {
 	root := testgit.Init(t, "sha1")
 	ket := filepath.Join(root, defaultKnowledgeDir)
 
-	// Dry-run plans the unified .ket/ directories, entrypoints (including skills/review/SKILL.md), and five object templates without creating .ket/.
+	// Dry-run plans the project knowledge layout without writing files.
 	plan, _ := run(t, root, 0, "setup", "--yes", "--dry-run", "--project-id", "v2-app", "--json")
 	resultField(t, plan, "outcome", "planned")
 	resultField(t, plan, "knowledge_prefix", ".ket")
@@ -36,21 +36,10 @@ func TestSetupV2ScaffoldsDirectoriesTemplatesAndReviewSkill(t *testing.T) {
 		"contracts/data",
 		"archive",
 		"README.md",
-		"skills/knowledge/SKILL.md",
-		"skills/development/SKILL.md",
-		"skills/review/SKILL.md",
-		"templates/rules/rules.md",
-		"templates/rules/rules.meta.json",
-		"templates/question/Q-000.md",
-		"templates/question/Q-000.meta.json",
-		"templates/decision/ADR-001.md",
-		"templates/decision/ADR-001.meta.json",
-		"templates/contract/contract-id.md",
-		"templates/contract/contract-id.meta.json",
-		"templates/task/00-index.md",
-		"templates/task/00-knowledge-changes.md",
-		"templates/task/iteration.json",
 		"ket.json",
+	}
+	if len(plannedPaths) != len(wantCreate) {
+		t.Fatalf("unexpected setup operations: %v", plannedPaths)
 	}
 	for _, p := range wantCreate {
 		if plannedPaths[p] != "create" {
@@ -62,9 +51,15 @@ func TestSetupV2ScaffoldsDirectoriesTemplatesAndReviewSkill(t *testing.T) {
 	r, _ := run(t, root, 0, "setup", "--yes", "--project-id", "v2-app", "--json")
 	resultField(t, r, "outcome", "created")
 	resultField(t, r, "knowledge_prefix", ".ket")
-	for _, forbiddenRoot := range []string{"ket.json", "README.md", "knowledge", "development", "review"} {
+	for _, forbiddenRoot := range []string{"ket.json", "README.md", "knowledge", "development", "review", ".agents"} {
 		if _, err := os.Stat(filepath.Join(root, forbiddenRoot)); !os.IsNotExist(err) {
 			t.Fatalf("setup unexpectedly created root entry %q: %v", forbiddenRoot, err)
+		}
+	}
+
+	for _, entry := range []string{"skills", "templates"} {
+		if _, err := os.Stat(filepath.Join(ket, entry)); !os.IsNotExist(err) {
+			t.Fatalf("setup unexpectedly created .ket/%s: %v", entry, err)
 		}
 	}
 
@@ -79,7 +74,7 @@ func TestSetupV2ScaffoldsDirectoriesTemplatesAndReviewSkill(t *testing.T) {
 	if cfg.Knowledge.Contracts != "contracts/data" {
 		t.Fatalf("contracts_directory = %q, want contracts/data", cfg.Knowledge.Contracts)
 	}
-	wantEntrypoints := []string{"README.md", "skills/knowledge/SKILL.md", "skills/development/SKILL.md", "skills/review/SKILL.md"}
+	wantEntrypoints := []string{"README.md"}
 	if !slices.Equal(cfg.Knowledge.Entrypoints, wantEntrypoints) {
 		t.Fatalf("entrypoints = %v, want %v", cfg.Knowledge.Entrypoints, wantEntrypoints)
 	}
@@ -89,99 +84,6 @@ func TestSetupV2ScaffoldsDirectoriesTemplatesAndReviewSkill(t *testing.T) {
 		info, err := os.Stat(filepath.Join(ket, dir))
 		if err != nil || !info.IsDir() {
 			t.Fatalf("expected directory %q to exist: %v", dir, err)
-		}
-	}
-
-	// Verify Skill contents cover required v2 workflows.
-	skillChecks := map[string][]string{
-		"README.md": {
-			"v2-app",
-			"skills/knowledge/SKILL.md",
-			"skills/development/SKILL.md",
-			"skills/review/SKILL.md",
-			"templates/",
-			"ket.json",
-		},
-		"skills/knowledge/SKILL.md": {
-			"written",
-			"oral_recorded",
-			"code_derived",
-			"ai_draft",
-			"written_back_to",
-			"no_update_needed",
-			"deferred",
-			"ket validate",
-			"ket doctor",
-			"ket stale",
-		},
-		"skills/development/SKILL.md": {
-			"Q-",
-			"interim_assumption",
-			"PR",
-			"oral",
-			"meeting",
-			"chat",
-			"other",
-			"ket context",
-			"ket validate",
-		},
-		"skills/review/SKILL.md": {
-			"ket context",
-			"ket validate",
-			"--as-of",
-			"ket scan",
-			"ket impact",
-			"ai_draft",
-			"owner",
-			"due",
-		},
-	}
-	for file, terms := range skillChecks {
-		body := read(t, ket, file)
-		for _, term := range terms {
-			if !strings.Contains(body, term) {
-				t.Errorf("%s missing expected term %q", file, term)
-			}
-		}
-	}
-
-	// Validate all five JSON templates directly against compiled v2 JSON schemas.
-	contracts, err := v2.Compile()
-	if err != nil {
-		t.Fatal(err)
-	}
-	schemaTemplates := []struct {
-		path   string
-		schema string
-	}{
-		{"templates/rules/rules.meta.json", v2.Rules},
-		{"templates/question/Q-000.meta.json", v2.Question},
-		{"templates/decision/ADR-001.meta.json", v2.ADR},
-		{"templates/contract/contract-id.meta.json", v2.Contract},
-		{"templates/task/iteration.json", v2.Iteration},
-	}
-	for _, tc := range schemaTemplates {
-		data := []byte(read(t, ket, tc.path))
-		if err := contracts.Validate(tc.schema, data); err != nil {
-			t.Errorf("template %s failed schema %s: %v", tc.path, tc.schema, err)
-		}
-	}
-
-	// Verify Markdown template skeletons are non-empty and match docs/spec-v2.md sections.
-	mdTemplates := map[string][]string{
-		"templates/rules/rules.md":               {"Q-ID", "|"},
-		"templates/question/Q-000.md":            {"Q-000", "PR"},
-		"templates/decision/ADR-001.md":          {"ADR-001"},
-		"templates/contract/contract-id.md":      {"DDL", "owner"},
-		"templates/task/00-index.md":             {"00-knowledge-changes.md"},
-		"templates/task/00-knowledge-changes.md": {"closure"},
-	}
-	for file, terms := range mdTemplates {
-		body := read(t, ket, file)
-		for _, term := range terms {
-			if !strings.Contains(strings.ToLower(body), strings.ToLower(term)) {
-				t.Errorf("template %s missing expected content %q", file, term)
-			}
 		}
 	}
 
@@ -205,7 +107,38 @@ func TestSetupV2ScaffoldsDirectoriesTemplatesAndReviewSkill(t *testing.T) {
 	}
 }
 
-func TestSetupV2EndToEndInstantiateAllFiveTemplates(t *testing.T) {
+func TestDefaultTemplateExamplesMatchSchemas(t *testing.T) {
+	cliTemplates := filepath.Join("..", "..", "skills")
+	agentSkill := filepath.Join("..", "..", ".agents", "skills", "ket")
+	// Validate all five JSON templates directly against compiled v2 JSON schemas.
+	contracts, err := v2.Compile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	schemaTemplates := []struct {
+		path   string
+		schema string
+	}{
+		{"templates/rules/rules.meta.json", v2.Rules},
+		{"templates/question/Q-000.meta.json", v2.Question},
+		{"templates/decision/ADR-001.meta.json", v2.ADR},
+		{"templates/contract/contract-id.meta.json", v2.Contract},
+		{"templates/task/iteration.json", v2.Iteration},
+	}
+	for _, tc := range schemaTemplates {
+		base := cliTemplates
+		if strings.HasPrefix(tc.path, "templates/rules/") || strings.HasPrefix(tc.path, "templates/contract/") {
+			base = filepath.Join(agentSkill, "assets")
+		}
+		data := []byte(read(t, base, tc.path))
+		if err := contracts.Validate(tc.schema, data); err != nil {
+			t.Errorf("template %s failed schema %s: %v", tc.path, tc.schema, err)
+		}
+	}
+
+}
+
+func TestSetupV2EndToEndCreateAllFiveObjectTypes(t *testing.T) {
 	root := testgit.Init(t, "sha1")
 	ket := filepath.Join(root, defaultKnowledgeDir)
 	run(t, root, 0, "setup", "--yes", "--project-id", "e2e-v2", "--json")
@@ -217,10 +150,12 @@ func TestSetupV2EndToEndInstantiateAllFiveTemplates(t *testing.T) {
 		}
 	})
 
-	// 1. Instantiate Capability Rules from .ket/templates/rules/
+	agentAssets := filepath.Join("..", "..", ".agents", "skills", "ket", "assets")
+
+	// 1. Instantiate capability rules from the Skill package.
 	testgit.Write(t, ket, "references/billing/index.md", "# Billing\n\n- [Billing Rules](rules.md)\n")
-	testgit.Write(t, ket, "references/billing/rules.md", read(t, ket, "templates/rules/rules.md"))
-	testgit.Write(t, ket, "references/billing/rules.meta.json", read(t, ket, "templates/rules/rules.meta.json"))
+	testgit.Write(t, ket, "references/billing/rules.md", read(t, agentAssets, "templates/rules/rules.md"))
+	testgit.Write(t, ket, "references/billing/rules.meta.json", read(t, agentAssets, "templates/rules/rules.meta.json"))
 	editJSON(t, ket, "references/billing/rules.meta.json", func(m map[string]any) {
 		m["capability"] = "billing"
 		m["owners"] = []string{"@alice"}
@@ -229,29 +164,17 @@ func TestSetupV2EndToEndInstantiateAllFiveTemplates(t *testing.T) {
 		m["coverage_check"] = true
 	})
 
-	// 2. Instantiate Open Question from .ket/templates/question/
-	testgit.Write(t, ket, "questions/Q-001.md", strings.ReplaceAll(read(t, ket, "templates/question/Q-000.md"), "Q-000", "Q-001"))
-	testgit.Write(t, ket, "questions/Q-001.meta.json", read(t, ket, "templates/question/Q-000.meta.json"))
+	// 2. Create an open question with the built-in scaffold.
+	run(t, root, 0, "question", "init", "--capability", "billing", "--title", "Billing question")
 	editJSON(t, ket, "questions/Q-001.meta.json", func(m map[string]any) {
-		m["question_id"] = "Q-001"
-		m["document"] = "Q-001.md"
-		m["capability"] = "billing"
 		m["owner"] = "@alice"
 		m["source_task"] = "002-billing-v2"
 		m["due"] = "2026-06-15"
 	})
 
-	// 3. Instantiate Decision Record (ADR) from .ket/templates/decision/
-	testgit.Write(t, ket, "decisions/ADR-001.md", read(t, ket, "templates/decision/ADR-001.md"))
-	testgit.Write(t, ket, "decisions/ADR-001.meta.json", read(t, ket, "templates/decision/ADR-001.meta.json"))
-	editJSON(t, ket, "decisions/ADR-001.meta.json", func(m map[string]any) {
-		m["capabilities"] = []string{"billing"}
-		m["contracts"] = []string{"billing-ledger"}
-	})
-
-	// 4. Instantiate Data Contract from .ket/templates/contract/
-	testgit.Write(t, ket, "contracts/data/billing-ledger.md", read(t, ket, "templates/contract/contract-id.md"))
-	testgit.Write(t, ket, "contracts/data/billing-ledger.meta.json", read(t, ket, "templates/contract/contract-id.meta.json"))
+	// 3. Instantiate a data contract from the Skill package.
+	testgit.Write(t, ket, "contracts/data/billing-ledger.md", read(t, agentAssets, "templates/contract/contract-id.md"))
+	testgit.Write(t, ket, "contracts/data/billing-ledger.meta.json", read(t, agentAssets, "templates/contract/contract-id.meta.json"))
 	editJSON(t, ket, "contracts/data/billing-ledger.meta.json", func(m map[string]any) {
 		m["contract_id"] = "billing-ledger"
 		m["document"] = "billing-ledger.md"
@@ -263,19 +186,15 @@ func TestSetupV2EndToEndInstantiateAllFiveTemplates(t *testing.T) {
 		}
 	})
 
-	// 5. Instantiate Task from .ket/templates/task/
-	testgit.Write(t, ket, "iterations/002-billing-v2/00-index.md", read(t, ket, "templates/task/00-index.md"))
-	testgit.Write(t, ket, "iterations/002-billing-v2/00-knowledge-changes.md", read(t, ket, "templates/task/00-knowledge-changes.md"))
-	testgit.Write(t, ket, "iterations/002-billing-v2/iteration.json", read(t, ket, "templates/task/iteration.json"))
-	editJSON(t, ket, "iterations/002-billing-v2/iteration.json", func(m map[string]any) {
-		m["task_slug"] = "002-billing-v2"
-		m["title"] = "Billing v2 rollout"
-		m["related_capabilities"] = []string{"billing"}
-		m["related_contracts"] = []string{"billing-ledger"}
-		m["related_questions"] = []string{"Q-001"}
-	})
+	// 4. Create an ADR with the built-in scaffold.
+	run(t, root, 0, "adr", "init", "--title", "Billing decision", "--capability", "billing", "--contract", "billing-ledger")
 
-	commit(t, root, "instantiate all five v2 templates")
+	// 5. Create a task and associate the other objects.
+	run(t, root, 0,
+		"task", "init", "002-billing-v2",
+		"--capability", "billing", "--contract", "billing-ledger", "--question", "Q-001",
+	)
+	commit(t, root, "create all five v2 object types")
 
 	// ket validate passes with 0 errors.
 	val, _ := run(t, root, 0, "validate", "--as-of", "2026-06-10", "--json")
@@ -298,12 +217,12 @@ func TestSetupV2EndToEndInstantiateAllFiveTemplates(t *testing.T) {
 	foundEntry := false
 	for _, raw := range ctxResp.Result["items"].([]any) {
 		item := raw.(map[string]any)
-		if item["path"] == "skills/review/SKILL.md" {
+		if item["path"] == "README.md" {
 			foundEntry = true
 		}
 	}
 	if !foundEntry {
-		t.Fatalf("context items did not include skills/review/SKILL.md: %+v", ctxResp.Result["items"])
+		t.Fatalf("context items did not include project README.md: %+v", ctxResp.Result["items"])
 	}
 	_, md := run(t, root, 0, "context", "--task", "002-billing-v2", "--format", "markdown")
 	if !strings.Contains(md, "billing") || !strings.Contains(md, "references/billing/rules.md") {
@@ -311,27 +230,30 @@ func TestSetupV2EndToEndInstantiateAllFiveTemplates(t *testing.T) {
 	}
 }
 
-func TestSetupV2ReusesExistingCustomTemplateWithoutOverwriting(t *testing.T) {
+func TestSetupV2PreservesCustomTemplateAndLegacyEntrypoint(t *testing.T) {
 	root := testgit.Init(t, "sha1")
 	ket := filepath.Join(root, defaultKnowledgeDir)
-	const custom = "# Custom Team Rule Template\n"
-	testgit.Write(t, ket, "templates/rules/rules.md", custom)
-
-	plan, _ := run(t, root, 0, "setup", "--yes", "--dry-run", "--json")
-	action := ""
-	for _, raw := range plan.Result["operations"].([]any) {
-		op := raw.(map[string]any)
-		if op["path"] == "templates/rules/rules.md" {
-			action = op["action"].(string)
-		}
-	}
-	if action != "reuse" {
-		t.Fatalf("existing template action = %q, want reuse", action)
-	}
+	const customTemplate = "# Custom task template\n"
+	const legacySkill = "skills/knowledge/SKILL.md"
+	const customSkill = "# Project-specific knowledge workflow\n"
+	testgit.Write(t, ket, "templates/task/00-index.md", customTemplate)
+	testgit.Write(t, ket, legacySkill, customSkill)
 
 	run(t, root, 0, "setup", "--yes", "--json")
-	if got := read(t, ket, "templates/rules/rules.md"); got != custom {
-		t.Fatalf("setup overwrote existing custom template: got %q", got)
+	editJSON(t, ket, configFile, func(c map[string]any) {
+		c["knowledge"].(map[string]any)["entrypoints"] = []string{"README.md", legacySkill}
+	})
+	commit(t, root, "configure existing project")
+
+	again, _ := run(t, root, 0, "setup", "--yes", "--json")
+	resultField(t, again, "outcome", "already_configured")
+	if dirty := testgit.Run(t, root, "status", "--porcelain"); dirty != "" {
+		t.Fatalf("repeated setup modified project files: %s", dirty)
+	}
+	run(t, root, 0, "validate", "--scope", "baseline")
+	run(t, root, 0, "task", "init", "001-custom")
+	if got := read(t, ket, "iterations/001-custom/00-index.md"); got != customTemplate {
+		t.Fatalf("task init ignored custom template: got %q", got)
 	}
 }
 
@@ -348,9 +270,7 @@ func TestAgentIntegrationDocsCoverCodexAndClaudeCode(t *testing.T) {
 		"Claude Code",
 		"CLAUDE.md",
 		".ket/README.md",
-		".ket/skills/knowledge/SKILL.md",
-		".ket/skills/development/SKILL.md",
-		".ket/skills/review/SKILL.md",
+		".agents/skills/ket/SKILL.md",
 		".ket/templates/",
 		"ket setup",
 		"ket doctor",
@@ -374,15 +294,21 @@ func TestSetupV2AndTaskInitGenerateChineseKnowledgeDocs(t *testing.T) {
 	ket := filepath.Join(root, defaultKnowledgeDir)
 	run(t, root, 0, "setup", "--yes", "--project-id", "zh-demo", "--json")
 
-	// All four embedded Skills default to Simplified Chinese and keep protocol identifiers intact.
+	// The project guide and installed workflows default to Simplified Chinese.
+	agentSkill := filepath.Join("..", "..", ".agents", "skills", "ket")
+	cliTemplates := filepath.Join("..", "..", "skills")
 	chineseSkillChecks := map[string][]string{
-		"README.md":                   {"内置 Skill", "Agent-Executed, Human-Decided", "单一真相源（SSOT）", "对象模板", "文档语言约定", "默认使用简体中文"},
-		"skills/knowledge/SKILL.md":   {"Knowledge Skill（知识建库与维护）", "默认使用简体中文", "严守来源纪律", "ADR 沉淀克制原则"},
-		"skills/development/SKILL.md": {"Development Skill（任务研发与缺口跟踪）", "默认使用简体中文", "先行假设与 PR 引用", "ket task status"},
-		"skills/review/SKILL.md":      {"Review Skill（评审前检查与风险发现）", "默认使用简体中文", "输出五段式评审前报告", "Agent-Executed, Human-Decided"},
+		"README.md":                 {"KET Skill", "Agent-Executed, Human-Decided", "单一真相源（SSOT）", "对象模板", "文档语言约定", "默认使用简体中文"},
+		"references/knowledge.md":   {"Knowledge Skill（知识建库与维护）", "默认使用简体中文", "严守来源纪律", "ADR 沉淀克制原则"},
+		"references/development.md": {"Development Skill（任务研发与缺口跟踪）", "默认使用简体中文", "先行假设与 PR 引用", "ket task status"},
+		"references/review.md":      {"Review Skill（评审前检查与风险发现）", "默认使用简体中文", "输出五段式评审前报告", "Agent-Executed, Human-Decided"},
 	}
 	for file, terms := range chineseSkillChecks {
-		body := read(t, ket, file)
+		base := agentSkill
+		if file == "README.md" {
+			base = ket
+		}
+		body := read(t, base, file)
 		for _, term := range terms {
 			if !strings.Contains(body, term) {
 				t.Errorf("%s missing Chinese guidance %q", file, term)
@@ -400,7 +326,11 @@ func TestSetupV2AndTaskInitGenerateChineseKnowledgeDocs(t *testing.T) {
 		"templates/task/00-knowledge-changes.md": {"# 知识变更记录", "closure.disposition", "## 可复用发现与回写理由", "## 遗留风险与后续跟进"},
 	}
 	for file, terms := range chineseTemplateChecks {
-		body := read(t, ket, file)
+		base := cliTemplates
+		if strings.HasPrefix(file, "templates/rules/") || strings.HasPrefix(file, "templates/contract/") {
+			base = filepath.Join(agentSkill, "assets")
+		}
+		body := read(t, base, file)
 		for _, term := range terms {
 			if !strings.Contains(body, term) {
 				t.Errorf("%s missing Chinese skeleton %q", file, term)
@@ -427,12 +357,12 @@ func TestSetupV2AndTaskInitGenerateChineseKnowledgeDocs(t *testing.T) {
 		t.Fatalf("validate failed on Chinese task init output: %+v", val.Diagnostics)
 	}
 
-	// Verify checkSetupNavigation still detects mismatched project IDs with the Chinese SKILL.md template.
+	// Verify checkSetupNavigation still detects mismatched project IDs with the Chinese README.md template.
 	if err := os.Remove(filepath.Join(ket, configFile)); err != nil {
 		t.Fatal(err)
 	}
 	conflict, _ := run(t, root, 1, "setup", "--yes", "--project-id", "other-project", "--json")
 	if !hasDiagnostic(conflict, "KET_SETUP_CONFLICT") {
-		t.Fatalf("expected KET_SETUP_CONFLICT for mismatched project ID on Chinese SKILL.md, got %+v", conflict.Diagnostics)
+		t.Fatalf("expected KET_SETUP_CONFLICT for mismatched project ID on Chinese README.md, got %+v", conflict.Diagnostics)
 	}
 }

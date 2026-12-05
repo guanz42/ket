@@ -26,31 +26,10 @@ type operation struct {
 const rootEntrypoint = "README.md"
 
 var setupNextSteps = []string{
-	"Read README.md, skills/knowledge/SKILL.md, skills/development/SKILL.md and skills/review/SKILL.md under the knowledge root",
-	"Instantiate templates from templates/ to build initial evidence-backed knowledge, then run ket validate",
+	"Read README.md under the knowledge root and install the KET Agent Skill for workflow guidance",
+	"Build initial evidence-backed knowledge, then run ket validate",
 	"Review and commit the configuration and knowledge through the project's Git workflow",
 	"Run ket doctor and ket context --task SLUG --format markdown",
-}
-
-var setupEntrypointSources = map[string]string{
-	rootEntrypoint:                "README.md",
-	"skills/knowledge/SKILL.md":   "knowledge/SKILL.md",
-	"skills/development/SKILL.md": "development/SKILL.md",
-	"skills/review/SKILL.md":      "review/SKILL.md",
-}
-
-var setupTemplateFiles = []string{
-	"templates/rules/rules.md",
-	"templates/rules/rules.meta.json",
-	"templates/question/Q-000.md",
-	"templates/question/Q-000.meta.json",
-	"templates/decision/ADR-001.md",
-	"templates/decision/ADR-001.meta.json",
-	"templates/contract/contract-id.md",
-	"templates/contract/contract-id.meta.json",
-	"templates/task/00-index.md",
-	"templates/task/00-knowledge-changes.md",
-	"templates/task/iteration.json",
 }
 
 func (a *invocation) setupWorktree(p *project) (*snapshot.WorktreeReader, bool) {
@@ -158,7 +137,7 @@ func (a *invocation) setup() {
 	}
 
 	result["detected_layout"] = current.Knowledge
-	ops := make([]operation, 0, len(current.Knowledge.directories())+len(current.Knowledge.Entrypoints)+len(setupTemplateFiles)+1)
+	ops := make([]operation, 0, len(current.Knowledge.directories())+len(current.Knowledge.Entrypoints)+1)
 	for _, dir := range current.Knowledge.directories() {
 		ops = append(ops, a.planEntry(w, dir, snapshot.Directory))
 	}
@@ -171,11 +150,6 @@ func (a *invocation) setup() {
 			}
 		}
 		ops = append(ops, op)
-	}
-	if !configured {
-		for _, tpl := range setupTemplateFiles {
-			ops = append(ops, a.planEntry(w, tpl, snapshot.File))
-		}
 	}
 	configAction := "create"
 	if configured {
@@ -368,11 +342,7 @@ func (a *invocation) publishSetup(
 }
 
 func setupTemplate(name, projectID string) ([]byte, error) {
-	source := name
-	if mapped, ok := setupEntrypointSources[name]; ok {
-		source = mapped
-	}
-	data, err := skills.Files.ReadFile(source)
+	data, err := skills.Files.ReadFile(name)
 	if err != nil {
 		return nil, err
 	}

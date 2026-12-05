@@ -11,10 +11,7 @@
     "contracts_directory": "contracts/data",
     "archive_directory": "archive",
     "entrypoints": [
-      "README.md",
-      "skills/knowledge/SKILL.md",
-      "skills/development/SKILL.md",
-      "skills/review/SKILL.md"
+      "README.md"
     ]
   },
   "capabilities": [
@@ -225,7 +222,7 @@
         "knowledge-lifecycle"
       ],
       "contracts": [],
-      "reason": "Embedded Knowledge/Development/Review skills and v2 object templates"
+      "reason": "Embedded CLI navigation and v2 scaffold templates"
     },
     {
       "id": "agent-skill",
@@ -235,7 +232,7 @@
         "knowledge-lifecycle"
       ],
       "contracts": [],
-      "reason": "Installable KET entrypoint for coding agents"
+      "reason": "Installable KET workflow and authoring templates for coding agents"
     },
     {
       "id": "cli-context",

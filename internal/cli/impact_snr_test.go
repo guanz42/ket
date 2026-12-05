@@ -31,12 +31,17 @@ func TestImpactClassifiesManagedKnowledgePaths(t *testing.T) {
 		ket := filepath.Join(root, defaultKnowledgeDir)
 		temporaryConfig(t, t.TempDir())
 		run(t, root, 0, "setup", "--yes")
+		const customEntry = "skills/knowledge/SKILL.md"
+		editJSON(t, ket, configFile, func(cfg map[string]any) {
+			cfg["knowledge"].(map[string]any)["entrypoints"] = []string{"README.md", customEntry}
+		})
+		testgit.Write(t, ket, customEntry, "# Project workflow\n")
 		addImpactRule(t, root, "main", "src/**")
 		base := commit(t, root, "base")
 
 		run(t, root, 0, "task", "init", "001-snr-check")
 		testgit.Write(t, ket, "README.md", "# updated entrypoint\n")
-		testgit.Write(t, ket, "skills/knowledge/SKILL.md", "# updated knowledge skill\n")
+		testgit.Write(t, ket, customEntry, "# Updated project workflow\n")
 		testgit.Write(t, ket, "questions/Q-001.md", "# Q-001\n")
 		testgit.Write(t, ket, "decisions/ADR-001.md", "# ADR-001\n")
 		testgit.Write(t, ket, "references/points/index.md", "# points\n")
@@ -55,7 +60,7 @@ func TestImpactClassifiesManagedKnowledgePaths(t *testing.T) {
 		knowledgeFiles := stringSliceField(t, r.Result, "knowledge_files")
 		for _, want := range []string{
 			".ket/README.md",
-			".ket/skills/knowledge/SKILL.md",
+			".ket/" + customEntry,
 			".ket/archive/legacy.md",
 			".ket/contracts/data/orders.md",
 			".ket/decisions/ADR-001.md",

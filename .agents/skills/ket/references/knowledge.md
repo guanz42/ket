@@ -12,7 +12,7 @@ description: 建立有来源依据的中文项目知识，维护能力规则、�
 ## 建立与维护可追溯知识
 
 1. 先确认用户已授权的仓库、需求、设计与评审记录。优先从下一个真实研发任务要用到的能力入手，在 `ket.json` 的 `capabilities` 中声明该能力并填写非空 `owners`。
-2. 从 `templates/` 实例化对象，保持每个 `.md` 正文与同名 `.meta.json` 元数据配对：
+2. 使用 `ket question init` 和 `ket adr init` 创建问题和 ADR。手工建档时优先使用知识根 `templates/` 中的项目模板，或复制本 Skill 的[能力规则正文](../assets/templates/rules/rules.md)和[元数据](../assets/templates/rules/rules.meta.json)、[数据契约正文](../assets/templates/contract/contract-id.md)和[元数据](../assets/templates/contract/contract-id.meta.json)。保持 `.md` 正文与同名 `.meta.json` 元数据配对。
    - **能力规则**（`<references_directory>/<capability-id>/rules.md` + `rules.meta.json`，或 `rules-<topic>` 配对，并从 `index.md` 链接）：记录 `capability`、`owners`、`status`、`provenance`、`sources`，按需填写 `interacting_capabilities`、`contracts`、`verified_against`、`dimensions` 与 `scenarios`（`defined`、`open`、`undefined`）。对 `recorded` 规则启用 `coverage_check: true`，并使用**至少两个正交维度**（例如 `lifecycle_action × subject_state`、`channel × temporal_state`），避免单维度平铺或全通配兜底，让 `ket validate` 暴露真实组合缺口。
    - **数据契约**（`<contracts_directory>/<contract_id>.md` + `<contract_id>.meta.json`，`kind: "data_table"`）：若项目登记了外部代码仓，运行 `ket scan --discover` 或检查需求读写表，为核心共享表建立最小契约。声明唯一的 `tables[].name`、`owner_repository`、`owners`、`declared_writers`、`declared_readers`、`capabilities`、`change_rules` 以及可选 `verified_against`。在正文中明确归属与隔离键、唯一键与 1:N 基数、经生产查询核实的真实落库枚举值、DDL 时间字段精度与 `NULL` 语义、软删与共存行为。DDL/Migration 仍以归属代码仓为唯一结构真相，不在契约中重复拷贝完整建表语句。
    - **决策记录**（`<decisions_directory>/ADR-NNN.md` + `ADR-NNN.meta.json`，可使用 `ket adr init` 自动分配编号并创建配对）：记录 `status`（`proposed`、`accepted`、`superseded`）、`decision_kind`（`technical` 或 `product`）、`provenance`、`source_questions`、`capabilities`、`contracts`、`review_evidence` 与 `supersedes`。**ADR 沉淀克制原则：** 仅记录跨迭代不可逆、高争议或修改协议/治理边界的长期架构与产品决策（如事务锁顺序不变量、降级语义、写入边界修订）；常规小需求或仅补充既有能力规则场景的改动无需新建 ADR。`review_evidence` 为空的口头产品决策必须在 `source_questions` 中关联至少一条已答复的 `Q-NNN`。
@@ -39,4 +39,4 @@ description: 建立有来源依据的中文项目知识，维护能力规则、�
 
 ## 最小示例与交接
 
-以 `billing` 能力为例：复制 `templates/rules/rules.md` 与 `rules.meta.json` 至 `references/billing/`，用简体中文撰写规则内容，配置至少两个正交维度并开启 `coverage_check: true`，在 `index.md` 中链接 `rules.md`，补充真实 `sources`，设置 `status: "recorded"` 与 `provenance: "written"`，为核心共享表建立数据契约，随后运行 `ket validate` 与 `ket doctor`。交接时同步列出已验证范围、来源引用、回写状态、过期候选与剩余未决问题。
+以 `billing` 能力为例，复制能力规则模板的两个文件至 `references/billing/`，用简体中文撰写规则内容，配置至少两个正交维度并开启 `coverage_check: true`，在 `index.md` 中链接 `rules.md`，补充真实 `sources`，设置 `status: "recorded"` 与 `provenance: "written"`，为核心共享表建立数据契约，随后运行 `ket validate` 与 `ket doctor`。交接时同步列出已验证范围、来源引用、回写状态、过期候选与剩余未决问题。

@@ -22,18 +22,16 @@ ket setup
 ket doctor
 ```
 
-新项目 `ket setup` 会将所有知识库文件聚合创建在单一目录 `.ket/` 下（原项目根目录零平铺污染）：
+新项目运行 `ket setup` 后，`.ket/` 存放项目知识。
 
-- `.ket/ket.json`（含默认 `iterations`、`references`、`decisions`、`questions`、`contracts/data`、`archive` 及一个导航入口与三个场景 Skill）
-- `.ket/README.md`（统一导航入口）以及 `.ket/skills/knowledge/SKILL.md`、`.ket/skills/development/SKILL.md`、`.ket/skills/review/SKILL.md`
-- 五类知识对象模板（位于 `.ket/templates/`）：
-  - 能力规则：`.ket/templates/rules/rules.md` + `rules.meta.json`
-  - 待决问题：`.ket/templates/question/Q-000.md` + `Q-000.meta.json`
-  - 决策记录：`.ket/templates/decision/ADR-001.md` + `ADR-001.meta.json`
-  - 数据契约：`.ket/templates/contract/contract-id.md` + `contract-id.meta.json`
-  - 任务：`.ket/templates/task/00-index.md`、`00-knowledge-changes.md`、`iteration.json`
+- `.ket/ket.json` 与项目导航 `.ket/README.md`。
+- 受管目录 `iterations`、`references`、`decisions`、`questions`、`contracts/data`、`archive`。
+
+评审、研发和知识维护工作流随 `ket` Skill 分发。手工建档模板随 Skill 放在 `assets/templates/`。`ket task init`、`ket question init`、`ket adr init` 优先读取 `.ket/templates/` 的项目定制，缺失时使用 CLI 内置模板。
 
 在仓库根目录或任意代码子目录运行 `ket` 命令时会自动发现 `.ket/ket.json`。对已配置的项目重复执行 `ket setup` 会返回 `already_configured`，不会修改任何已有文件。
+
+已有项目可在更新 CLI 和 Skill 后选择迁移。先核对 `.ket/skills/` 与 `.ket/templates/` 中的项目定制，再同步更新 `knowledge.entrypoints`、`.ket/README.md` 和 `AGENTS.md` 中的引用。保留定制文件，只移除已由 Skill 或 CLI 提供的默认副本。如果已收尾任务引用了将移除的入口文件，在 `closure.knowledge_refs` 中为该引用补上包含原文件的完整 `knowledge_revision`。迁移后运行 `ket validate`。
 
 若项目涉及多个代码仓，在 `.ket/ket.json` 的 `repositories` 中声明逻辑仓库 ID，并由每位开发者在本机绑定路径：
 
@@ -62,16 +60,14 @@ Claude Code `2.1.277` 或更新版本支持直接读取 `AGENTS.md`。默认情�
 本仓库使用 KET 管理能力规则、待决问题（Q-ID）、决策记录（ADR）、数据契约和任务上下文，统一入口位于 `.ket/`，配置见 `.ket/ket.json`。
 
 ### 按场景加载 Skill
-- **需求 / 设计 / 变更评审前**：读取 `.ket/skills/review/SKILL.md`。
-- **任务研发、缺口登记、先行假设与答复核对**：读取 `.ket/skills/development/SKILL.md`。
-- **建库、规则/契约/ADR 起草、答复回写与任务收尾**：读取 `.ket/skills/knowledge/SKILL.md`。
-- 完整导航与模板路径见 `.ket/README.md` 与 `.ket/templates/`。
+- 加载已安装的 `ket` Skill，并从其 `SKILL.md` 按场景选择 Review、Development 或 Knowledge 工作流。仓库级安装入口为 `.agents/skills/ket/SKILL.md`。
+- 项目导航和定制入口见 `.ket/README.md` 与 `ket.json` 的 `knowledge.entrypoints`。
 
 ### 标准执行约束
 1. 任务开始时运行 `ket doctor`；按需执行 `ket task init <slug>`，在 `iteration.json` 填写关联能力、契约与问题后运行 `ket context --task <slug> --format markdown`。
 2. 评审前运行 `ket validate --task <slug> --as-of YYYY-MM-DD --json`；涉及共享表或代码改动时补充运行 `ket scan`、`ket impact` 与 `ket stale`。
 3. 严格区分权威规则（`recorded` + `written`/`oral_recorded`）与候选内容（`draft`/`code_derived`/`ai_draft`）。AI 新提出的场景或待确认问题必须标记 `ai_draft`，不得伪造正式产品答复。
-4. 完成后按 `.ket/skills/knowledge/SKILL.md` 完成回写与收尾检查，运行 `ket validate --task <slug>`，再走项目原 Git 评审流程。
+4. 完成后按 Knowledge 工作流回写并收尾，运行 `ket validate --task <slug>`，再走项目原 Git 评审流程。
 ```
 
 ### Agent 显式加载示例
@@ -79,7 +75,7 @@ Claude Code `2.1.277` 或更新版本支持直接读取 `AGENTS.md`。默认情�
 在未修改 `AGENTS.md` 或做专项复核时，可在 Codex 或 Claude Code 提示中直接指定：
 
 ```text
-请先读取 .ket/README.md 和 .ket/skills/review/SKILL.md，针对任务 001-billing-v2 运行
+请先读取 .ket/README.md 和已安装的 ket Skill 中的 Review 工作流，针对任务 001-billing-v2 运行
 `ket context --task 001-billing-v2 --format markdown` 和
 `ket validate --task 001-billing-v2 --as-of 2026-06-10 --json`，
 按 Review Skill 要求的五个分区输出评审前报告，并将你新提出的场景标为 ai_draft。

@@ -67,6 +67,11 @@
       "type": "doc",
       "ref": ".agents/skills/ket/SKILL.md",
       "note": "可安装 Coding Agent 入口的 CLI 兼容、初始化、固定快照与工作树草案边界"
+    },
+    {
+      "type": "doc",
+      "ref": ".ket/decisions/ADR-010.md",
+      "note": "确认默认项目知识目录、可安装 Skill 与 CLI 脚手架模板的分发边界"
     }
   ],
   "interacting_capabilities": [
@@ -78,7 +83,7 @@
   "verified_against": [
     {
       "repository_id": "main",
-      "verified_on": "2026-12-04"
+      "verified_on": "2026-12-05"
     }
   ],
   "coverage_check": true,

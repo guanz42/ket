@@ -1,7 +1,7 @@
-// Package skills contains the versioned KET method templates.
+// Package skills embeds the KET CLI navigation and scaffold templates.
 package skills
 
 import "embed"
 
-//go:embed README.md knowledge/SKILL.md development/SKILL.md review/SKILL.md templates/*/*
+//go:embed README.md templates/*/*.md
 var Files embed.FS

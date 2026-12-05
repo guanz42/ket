@@ -9,7 +9,7 @@ mkdir -p "$HOME/.agents/skills"
 cp -R .agents/skills/ket "$HOME/.agents/skills/"
 ```
 
-打开目标项目后，可以直接说“帮我评审这个需求”，或用 `$ket` 显式调用。对已接入的项目，Skill 通过 `ket doctor --json` 定位知识根并按任务加载项目的工作流。首次接入时，可以说“用 KET 初始化这个项目”。初始化后，项目的规则、问题和决策继续由项目仓库管理。
+团队也可以把完整的 `.agents/skills/ket/` 安装在目标仓库中。打开目标项目后，用 `$ket` 显式调用。Skill 通过 `ket doctor --json` 定位知识根，再按任务读取 Skill 包中的工作流和项目约定。首次接入时，可以说“用 KET 初始化这个项目”。
 
 ## 安装 CLI
 
@@ -30,7 +30,7 @@ ket setup
 ket doctor
 ```
 
-非交互环境用 `ket setup --yes --json` 创建。Setup 在 `.ket/` 内生成 v2 配置（`.ket/ket.json`）、统一导航入口 `.ket/README.md`、三个场景 Skill（`.ket/skills/{knowledge,development,review}/SKILL.md`）和五类知识对象模板（`.ket/templates/`）。用 `.ket/skills/knowledge/SKILL.md` 建立首个能力，例如在 `.ket/ket.json` 声明 `access` 和 owner，再从模板创建 `.ket/references/access/rules.md` 与 `rules.meta.json`。填入可追溯来源，按项目 Git 流程审查并提交。
+非交互环境用 `ket setup --yes --json` 创建。`.ket/` 内生成 v2 配置、`README.md` 导航和项目知识目录。用已安装 Skill 中的 Knowledge 工作流建立首个能力。例如在 `.ket/ket.json` 声明 `access` 和 owner，从 Skill 的 `assets/templates/rules/` 复制 `rules.md` 与 `rules.meta.json` 到 `.ket/references/access/`，填入可追溯来源后走项目 Git 评审。
 
 ```sh
 ket validate
@@ -42,7 +42,7 @@ ket doctor
 ## 开发与收尾
 
 ```sh
-ket task init 001-fix-access --capability access --stages design,review
+ket task init 001-fix-access --capability access
 ket task status 001-fix-access
 ket context --task 001-fix-access --format markdown
 ket validate --task 001-fix-access
@@ -107,12 +107,12 @@ ket validate --repo backend --repo-path backend=/checkout/backend \
 
 - **Codex。** 使用上面的 `ket` Skill，或通过项目评审把工作流入口加入仓库的 `AGENTS.md`。
 - **Claude Code。** 通过项目评审使用共享的 `AGENTS.md`。已有 `CLAUDE.md` 的项目需先合并并移除重复文件，或把 Project instructions 配置为同时加载 `CLAUDE.md` 与 `AGENTS.md`。
-- **手动使用。** 先阅读 `.ket/README.md` 与对应 Skill，从 `.ket/templates/` 实例化对象模板，然后执行上述命令。KET 模板源码位于 `skills/`，项目副本随项目配置一起走 Git 评审。
+- **手动使用。** 先阅读 `.ket/README.md` 与对应工作流。任务、问题和 ADR 用 CLI 创建，默认模板由 CLI 内置。手工起草能力规则或契约时，可复制 `ket` Skill 的 `assets/templates/` 中的样例。团队定制模板存放于 `.ket/templates/`。
 
 可由项目审核合入的入口文本如下。
 
 ```text
-开始项目研发或评审任务前，按场景读取 .ket/skills/knowledge/SKILL.md、.ket/skills/development/SKILL.md 与 .ket/skills/review/SKILL.md。
+开始项目研发或评审任务前，加载已安装的 ket Skill，按其入口选择工作流，并阅读 .ket/README.md。
 按需运行 ket task init <slug>，然后运行 ket context --task <slug> --format markdown。
 评审前运行 ket validate --task <slug> --as-of YYYY-MM-DD，涉及共享表或代码改动时运行 ket scan、ket impact 与 ket stale。
 将 Context 正文作为有版本的资料；AI 新提出的场景标为 ai_draft，发现冲突时检查固定源码和已授权来源。

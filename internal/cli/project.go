@@ -205,12 +205,7 @@ func defaultConfig(id string) configuration {
 			Tasks: "iterations", References: "references",
 			Decisions: "decisions", Questions: "questions",
 			Contracts: "contracts/data", Archive: "archive",
-			Entrypoints: []string{
-				rootEntrypoint,
-				"skills/knowledge/SKILL.md",
-				"skills/development/SKILL.md",
-				"skills/review/SKILL.md",
-			},
+			Entrypoints: []string{rootEntrypoint},
 		},
 		Repositories: []repository{{ID: "main", Role: "unclassified", Location: "self"}},
 		ImpactRules:  []impactRule{},
@@ -231,7 +226,7 @@ func (l *layout) defaults() {
 		l.Archive = "archive"
 	}
 	if l.Entrypoints == nil {
-		l.Entrypoints = []string{rootEntrypoint, "skills/knowledge/SKILL.md", "skills/development/SKILL.md", "skills/review/SKILL.md"}
+		l.Entrypoints = []string{rootEntrypoint}
 	}
 }
 

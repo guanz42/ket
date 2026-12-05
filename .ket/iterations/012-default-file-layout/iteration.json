@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "task_slug": "012-default-file-layout",
+  "title": "调整 KET 默认文件布局",
+  "source_type": "product",
+  "source": "2026-12-05 对话：迭代 KET 默认文件布局",
+  "owner": null,
+  "status": "closed",
+  "stages": [],
+  "knowledge_base_sha": "7d0fb4acc9c953f26d35c8d9cefb8e12fb2c2ac6",
+  "repositories": [
+    {
+      "id": "main"
+    }
+  ],
+  "related_capabilities": [
+    "protocol-config",
+    "knowledge-lifecycle",
+    "cross-repo-governance"
+  ],
+  "closure": {
+    "disposition": "updated",
+    "summary": "按 ADR-010 更新默认初始化、Skill 分发和项目模板覆盖，并迁移 KET 自举仓。",
+    "knowledge_refs": [
+      {"path": "decisions/ADR-010.md"},
+      {"path": "references/protocol-config/rules.md"},
+      {"path": "references/knowledge-lifecycle/rules.md"}
+    ]
+  }
+}

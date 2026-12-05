@@ -35,7 +35,7 @@ func TestDoctorNeedsEntrypointsInWorktreeAndBaseline(t *testing.T) {
 	ket := filepath.Join(root, defaultKnowledgeDir)
 	run(t, root, 0, "setup", "--yes")
 	commit(t, root, "commit valid setup")
-	const entry = "skills/development/SKILL.md"
+	const entry = rootEntrypoint
 	original := read(t, ket, entry)
 	if err := os.Remove(filepath.Join(ket, entry)); err != nil {
 		t.Fatal(err)
