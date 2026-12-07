@@ -8,9 +8,9 @@ Codex 与 Claude Code 共享本文件作为项目级入口。Claude Code `2.1.27
 
 ### 项目能力划分
 
-- `protocol-config`：Schema v2 协议、严格 JSON 校验、`setup`/`doctor`/`repo`、CLI 写入与退出码边界（`cmd/ket/**`、`schemas/v2/**`、`internal/cli/{cli,project,setup,doctor,repo,terminal}.go`）
+- `protocol-config`：Schema v2 协议、严格 JSON 校验、`setup`/`doctor`/`repo`/受控脚手架、CLI 写入与退出码边界（`cmd/ket/**`、`schemas/v2/**`、`internal/cli/{cli,project,setup,doctor,repo,scaffold*,terminal}.go`）
 - `snapshot-storage`：Git 离线确定性快照读取、路径安全与跨平台原子文件系统操作（`internal/{snapshot,gitlocal,pathguard,atomicfs}/**`）
-- `knowledge-lifecycle`：来源纪律、能力规则覆盖校验、待决问题回写、任务上下文隔离与 Skill（`.agents/skills/ket/**`、`skills/**`、`internal/cli/{context*,rules*,questions*,decisions,task,markdown,validate}.go`）
+- `knowledge-lifecycle`：来源纪律、能力规则覆盖校验、待决问题回写、任务上下文隔离、受控脚手架与 Skill（`.agents/skills/ket/**`、`skills/**`、`internal/cli/{context*,rules*,questions*,decisions,task*,scaffold*,markdown,validate}.go`）
 - `cross-repo-governance`：数据契约、跨仓表静态扫描、路径/表级影响分析、核对点过期检查与受保护 PR 门禁（`internal/cli/{contracts*,scan*,impact*,stale*,validate_pr*}.go`、`examples/github-actions/**`）
 
 ### 按场景加载 Skill

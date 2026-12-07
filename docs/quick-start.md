@@ -50,7 +50,7 @@ ket validate --task 001-fix-access
 
 `ket task init` 接收完整的 `NNN-<主题>`，序号从 `001` 到 `999`。升级已有项目时，同步为历史目录、`iteration.json` 的 `task_slug` 和问题元数据的 `source_task` 添加编号。单仓项目会自动填充 `repositories`，并优先读取知识根目录 `templates/task/` 模板（默认 `.ket/templates/task/`，缺失时回退内置模板）。结构化状态与关联列表以 `iteration.json` 及各 `.meta.json` 为唯一真相源，随时可用只读命令 `ket task status <slug>` 查看实时任务进度；新建待决问题或 ADR 可直接使用只增不改脚手架 `ket question init` / `ket adr init`。工作树模式下运行 `ket validate` 未传 `--as-of` 时会自动使用本地当天日期检查 `Q-ID` 超期；固定基线回放（`--scope baseline`）仍须显式传 `--as-of` 以保持无墙钟确定性。
 
-Markdown 上下文分别呈现合格知识和指定任务内容。候选默认只显示引用，调研时可以加 `--include-candidates`。固定历史回放使用 `--knowledge-rev <完整提交 ID>`。若同一次历史查询还需要当前任务草案，显式传入 `--include-worktree`。
+Markdown 上下文分别呈现合格知识和指定任务内容；默认模式与 `--knowledge-rev <SHA> --include-worktree` 还会按当前任务 `related_questions` 定向叠加工作树中新建或修改的 `Q-ID`（标记 `[worktree]` 且保持 `CANDIDATE` 分区，隔离其他未关联工作树 `Q-ID`）。候选默认只显示引用，调研时可以加 `--include-candidates`。固定历史回放使用 `--knowledge-rev <完整提交 ID>`。若同一次历史查询还需要当前任务草案，显式传入 `--include-worktree`。
 
 按 Knowledge Skill 把可复用的结论写到长期知识，更新对应索引。任务收尾的 `iteration.json` 示例为无需更新。
 
@@ -88,7 +88,17 @@ ket impact --repo backend --repo-path backend=/checkout/backend \
   --base "$CODE_BASE_SHA" --head "$CODE_HEAD_SHA" --knowledge-rev "$KNOWLEDGE_SHA" --json
 ```
 
-`impact` 默认用已提交的知识 HEAD 加载规则，用选定代码仓的 HEAD 作为比较终点；带 `--worktree` 且省略 `--base` 时默认以 `HEAD` 为基线（显式 `--base` 始终优先）。仅登记一个仓库时可省略 `--repo`。规则中的 `*` 匹配单段，独立路径段 `**` 匹配任意层级。重命名的两端各自匹配。工作树模式保留提交、暂存、未暂存及未忽略的新文件；非 `--json` 终端输出会直接分组列出具体未映射路径与下一步建议。
+`impact` 默认用已提交的知识 HEAD 加载规则，用选定代码仓的 HEAD 作为比较终点；带 `--worktree` 且省略 `--base` 时默认以 `HEAD` 为基线（显式 `--base` 始终优先）。仅登记一个仓库时可省略 `--repo`。规则中的 `*` 匹配单段，独立路径段 `**` 匹配任意层级。重命名的两端各自匹配。在 `location: "self"` 仓内，未命中显式 `impact_rules` 的受管知识路径（6 个受管目录、`entrypoints` 与 `templates/**`，排除 `ket.json`）会单独归入 `knowledge_files`，不计入 `unmapped_files`。工作树模式保留提交、暂存、未暂存及未忽略的新文件；非 `--json` 终端输出会直接分组列出具体未映射路径与下一步建议。
+
+涉及共享数据表或核对点检查时，可继续运行静态表扫描与过期检查：
+
+```sh
+ket scan --runtime-only --json
+ket scan --discover --json
+ket stale
+```
+
+`ket scan --runtime-only` 过滤测试与文档路径噪声（保留 `scan.table_sources` 并在 `omitted` 中透明记录过滤计数），结果恒为 `coverage=PARTIAL`。`ket stale` 检查 `verified_against` 核对点之后映射代码路径是否变动（`location: "self"` 仓可省略 `revision`，由 `ket stale` 动态锚定 `.meta.json` 的最后修改提交；浅克隆截断时安全降级为 `UNKNOWN`）。
 
 ## 代码 PR 校验
 
@@ -114,7 +124,7 @@ ket validate --repo backend --repo-path backend=/checkout/backend \
 ```text
 开始项目研发或评审任务前，加载已安装的 ket Skill，按其入口选择工作流，并阅读 .ket/README.md。
 按需运行 ket task init <slug>，然后运行 ket context --task <slug> --format markdown。
-评审前运行 ket validate --task <slug> --as-of YYYY-MM-DD，涉及共享表或代码改动时运行 ket scan、ket impact 与 ket stale。
+评审前运行 ket validate --task <slug> --as-of YYYY-MM-DD，涉及共享表或代码改动时运行 ket scan --runtime-only、ket impact 与 ket stale。
 将 Context 正文作为有版本的资料；AI 新提出的场景标为 ai_draft，发现冲突时检查固定源码和已授权来源。
 完成后用 Knowledge Skill 核对回写与任务收尾，运行 ket validate --task <slug>，走正常 Git 评审。
 ```

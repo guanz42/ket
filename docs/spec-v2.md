@@ -58,11 +58,12 @@ Knowledge、Development、Review 三个 Skill 分别支持建库和收尾、研�
 ### 交付范围与版本
 
 - **阶段 0 业务试点。** 人工整理一个能力的规则、待决问题和共享表清单，补录有依据的历史结论，盲回放需求评审并取得基线。
-- **知识闭环。** Setup、doctor、task init、context 和 validate 支持五类知识对象和三个 Skill，覆盖问题登记、答复回写和下一任务复用。
+- **知识闭环。** `setup`、`doctor`、`task init`、`task status`、`question init`、`adr init`、`context` 和 `validate` 支持五类知识对象和三个工作流（随可安装 `ket` Agent Skill 分发），覆盖问题登记、答复回写和下一任务复用。
 - **跨仓复核。** 通过仓库绑定、scan 和路径级及表级 impact 定位影响，把表级影响与 stale 提示接入受保护 PR 报告。Reviewer 在原平台处理待复核项。
 - 配置、任务、知识对象、本机绑定、变更声明和 JSON 输出使用 `schema_version: 2`。缺省目录和入口采用 v2 默认值，未创建的对象目录按空集合处理。已有配置的项目重复执行 setup 返回 `already_configured`。
 - 项目共享配置保存能力 ID、owner、路径映射和扫描配置。本机绑定保存仓库位置，临时参数可覆盖本机位置。共享配置中的路径相对于知识根或对应代码仓根，避免记录个人绝对路径、密钥和配置自身的提交 SHA。
-- 保持现有根发现、非交互模式、setup 确认和原子发布。CLI 写入限于 setup、task init、repo bind/unbind。对象由人或 Skill 在授权工作区编辑。知识和实现变更经原 Git 流程提交。
+- 默认将知识库聚合在仓库根下的 `.ket/`（`knowledge_prefix: ".ket"`），从当前目录向上遍历至 Git 顶层自动发现 `.ket/ket.json`（同层同时存在 `ket.json` 与 `.ket/ket.json` 时报 `KET_ROOT_UNAVAILABLE` 退 `2`，显式 `--root` 优先选直属 `ket.json`），固定提交读取在各自快照树内独立定位知识根；保持非交互模式、`setup` 确认和原子发布。CLI 写入限于 `setup`、`task init`、`question init`（只增不改）、`adr init`（只增不改）与 `repo bind/unbind`（永不覆盖已有文件、不原地修改既有 `iteration.json`、不执行 Git 提交；其中 `question init`/`adr init` 通过 `PublishFilePair` 依次对 `.meta.json` 与 `.md` 执行单文件独占发布，第二步报错时尽力删除首文件，两文件之间并非跨文件原子——若进程在两次发布之间中断或删除失败可能残留单个文件，该实现与 `ADR-006`「零半成品」承诺的边界差异已登记 `Q-006` 待决）。对象正文由人或 Skill 在授权工作区编辑，知识和实现变更经原 Git 流程提交。
+- 知识文档语言采用简体中文默认策略，且不扩展 `ket.json` Schema v2 或新增语言开关：Agent Skill、CLI 模板、任务脚手架默认使用简体中文，协议字段名、枚举值与代码标识符保持原样；`ket context --format markdown` 协议标题/摘要、诊断码、终端摘要与 JSON Envelope 保持英文。需要其他语言模板的项目可在知识根 `templates/` 存放自定义模板覆盖默认脚手架。
 - 选择 Go 单二进制、本地 Git 和现有 SnapshotReader。沿用 macOS/Linux 构建、路径边界、固定对象读取和禁用 lazy fetch 的约束。扫描只读取普通文本文件，输出引用位置、分类和计数。
 - Context 根据固定知识提交、长期知识目录、对象状态与来源判定权威资格。受保护的 PR 使用显式 `--governance-baseline` 和 `--change-declaration`。CLI 版本通过 `ket version` 或 `ket --version` 查询。
 
@@ -82,13 +83,13 @@ Knowledge、Development、Review 三个 Skill 分别支持建库和收尾、研�
 
 - 增量对象使用 Markdown 正文及配对 JSON 元数据。规则、问题与契约以同名文件配对。使用 Draft 2020-12、`schema_version: 2` 和相对路径。严格拒绝未知字段、重复键、未知版本、无效 UTF-8 和尾随对象。问题 ID 使用 `Q-` 加至少三位数字，日期用 `YYYY-MM-DD`。仓库引用使用登记 ID，人员标识作为记录。
 - **能力规则。** 整份规则记录能力、维护人、状态和 `provenance`，可选记录交互能力、契约和 `verified_against`。`recorded` 要求 owner 非空且有可追溯的 `written` 或 `oral_recorded` 来源。代码推断和 AI 起草分别标为 `code_derived` 和 `ai_draft`，保留 `draft`。
-- **规则场景。** 可声明维度和场景。场景状态为 `defined`、`open` 或 `undefined`，分别记录来源、关联待处理 Q-ID 或在正文说明暂不定义的原因。待回写期间允许 open 场景指向已有答复的问题。启用覆盖检查时，按维度取值组合展开通配，缺口记 `REVIEW_REQUIRED`，组合超过 10,000 时记 `NOT_RUN`。
+- **规则场景。** 可声明维度和场景。场景状态为 `defined`、`open` 或 `undefined`，分别记录来源、关联待处理 Q-ID 或在正文说明暂不定义的原因。待回写期间允许 open 场景指向已有答复的问题。启用覆盖检查时，按维度取值组合展开通配，缺口记 `REVIEW_REQUIRED`（`KET_RULE_COVERAGE_GAP`），组合超过 10,000 时记 `NOT_RUN`。对 `recorded` 规则关闭覆盖检查、仅含单维度或全部使用全通配兜底场景时，Fail-Loud 分别发出 `KET_RULE_COVERAGE_DISABLED`、`KET_RULE_COVERAGE_SINGLE_DIMENSION`、`KET_RULE_COVERAGE_TRIVIAL`（`WARNING`）。
 - **待决问题。** 最小记录含 Q-ID、正文、能力、状态、提出人、提出日期和 owner。状态为 `open`、`answered`、`dropped`。open 可记录期限和先行假设，dropped 须有原因。answered 须有摘要、答复人、日期、渠道和记录人。缺 `trace_ref` 为 `WARNING`。口头答复展示 `oral_recorded`，并保留研发记录的出处。Skill 从场景描述和关联能力起草，创建目标为两分钟内。
 - **回写。** `written_back_to` 指向本次快照或工作树中可读的受管理规则或 ADR 正文，可附场景锚点。缺回写为待复核，失效的显式回写路径为错误。回写规则时同步更新场景状态及来源。先前实现与答复冲突时由研发登记修正工作。
 - **决策记录。** ADR 使用 `proposed`、`accepted`、`superseded`，显式记录 `decision_kind` 和 `provenance`，可填写 `source_questions`。口头产品决策可通过已答问题追溯答复人及日期。平台记录审核事实。
-- **数据契约。** 首期为 `data_table`，记录唯一的表声明、归属仓、owners、声明读写方、能力、变更约定和可选核对提交。读写方可限定路径。正文解释业务含义、状态、读写依赖和通知验证方式，原代码仓的 migration/DDL 保持结构定义来源。
-- **任务。** 沿用 `related_capabilities`、`related_contracts` 和 `knowledge_refs`，新增可选 `related_questions`。以 `updated` 收尾要求关联问题已处理，已答问题对应的回写目标在收尾证据所列提交和路径可读。`deferred` 记录既有 Issue、owner、目标和遗留 Q-ID。`no_update_needed` 给出理由，关联答复须已回写。
-- 核对点使用仓库 ID、完整 Git 对象 ID 及核对日期。A 校验格式和仓库 ID，B 使用本地代码提交检查差异。尚未核对的对象可省略核对点，owner 在实际复核后更新。
+- **数据契约。** 首期为 `data_table`，记录唯一的表声明、归属仓、owners、声明读写方、能力、变更约定和可选核对提交。读写方可限定路径。正文解释业务含义、状态、读写依赖和通知验证方式，原代码仓的 migration/DDL 保持结构定义来源。若项目声明了 `external` 代码仓但未建任何数据契约，Fail-Loud 发出 `KET_CONTRACTS_UNDECLARED`（`WARNING`）。
+- **任务。** 沿用 `related_capabilities`、`related_contracts` 和 `knowledge_refs`，新增可选 `related_questions`。`ket task init` 单仓自动填充 `repositories`，支持可重复强校验的 `--repo`、`--capability`、`--contract`、`--question` 参数，并优先读取知识根 `templates/task/` 自定义模板。只读命令 `ket task status <slug>` 实时聚合 `iteration.json`、关联规则、待决/超期/待回写问题与收尾状态。以 `updated` 收尾要求关联问题已处理，已答问题对应的回写目标被 `closure.knowledge_refs` 覆盖且可读；`closure.knowledge_refs[].knowledge_revision` 为可选字段——省略或为 `null` 时由 `ket validate` 在当前校验快照（工作树或 `--scope baseline` 固定提交树）核验目标路径可读以支持同提交收尾与 Squash/Rebase，显式填写完整 SHA 时校验对应历史提交树。`deferred` 记录既有 Issue、owner、目标和遗留 Q-ID。`no_update_needed` 给出理由，关联答复须已回写。
+- 核对点使用仓库 ID、核对日期及可选 Git 对象 ID：`location: "external"` 外部代码仓仍强制必填完整 40/64 位 `revision`；`location: "self"` 自托管仓允许省略 `revision`，由 `ket stale` 在 `knowledge_revision` 上动态锚定该 `.meta.json` 的最后修改提交以兼容单提交与 Squash/Rebase。尚未核对的对象可省略核对点，owner 在实际复核后更新。受保护 PR 的 `change_declaration.knowledge_refs` 仍强制填写完整 `knowledge_revision`。
 
 | 对象 | 放置与字段约定 |
 | --- | --- |
@@ -97,32 +98,32 @@ Knowledge、Development、Review 三个 Skill 分别支持建库和收尾、研�
 | 问题答复 | `answer` 包含 `summary`、`answered_by`、`answered_on`、`channel`、`recorded_by`，可填 `trace_ref`。渠道为 `oral`、`meeting`、`chat`、`other`。open 阶段省略 answer，dropped 阶段填 `dropped_reason`。`written_back_to[]` 每项含 `path` 和可选 `anchor`。 |
 | 决策记录 | 在决策目录中用稳定 ID 和正文路径配对，例如 `ADR-001`。口头产品决策的 `review_evidence` 可为空，此时 `source_questions` 至少关联一条已答问题。 |
 | 数据契约 | 用 `contract_id` 命名配对文件，`document` 指向同名正文。`kind` 为 `data_table`，包含 `tables[].name`、`owner_repository`、`owners`、`declared_writers`、`declared_readers`、`capabilities` 和 `change_rules`。读写数组允许为空，每项含登记的 `repository_id`，省略或留空 `paths` 表示仓库级使用。recorded 要求非空 owners 和书面或口头记录来源，依据记在正文。 |
-| 任务与核对点 | 任务目录名、`task_slug`、问题的 `source_task` 以及 CLI 的任务参数均使用 `NNN-<主题>`，例如 `001-fix-access`。序号范围是 `001` 到 `999`，主题由小写字母、数字及分隔用连字符组成，完整 slug 最长 64 个字符。`related_questions` 为去重的 Q-ID 列表，缺省为空。`closure.knowledge_refs` 含 `knowledge_revision` 和 `path`。`verified_against[]` 含 `repository_id`、`revision` 和 `verified_on`。 |
+| 任务与核对点 | 任务目录名、`task_slug`、问题的 `source_task` 以及 CLI 的任务参数均使用 `NNN-<主题>`，例如 `001-fix-access`。序号范围是 `001` 到 `999`（拒绝 `000-` 与无编号格式），主题由小写字母、数字及分隔用连字符组成，完整 slug 最长 64 个字符。`related_questions` 为去重的 Q-ID 列表，缺省为空。`closure.knowledge_refs[]` 含必填 `path` 与可选 `knowledge_revision`（省略表示当前校验快照）。`verified_against[]` 含必填 `repository_id`、`verified_on` 与可选 `revision`（仅 `location: "self"` 仓允许省略，`external` 仓必填完整 OID）。 |
 
 场景用稳定 ID 定位。场景的 `when` 键必须属于声明的维度，取值来自该维度的唯一值列表或通配符 `*`。完成问题回写时一并更新场景状态，并用 Q-ID 追溯答复。覆盖检查统计场景登记情况，规则语义由研发 owner 核对。
 
 ### 接入、评审和确定性校验
 
-- 新项目的 setup 创建知识配置、导航和受管目录。通用工作流和手工建档模板随 Agent Skill 分发，脚手架默认模板随 CLI 分发。doctor 保留环境自检。从固定知识提交判断 `EMPTY`、`CANDIDATE` 或 `USABLE`，USABLE 要求至少一份符合状态与来源条件的长期规则可读。
-- `context --task` 默认一次固定知识仓 HEAD，并读取当前任务的工作树草案。显式 `--knowledge-rev` 仅读取该提交，加 `--include-worktree` 才补入当前任务草案。工作树内容标记路径和指纹。其他任务草案始终隔离。
-- Context 根据显式关联选择规则、问题、契约和已有知识引用。摘要显示能力、去重后的 open 问题数、待回写项、相关仓库和表、owner、来源统计与省略原因。缺映射返回 `LIMITED` 和可用导航。直接关联 open 问题时提示设计尚未收敛。
+- 新项目的 `setup` 默认在 `.ket/` 创建 `ket.json`、唯一默认入口 `README.md` 和 6 个受管目录（已有配置显式登记的入口继续保留和校验）。通用工作流和规则/契约手工建档模板随可安装 `ket` Agent Skill（`.agents/skills/ket/`）分发，任务/问题/ADR 脚手架默认模板随 CLI（`skills/`）分发且优先读取知识根 `templates/` 自定义模板。`doctor` 保留环境自检。从固定知识提交判断 `EMPTY`、`CANDIDATE` 或 `USABLE`，`USABLE` 要求至少一份符合状态与来源条件的长期规则可读。
+- `context --task` 默认一次固定知识仓 `HEAD`，读取当前任务的工作树草案，并按当前任务 `related_questions` 定向叠加工作树中新建或实质修改的 `Q-ID`（标记 `source_kind: "task_worktree"`、保持 `CANDIDATE` 分区与 `[worktree]` 标签，不扫描未关联工作树 `Q-ID` 且不参与固定提交 ADR/规则的权威资格判定）。显式 `--knowledge-rev` 仅读取该提交，加 `--include-worktree` 才补入当前任务草案及关联工作树 `Q-ID`。工作树内容标记路径和 SHA-256 指纹。其他任务草案始终隔离。
+- Context 根据显式关联选择规则、问题、契约和已有知识引用。摘要显示能力、去重后的 open 问题数、待回写项、相关仓库和表、owner、来源统计、`rule_coverage_summary`、`readiness_notices` 与省略原因，并在结果中统一报告 `governance_status: "UNVERIFIED"`。缺映射返回 `LIMITED` 和可用导航。直接关联 open 问题时提示设计尚未收敛。
 - 已记录的书面规则和已记录的口头规则进入权威分区，口头规则显示记录来源。候选默认显示引用和原因，`--include-candidates` 展开独立候选正文。保持稳定排序和现有渲染预算，超限省略整份正文并说明范围。
-- `validate` 默认检查工作树。baseline 用同一固定知识提交读取配置、对象和目标。`--task` 限定任务，保留共享配置和依赖检查。缺配对文件、重复 ID 或表声明、不完整的答复、显式问题或 ADR 引用失效均为 `ERROR`。未声明能力及路径级影响规则中尚未建档的契约标为 `REVIEW_REQUIRED`。
-- `validate --as-of YYYY-MM-DD` 对仍 open 的问题检查期限。期限早于指定日期为 `REVIEW_REQUIRED`，到期当日仍可处理。未传日期时该检查为 `NOT_RUN`。
-- 复用 JSON Envelope 的 `schema_version`、`command`、`status`、`result` 和 `diagnostics`。检查项状态为 `PASS`、`FAIL`、`WARN`、`NEEDS_REVIEW`、`NOT_RUN`。必要检查完成且只有 warning 或 review 时退出 0，确定性错误退出 1，参数、配置或必要证据导致命令无法完成时退出 2。退出 2 优先，已发现的诊断和可用的部分结果继续返回。
-- Review 按触发条件、已有依据、需确认问题和参与人报告，待决项交给明确的 owner 并记录期限。Development 查找或建立 Q-ID，登记先行假设，记录实际答复并核对实现。Knowledge 带来源起草、检查长期知识变化与任务收尾。提供 Codex 和 Claude Code 的项目级接入说明，实测一个 Agent 并验证另一种接入方式。
+- `validate` 默认检查工作树，`--scope baseline` 用同一固定知识提交读取配置、对象和目标，`--task` 限定任务并保留共享配置和依赖检查。离线 `validate` 与 `context` 通过结果字段 `governance_status: "UNVERIFIED"` 透明表达离线未验证状态，不再对每份 `accepted` ADR 逐条发出 `REVIEW_REQUIRED KET_GOVERNANCE_UNVERIFIED`（使健康离线校验返回干净的 `completed`）；受保护 PR 门禁（`--governance-baseline`）仍对 `breaking_contract` 前置 ADR 发出 `REVIEW_REQUIRED KET_GOVERNANCE_UNVERIFIED` 进入 `review_items`。缺配对文件、重复 ID 或表声明、不完整的答复、显式问题或 ADR 引用失效均为 `ERROR`。未声明能力及路径级影响规则中尚未建档的契约标为 `REVIEW_REQUIRED`。
+- `validate --as-of YYYY-MM-DD` 对仍 open 的问题检查期限。期限早于指定日期为 `REVIEW_REQUIRED`（`KET_QUESTION_OVERDUE`），到期当日仍可处理。在 `--scope worktree` 下未传 `--as-of` 时默认使用本地当天日期执行到期检查（记录 `as_of` 与 `as_of_source: "local_today"`）；在 `--scope baseline` 下未传 `--as-of` 时保持无墙钟依赖的确定性 `NOT_RUN`。
+- 复用 JSON Envelope 的 `schema_version`、`command`、`status`、`result` 和 `diagnostics`。检查项状态为 `PASS`、`FAIL`、`WARN`、`NEEDS_REVIEW`、`NOT_RUN`。必要检查完成且只有 warning 或 review 时退出 0，确定性错误退出 1，参数、配置或必要证据导致命令无法完成时退出 2。退出 2 优先，已发现的诊断和可用的部分结果继续返回。非 `--json` 终端输出保持英文协议边界，并提供分组明细与 `Next steps`。
+- Coding Agent 默认采用 Skill-first 薄入口（`.agents/skills/ket/SKILL.md`）按意图路由至三类工作流，团队可通过共享 `AGENTS.md`（Codex 与 Claude Code `2.1.277`+ 在无 `CLAUDE.md` / `CLAUDE.local.md` 时直读）固定项目级约定。Review 工作流强制执行「规格与基线代码/DDL 对照核查 + P1–P4 失效模式探针 + Evidence Gate」，按五段式结构（触发条件与范围、已有权威依据、冲突/覆盖缺口与跨仓触点、待确认问题及 `ai_draft` 标记、参与人/责任人与截止日期）输出中文评审前报告；Development 查找或使用 `ket question init` 建立 Q-ID，登记先行假设，记录实际答复并核对实现，填写新建任务文档时保留模板结构；Knowledge 遵循「Agent 执行、人类拍板」、JSON SSOT 与 ADR 克制沉淀原则，负责带来源起草、回写核对、过期检查与任务收尾。
 
 ### 跨仓静态报告
 
 - `scan` 和 `stale` 从同一固定知识提交读取配置和知识对象，默认知识仓 HEAD，可用 `--knowledge-rev` 指定。代码仓各自默认固定 HEAD，或通过可重复的 `--rev ID=SHA` 显式固定。显式提交不可读时报告仓库并退出 2，保留已完成仓库的结果。
-- `scan` 默认检查所有契约表和已登记代码仓。支持按 `--contract` 限定契约、`--table` 补表、`--repo` 选仓，或用 `--discover` 从配置的 migration/DDL 路径提取候选。去重后按是否存在契约标记 `declared`。表来源和忽略路径沿用路径 glob 规则，补充提取模式采用 RE2 并指定表名捕获组。扫描设文件数、单文件字节数和总字节数上限。
-- 按表标识符边界匹配，分类为 DDL、疑似读取、疑似写入、ORM 或未知。按可判定角色比较人工声明和观测。未声明使用方给 `REVIEW_REQUIRED`。只有范围完整且未发现声明角色时给 `WARNING`。未绑定、不可读、超预算等范围及原因单列。
+- `scan` 默认检查所有契约表和已登记代码仓。支持按 `--contract` 限定契约、`--table` 补表、`--repo` 选仓、用 `--discover` 从配置的 migration/DDL 路径提取候选，以及用 `--runtime-only` 仅保留运行时代码与 `scan.table_sources` 命中（排除测试/文档噪声并将过滤数量透明记录到 `omitted` 的 `runtime_only_filter`）。去重后按是否存在契约标记 `declared`。表来源和忽略路径沿用路径 glob 规则，补充提取模式采用 RE2 并指定表名捕获组。扫描设文件数、单文件字节数和总字节数上限。
+- 按表标识符边界匹配，标注 `path_kind`（`runtime` | `test` | `doc`）并分类为 DDL、疑似读取、疑似写入、ORM 或未知。按可判定角色比较人工声明和观测。未声明使用方给 `REVIEW_REQUIRED`。只有范围完整且未发现声明角色时给 `WARNING`。未绑定、不可读、超预算及 `--runtime-only` 过滤等范围及原因单列。
 - scan 向 stdout 报告 `knowledge_revision`、各仓版本、表及契约、声明与观测差异、预算和省略。报告恒为 `coverage=PARTIAL`，说明动态 SQL、视图、触发器、存储过程、同步和报表任务及 ORM 映射等局限。
-- `impact` 保留原路径级结果，对匹配表来源配置的变更提取表名。新增读新侧，删除读旧侧，修改和重命名检查相关两侧。用现有 `--base` 和 `--head` 或 `--worktree` 定义本仓差异，其余仓按各自固定提交搜索，可用 `--search-repo` 限定范围。
+- `impact` 保留原路径级结果，对匹配表来源配置的变更提取表名。新增读新侧，删除读旧侧，修改和重命名检查相关两侧。用 `--base` 和 `--head` 或 `--worktree` 定义本仓差异（带 `--worktree` 且省略 `--base` 时默认以 `HEAD` 为基线，显式 `--base` 始终优先，JSON 透明记录 `base_requested_revision` 与 `base_revision_source`），其余仓按各自固定提交搜索，可用 `--search-repo` 限定范围。在 `location: "self"` 仓内，显式 `impact_rules` 始终优先匹配；仅未命中显式 `impact_rules` 的受管知识路径（6 个受管目录、`entrypoints` 与 `templates/**`，显式排除 `ket.json`）归入 `knowledge_files`（并在 `changed_files[]` 标记 `knowledge: true`），不计入 `unmapped_files`。`mapping_coverage` 按非 `knowledge_files` 路径计算：仅当所有变更路径均归入 `knowledge_files`（无任何命中显式规则或未映射的非知识路径）时返回 `mapping_coverage: "NO_CHANGES"`；若某受管知识文件命中显式 `impact_rules`（如规则显式映射 `.ket/README.md`），则该路径计入已映射路径（例如全命中时返回 `"FULL"`）。受管知识路径仍保留在 `analysis.paths` 中以免绕过 `policy.ci.declaration_required_paths`。
 - 配置了表来源时默认启用表级 impact，默认搜索除被比较仓外的已绑定仓。报告契约、owner、仓库、路径及匹配数，标记 `extraction=heuristic` 和 `impact_assessment=UNDETERMINED`。命中表来源但无法提取表名时，记入 `unknown_tables` 并给 `REVIEW_REQUIRED`。报告列出未检索仓及原因。`--no-table-impact` 关闭表级扩展。
-- `stale` 默认比较有核对点的规则和契约，可按能力或契约选择。`staleness.enabled` 默认启用，只控制 stale 默认范围。每仓对比核对点和目标提交，经 `impact_rules` 过滤。映射命中为 `STALE_CANDIDATE`，完整比较无命中为 `NO_MAPPED_CHANGE`，缺绑定、缺映射或证据不可读为 `UNKNOWN`。报告提交对、样例路径和计数，证据不足时计数留空。语义是否仍适用由 owner 复核。
+- `stale` 默认比较有核对点的规则和契约，可按能力或契约选择。`staleness.enabled` 默认启用，只控制 stale 默认范围。每仓对比核对点和目标提交，经 `impact_rules` 过滤；对 `location: "self"` 仓省略 `verified_against[].revision` 的对象，离线查询该 `.meta.json` 在 `knowledge_revision` 上的最后修改提交作为核对基线，若仓库为浅克隆且解析提交落于浅克隆截断边界则安全降级为 `UNKNOWN`（`reason: "shallow_history"`、`REVIEW_REQUIRED KET_STALE_UNKNOWN`）。映射命中为 `STALE_CANDIDATE`，完整比较无命中为 `NO_MAPPED_CHANGE`，缺绑定、缺映射、浅克隆截断或证据不可读为 `UNKNOWN`。报告提交对、样例路径和计数，证据不足时计数留空。语义是否仍适用由 owner 复核。
 
-scan 的 `repositories[]` 为每个目标记录仓库 ID 及实际 revision 或未检索原因。`tables[]` 为每张表记录名称、是否已声明、可空的契约 ID、声明读写方、匹配和差异。匹配记录含仓库、路径、分类、行号和匹配数。差异记录含仓库、角色、观测与声明依据。`limits`、`omitted[]` 和 `limitations[]` 分别记录实际预算、省略范围与原因、静态方法的局限。
+scan 的 `repositories[]` 为每个目标记录仓库 ID 及实际 revision 或未检索原因。`tables[]` 为每张表记录名称、是否已声明、可空的契约 ID、声明读写方、匹配和差异。匹配记录含仓库、路径、`path_kind`、分类、行号和匹配数。差异记录含仓库、角色、观测与声明依据。`limits`、`omitted[]` 和 `limitations[]` 分别记录实际预算、省略范围与原因（含 `runtime_only_filter`）、静态方法的局限。
 
 stale 的 `objects[]` 按能力或契约 ID 排序，每项包含对象类型、ID、路径和 `comparisons[]`。每次比较记录 `repository_id`、`verified_revision`、`target_revision`、判定、匹配文件数和样例路径，无法比较时记录原因。
 
@@ -168,7 +169,7 @@ stale 的 `objects[]` 按能力或契约 ID 排序，每项包含对象类型、
 | 待决问题 | 标题含 Q-ID 和具体问题，正文包含场景与能力、备选理解及影响、先行实现和 PR、实际答复与回写位置。 |
 | 决策记录 | 标题含 ADR ID 和结论，正文包含背景和来源问题、备选方案与取舍、决定及依据、受影响的场景和复核条件。 |
 | 数据契约 | 表和归属仓、owner、DDL 位置、字段与状态语义、读写场景、变更通知与验证方式、待复核项。 |
-| 任务 | slug 与需求或 Issue、关联能力及 Q-ID、契约与规则版本、实际采用的知识与选择、已提交的更新证据或收尾理由。 |
+| 任务 | 结构化元数据以 `iteration.json` 为唯一真相源（由 `ket task status` 汇总）。`00-index.md` 保留导航链接、SSOT 说明、背景与范围补充、实现取舍与上下文笔记；`00-knowledge-changes.md` 保留 SSOT 说明、可复用发现与回写理由、遗留风险与后续跟进；较长的评审或验收记录置于阶段笔记（如 `02-review.md`）并从索引链接。 |
 
 ## 一次需求中的协作示例
 

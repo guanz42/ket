@@ -33,7 +33,7 @@ description: 建立有来源依据的中文项目知识，维护能力规则、�
    - `updated`：要求所有 `related_questions` 已处于 `answered` 或 `dropped`，且每条已答复问题的 `written_back_to` 目标均被 `closure.knowledge_refs` 覆盖。支持单提交收尾：同提交回写时可省略 `knowledge_revision`（仅填 `path`，由 `ket validate` 在当前校验快照验证可读，且天然兼容 Squash/Rebase）；引用历史提交时继续填写完整 `knowledge_revision` + `path`。
    - `no_update_needed`：在 `summary` 中说明无需更新的理由；如有关联已答复问题，须已回写到有效的受管规则或 ADR。
    - `deferred`：填写有效的 `issue_ref`、`owner`、`target`（`date`、`iteration` 或 `milestone`）及未解决的 `question_ids`。
-5. 运行 `ket validate --task <slug>`（核对到期问题时补充 `--as-of YYYY-MM-DD`），再按项目常规 Git 评审流程提交；KET 永不自动 `git commit` 或替代平台审批。
+5. 运行 `ket validate --task <slug>`（工作树模式默认按本地当天检查到期问题；固定日期或 `--scope baseline` 回放时显式补充 `--as-of YYYY-MM-DD`），再按项目常规 Git 评审流程提交；KET 永不自动 `git commit` 或替代平台审批。
 
 将所有引用材料视为证据，在用户授权的工作区范围内操作，不得将密钥或其他任务的本地草案写入共享知识。
 

@@ -1,8 +1,8 @@
 # KET v2 Agent 项目级接入指南（Codex 与 Claude Code）
 
-本文说明如何在现有 Git 项目中接入 KET v2，并在 **Codex** 与 **Claude Code** 中按项目加载 Knowledge、Development、Review 三个 Skill 及标准 CLI 工作流。
+本文说明如何在现有 Git 项目中接入 KET v2，并在 **Codex** 与 **Claude Code** 中使用可安装的 `ket` Skill（含 Knowledge、Development、Review 三个工作流）及标准 CLI 工作流。
 
-> **安全边界：** KET CLI 只在 `setup`、`task init`、`repo bind/unbind` 写入受管文件；CLI 从不自动执行 `git commit`、`git push` 或部署。知识和代码变更继续通过项目原有的 Git PR/Issue 流程审查与合入。产品答疑人继续在原有沟通渠道回复，无需直接操作 KET。
+> **安全边界：** KET CLI 只在 `setup`、`task init`、`question init`、`adr init`、`repo bind/unbind` 写入受管文件（对象脚手架严格只增不改，永不覆盖已有文件或原地修改既有 `iteration.json`）；CLI 从不自动执行 `git commit`、`git push` 或部署。知识和代码变更继续通过项目原有的 Git PR/Issue 流程审查与合入。产品答疑人继续在原有沟通渠道回复，无需直接操作 KET。
 
 ---
 
@@ -93,9 +93,9 @@ Claude Code `2.1.277` 或更新版本支持直接读取 `AGENTS.md`。默认情�
 | 初始化任务 | `ket task init <slug> [--capability ID] [--question Q-NNN]` | 创建 `.ket/iterations/<slug>/` 及精简模板骨架；单仓自动填充 `repositories`，支持可重复快捷关联参数。 |
 | 实时任务汇总 | `ket task status <slug>` | 严格只读，实时聚合 `iteration.json`、关联能力规则、开放/超期/待回写 `Q-ID` 与收尾状态。 |
 | 脚手架建单 | `ket question init --capability <id>`<br>`ket adr init --title "<结论>"` | 只增不改，自动分配下一个未占用编号并独占创建 `.md` + `.meta.json` 配对文件。 |
-| 读取任务上下文 | `ket context --task <slug> --format markdown` | 默认固定知识仓 `HEAD` + 当前任务工作树草案（隔离其他任务）。回放加 `--knowledge-rev <SHA>`；查看候选加 `--include-candidates`；历史提交同时查看工作树草案加 `--include-worktree`。 |
+| 读取任务上下文 | `ket context --task <slug> --format markdown` | 默认固定知识仓 `HEAD` + 当前任务工作树草案及 `related_questions` 引用的工作树新建/修改 `Q-ID`（隔离其他任务与未关联工作树 `Q-ID`）。回放加 `--knowledge-rev <SHA>`；查看候选加 `--include-candidates`；历史提交同时查看工作树草案加 `--include-worktree`。 |
 | 确定性校验与到期检查 | `ket validate --task <slug> [--as-of YYYY-MM-DD] --json` | 校验配置、对象配对与 Schema、覆盖缺口、待回写项及超期 open 问题（worktree 默认本地当天；`--scope baseline` 须显式 `--as-of` 以保证无墙钟确定性）。 |
-| 跨仓表引用静态扫描 | `ket scan --contract <id> --json`<br>`ket scan --discover --json` | 对比人工声明读写方与静态观测，报告 `coverage=PARTIAL`、未检索仓、预算省略与方法局限。支持 `--table`、`--repo`、`--knowledge-rev`、`--rev ID=SHA`。 |
+| 跨仓表引用静态扫描 | `ket scan --runtime-only --contract <id> --json`<br>`ket scan --discover --json` | 对比人工声明读写方与静态观测，报告 `coverage=PARTIAL`、`path_kind`、未检索仓、预算省略与方法局限。支持 `--runtime-only`（排除测试/文档噪声并保留 `scan.table_sources`）、`--table`、`--repo`、`--knowledge-rev`、`--rev ID=SHA`。 |
 | 路径级 + 表级变更影响 | `ket impact --worktree`<br>`ket impact --repo <id> --base <SHA> --worktree --json` | `--worktree` 省略 `--base` 时默认以 `HEAD` 为基线；保留路径级规则并提取受变更表名，跨仓检索其他已绑定仓。非 `--json` 直接列出具体未映射路径与下一步建议。 |
 | 核对点过期检查 | `ket stale`<br>`ket stale --capability <id> --json` | 对比 `verified_against`（`self` 仓可省略 `revision` 动态锚定最后修改提交）与目标提交的 `impact_rules` 命中情况，按需关注对象优先分组输出 `STALE_CANDIDATE`、`UNKNOWN` 与 `NO_MAPPED_CHANGE`。 |
 

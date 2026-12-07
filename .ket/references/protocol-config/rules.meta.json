@@ -50,6 +50,11 @@
     },
     {
       "type": "doc",
+      "ref": ".ket/decisions/ADR-009.md",
+      "note": "确认三位序号任务标识（001-999）与拒绝无编号格式"
+    },
+    {
+      "type": "doc",
       "ref": ".ket/decisions/ADR-010.md",
       "note": "确认默认项目知识目录、可安装 Skill 与 CLI 脚手架模板的分发边界"
     }
@@ -63,7 +68,7 @@
   "verified_against": [
     {
       "repository_id": "main",
-      "verified_on": "2026-12-05"
+      "verified_on": "2026-12-07"
     }
   ],
   "coverage_check": true,
@@ -109,7 +114,7 @@
         "command_class": "read_only",
         "input_state": "valid"
       },
-      "summary": "doctor, context, validate, scan, impact, and stale never modify files or bindings and exit 0 when required checks complete (with or without warnings/review items).",
+      "summary": "doctor, task status, context, validate, scan, impact, and stale never modify files or bindings and exit 0 when required checks complete (with or without warnings/review items).",
       "sources": [
         {
           "type": "doc",

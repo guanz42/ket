@@ -2,7 +2,7 @@
 
 KET 帮助编码 Agent 按项目规则评审需求、推进研发和回写决策。项目知识由 Git 管理，开发者与 CI 可用同一个 CLI 按固定版本读取上下文、校验知识记录并追溯来源。
 
-KET v2 提供项目初始化、任务上下文、能力规则、待决问题回写和数据契约。Knowledge、Development 和 Review 三个 Skill 随 CLI 分发。多仓工作流支持表引用扫描、变更影响、知识过期检查和受保护 PR 校验。
+KET v2 提供项目初始化、任务上下文、能力规则、待决问题回写和数据契约。评审、研发和知识维护工作流与规则/契约手工模板随可安装的 `ket` Agent Skill（`.agents/skills/ket/`）分发，任务/问题/ADR 脚手架默认模板随 CLI 内置分发。多仓工作流支持表引用扫描、变更影响、知识过期检查和受保护 PR 校验。
 
 配置、知识元数据、本机绑定、变更声明和 JSON 输出使用 `schema_version: 2`。参见 [v2 规格](docs/spec-v2.md)和 [GitHub 受保护 PR 示例](examples/github-actions/README.md)。
 

@@ -34,7 +34,7 @@
       "owners": [
         "guanz42"
       ],
-      "description": "Provenance discipline, capability rule coverage checks, Q-ID writeback lifecycle, task context isolation, closure rules, and embedded skills"
+      "description": "Provenance discipline, capability rule coverage checks, Q-ID writeback lifecycle, task context isolation, closure rules, installable agent skill, and CLI scaffold templates"
     },
     {
       "id": "cross-repo-governance",
@@ -100,7 +100,7 @@
         "protocol-config"
       ],
       "contracts": [],
-      "reason": "Idempotent project initialization, dry-run preview, and skill/template scaffolding"
+      "reason": "Idempotent project initialization, dry-run preview, README navigation, and managed directory scaffolding"
     },
     {
       "id": "cli-doctor",

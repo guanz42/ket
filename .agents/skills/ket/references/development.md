@@ -44,7 +44,7 @@ description: 使用 KET 任务上下文、快速 Q-ID 缺口登记、先行假�
 ## 交接与任务收尾
 
 1. 使用 [Knowledge 工作流](knowledge.md) 回写可复用规则或 ADR、更新 `written_back_to`，并完成 `iteration.json` 的 `closure`（`updated`、`no_update_needed` 或 `deferred`）。
-2. 运行 `ket validate --task <slug>`（并用 `ket validate --as-of YYYY-MM-DD` 确认无超期未决问题），随后走项目正常 Git 评审流程。
+2. 运行 `ket validate --task <slug>`（工作树模式默认按本地当天日期检查 `Q-ID` 超期；按指定日期或 `--scope baseline` 回放时显式传 `--as-of YYYY-MM-DD`），随后走项目正常 Git 评审流程。
 
 ## 最小示例与交接
 

@@ -27,4 +27,4 @@
 
 - **权威来源（`written` 或 `oral_recorded`）：** 注明需求文档、PR、Issue、`Q-ID` 或已核对的代码提交。
 - **未知项与 `undefined` 场景：** 说明为何部分场景暂不定义，或直接链接对应的未决 `Q-ID`。
-- **代码核对点（可选 `verified_against`）：** 经代码核对后，在 `rules.meta.json` 中记录 `{repository_id, revision, verified_on}`。
+- **代码核对点（可选 `verified_against`）：** 经代码核对后，在 `rules.meta.json` 中记录 `{repository_id, revision, verified_on}`（`location: "self"` 自托管仓可省略 `revision` 由 `ket stale` 动态锚定最后修改提交，`external` 外部仓须填完整 Git SHA）。

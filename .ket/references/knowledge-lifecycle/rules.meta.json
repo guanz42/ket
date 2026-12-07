@@ -70,6 +70,11 @@
     },
     {
       "type": "doc",
+      "ref": ".ket/decisions/ADR-009.md",
+      "note": "确认三位序号任务标识（001-999）及历史迁移规范"
+    },
+    {
+      "type": "doc",
       "ref": ".ket/decisions/ADR-010.md",
       "note": "确认默认项目知识目录、可安装 Skill 与 CLI 脚手架模板的分发边界"
     }
@@ -83,7 +88,7 @@
   "verified_against": [
     {
       "repository_id": "main",
-      "verified_on": "2026-12-05"
+      "verified_on": "2026-12-07"
     }
   ],
   "coverage_check": true,

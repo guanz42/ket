@@ -22,6 +22,16 @@
       "type": "code",
       "ref": "485777a6007d5fe3175af64ca91aebe86bcbce47",
       "note": "Stage 0 technical validation implementation commit"
+    },
+    {
+      "type": "doc",
+      "ref": ".ket/decisions/ADR-006.md",
+      "note": "新增 atomicfs.PublishFilePair 支撑只增不改问题与 ADR 配对发布（与「零半成品」承诺的崩溃窗口差异见 Q-006）"
+    },
+    {
+      "type": "question",
+      "ref": "Q-006",
+      "note": "登记 ADR-006「零半成品」承诺与 PublishFilePair 两步发布实现的边界差异待决策"
     }
   ],
   "interacting_capabilities": [
@@ -33,7 +43,7 @@
   "verified_against": [
     {
       "repository_id": "main",
-      "verified_on": "2026-12-03"
+      "verified_on": "2026-12-07"
     }
   ],
   "coverage_check": true,
@@ -132,7 +142,7 @@
         "reader_mode": "atomic_publish",
         "boundary_condition": "normal_file"
       },
-      "summary": "Publishes directories atomically via RENAME_EXCL (macOS) or RENAME_NOREPLACE (Linux) and serializes updates via private lockfile plus flock.",
+      "summary": "Publishes single files (PublishFile) and directories (PublishDirectory) atomically via RENAME_EXCL (macOS) or RENAME_NOREPLACE (Linux), publishes pairs sequentially via PublishFilePair with best-effort unlink rollback on second failure (not cross-file crash-atomic; gap vs ADR-006 tracked in Q-006), and serializes updates via private lockfile plus flock.",
       "sources": [
         {
           "type": "doc",
