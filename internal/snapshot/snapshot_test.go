@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"ket/internal/atomicfs"
@@ -270,6 +271,98 @@ func TestStagedTaskAndSnapshotContracts(t *testing.T) {
 	if err := contracts.Validate(v2.Iteration, dirty.Bytes); err == nil {
 		t.Fatal("worktree validation accepted a future schema version")
 	}
+}
+
+func TestWorktreeWalkIgnoresVanishingEntriesAndKeepsBoundaries(t *testing.T) {
+	ctx := t.Context()
+	root := testgit.Init(t, "sha1")
+	testgit.Write(t, root, "decisions/ADR-001.md", "# ADR-001\n")
+	testgit.Write(t, root, "decisions/ADR-001.meta.json", "{}\n")
+	testgit.Run(t, root, "add", ".")
+	testgit.Run(t, root, "commit", "--quiet", "-m", "initial decisions")
+
+	repo, err := gitlocal.Open(ctx, testgit.Path(t), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	working, err := OpenWorktree(ctx, repo, "knowledge", ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer working.Close()
+
+	t.Run("tolerates concurrent ephemeral stage files disappearing during Walk", func(t *testing.T) {
+		decisionsDir := filepath.Join(root, "decisions")
+		stop := make(chan struct{})
+		var wg sync.WaitGroup
+		for worker := range 2 {
+			wg.Add(1)
+			go func(id int) {
+				defer wg.Done()
+				for seq := 0; ; seq++ {
+					select {
+					case <-stop:
+						return
+					default:
+					}
+					stage := filepath.Join(decisionsDir, fmt.Sprintf(".ket-stage-%02d-%06d", id, seq))
+					if err := os.WriteFile(stage, []byte("tmp"), 0o600); err == nil {
+						_ = os.Remove(stage)
+					}
+				}
+			}(worker)
+		}
+		defer func() {
+			close(stop)
+			wg.Wait()
+		}()
+
+		for range 200 {
+			seen := map[string]Kind{}
+			err := working.Walk(ctx, "decisions", func(entry Entry) error {
+				seen[entry.Path] = entry.Kind
+				return nil
+			})
+			if err != nil {
+				t.Fatalf("Walk failed under concurrent ephemeral files: %v", err)
+			}
+			if seen["decisions"] != Directory || seen["decisions/ADR-001.md"] != File || seen["decisions/ADR-001.meta.json"] != File {
+				t.Fatalf("Walk missed stable entries: %+v", seen)
+			}
+		}
+	})
+
+	t.Run("preserves dangling symlinks and path boundary errors", func(t *testing.T) {
+		outside := t.TempDir()
+		dangling := filepath.Join(root, "decisions/dangling-link")
+		if err := os.Symlink(filepath.Join(outside, "does-not-exist"), dangling); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Remove(dangling)
+
+		linkDir := filepath.Join(root, "linked-dir")
+		if err := os.Symlink(outside, linkDir); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Remove(linkDir)
+
+		seen := map[string]Kind{}
+		if err := working.Walk(ctx, "decisions", func(entry Entry) error {
+			seen[entry.Path] = entry.Kind
+			return nil
+		}); err != nil {
+			t.Fatalf("Walk with dangling symlink failed: %v", err)
+		}
+		if seen["decisions/dangling-link"] != Symlink {
+			t.Fatalf("dangling symlink kind = %q, want %q", seen["decisions/dangling-link"], Symlink)
+		}
+		if err := working.Walk(ctx, "linked-dir/sub", func(Entry) error { return nil }); !errors.Is(err, ErrBoundary) {
+			t.Fatalf("Walk across symlink dir = %v, want ErrBoundary", err)
+		}
+		if err := working.Walk(ctx, "missing-dir", func(Entry) error { return nil }); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("Walk missing root = %v, want fs.ErrNotExist", err)
+		}
+	})
 }
 
 func BenchmarkSnapshotWalk(b *testing.B) {

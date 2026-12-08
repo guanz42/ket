@@ -177,6 +177,12 @@ func (r *WorktreeReader) list(ctx context.Context, parent Entry) ([]Entry, error
 		}
 		entry, err := r.entry(dir, name, child)
 		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				// Best-effort worktree walk: ignore entries removed or renamed
+				// (such as concurrent atomicfs .ket-stage-* files) between
+				// Readdirnames and Fstatat/openAt.
+				continue
+			}
 			return nil, err
 		}
 		entries = append(entries, entry)

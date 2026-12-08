@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -127,6 +128,40 @@ func setupScaffoldProject(t *testing.T, multiRepo bool) string {
 `)
 	commit(t, root, "initial scaffold fixture")
 	return root
+}
+
+// startStageFileChurn simulates concurrent atomicfs staging files appearing and
+// vanishing in dir so sequential ID scanning exercises the Readdirnames/Fstatat window.
+func startStageFileChurn(t *testing.T, dir string) func() {
+	t.Helper()
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for worker := range 2 {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for seq := 0; ; seq++ {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				stage := filepath.Join(dir, fmt.Sprintf(".ket-stage-churn-%02d-%06d", id, seq))
+				if err := os.WriteFile(stage, []byte("stage"), 0o600); err == nil {
+					_ = os.Remove(stage)
+				}
+			}
+		}(worker)
+	}
+	var once sync.Once
+	finish := func() {
+		once.Do(func() {
+			close(stop)
+			wg.Wait()
+		})
+	}
+	t.Cleanup(finish)
+	return finish
 }
 
 func TestTaskInitTemplateReuseAndShortcutFlags(t *testing.T) {
@@ -323,20 +358,28 @@ func TestQuestionInitScaffoldingAndConcurrency(t *testing.T) {
 
 	t.Run("concurrent invocations allocate distinct question IDs", func(t *testing.T) {
 		root := setupScaffoldProject(t, false)
-		const n = 4
+		stopChurn := startStageFileChurn(t, filepath.Join(root, ".ket/questions"))
+
+		const n = 6
+		start := make(chan struct{})
 		var wg sync.WaitGroup
 		ids := make([]string, n)
 		errs := make([]int, n)
+		stdouts := make([]string, n)
+		stderrs := make([]string, n)
 		for i := range n {
 			wg.Add(1)
 			go func(idx int) {
 				defer wg.Done()
+				<-start
 				var out, errBuf bytes.Buffer
 				code := Run(context.Background(), []string{
 					"--root", root, "question", "init",
 					"--capability", "billing", "--title", "Concurrent", "--json",
 				}, strings.NewReader(""), &out, &errBuf)
 				errs[idx] = code
+				stdouts[idx] = out.String()
+				stderrs[idx] = errBuf.String()
 				if code == 0 {
 					var resp v2.Response
 					if err := json.Unmarshal(out.Bytes(), &resp); err == nil {
@@ -345,20 +388,49 @@ func TestQuestionInitScaffoldingAndConcurrency(t *testing.T) {
 				}
 			}(i)
 		}
+		close(start)
 		wg.Wait()
+		stopChurn()
+
 		for i, code := range errs {
 			if code != 0 {
-				t.Fatalf("worker %d exited with %d", i, code)
+				t.Fatalf("worker %d exited with %d\nstdout=%s\nstderr=%s", i, code, stdouts[i], stderrs[i])
 			}
 		}
 		slices.Sort(ids)
-		want := []string{"Q-002", "Q-003", "Q-004", "Q-005"}
+		want := []string{"Q-002", "Q-003", "Q-004", "Q-005", "Q-006", "Q-007"}
 		if !slices.Equal(ids, want) {
 			t.Fatalf("concurrent IDs = %v, want %v", ids, want)
 		}
 		val, _ := run(t, root, 0, "validate", "--json")
 		if val.Status != "completed" {
 			t.Fatalf("validate failed after concurrent question init: %+v", val.Diagnostics)
+		}
+	})
+
+	t.Run("rejects unsafe questions directory boundaries", func(t *testing.T) {
+		root := setupScaffoldProject(t, false)
+		qDir := filepath.Join(root, ".ket/questions")
+		if err := os.RemoveAll(qDir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(t.TempDir(), qDir); err != nil {
+			t.Fatal(err)
+		}
+		rLink, _ := run(t, root, 1, "question", "init", "--capability", "billing", "--title", "Unsafe symlink", "--json")
+		if !hasDiagnostic(rLink, "KET_PATH_UNSAFE") {
+			t.Fatalf("symlink dir: expected KET_PATH_UNSAFE, got %+v", rLink.Diagnostics)
+		}
+
+		if err := os.Remove(qDir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(qDir, []byte("not a directory\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		rFile, _ := run(t, root, 1, "question", "init", "--capability", "billing", "--title", "Unsafe file", "--json")
+		if !hasDiagnostic(rFile, "KET_PATH_UNSAFE") {
+			t.Fatalf("file dir: expected KET_PATH_UNSAFE, got %+v", rFile.Diagnostics)
 		}
 	})
 }
@@ -401,20 +473,28 @@ func TestADRInitScaffoldingAndConcurrency(t *testing.T) {
 
 	t.Run("concurrent invocations allocate distinct ADR IDs", func(t *testing.T) {
 		root := setupScaffoldProject(t, false)
-		const n = 4
+		stopChurn := startStageFileChurn(t, filepath.Join(root, ".ket/decisions"))
+
+		const n = 6
+		start := make(chan struct{})
 		var wg sync.WaitGroup
 		ids := make([]string, n)
 		errs := make([]int, n)
+		stdouts := make([]string, n)
+		stderrs := make([]string, n)
 		for i := range n {
 			wg.Add(1)
 			go func(idx int) {
 				defer wg.Done()
+				<-start
 				var out, errBuf bytes.Buffer
 				code := Run(context.Background(), []string{
 					"--root", root, "adr", "init",
 					"--title", "Concurrent ADR", "--capability", "billing", "--json",
 				}, strings.NewReader(""), &out, &errBuf)
 				errs[idx] = code
+				stdouts[idx] = out.String()
+				stderrs[idx] = errBuf.String()
 				if code == 0 {
 					var resp v2.Response
 					if err := json.Unmarshal(out.Bytes(), &resp); err == nil {
@@ -423,20 +503,49 @@ func TestADRInitScaffoldingAndConcurrency(t *testing.T) {
 				}
 			}(i)
 		}
+		close(start)
 		wg.Wait()
+		stopChurn()
+
 		for i, code := range errs {
 			if code != 0 {
-				t.Fatalf("worker %d exited with %d", i, code)
+				t.Fatalf("worker %d exited with %d\nstdout=%s\nstderr=%s", i, code, stdouts[i], stderrs[i])
 			}
 		}
 		slices.Sort(ids)
-		want := []string{"ADR-002", "ADR-003", "ADR-004", "ADR-005"}
+		want := []string{"ADR-002", "ADR-003", "ADR-004", "ADR-005", "ADR-006", "ADR-007"}
 		if !slices.Equal(ids, want) {
 			t.Fatalf("concurrent ADR IDs = %v, want %v", ids, want)
 		}
 		val, _ := run(t, root, 0, "validate", "--json")
 		if val.Status != "completed" {
 			t.Fatalf("validate failed after concurrent adr init: %+v", val.Diagnostics)
+		}
+	})
+
+	t.Run("rejects unsafe decisions directory boundaries", func(t *testing.T) {
+		root := setupScaffoldProject(t, false)
+		dDir := filepath.Join(root, ".ket/decisions")
+		if err := os.RemoveAll(dDir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(t.TempDir(), dDir); err != nil {
+			t.Fatal(err)
+		}
+		rLink, _ := run(t, root, 1, "adr", "init", "--title", "Unsafe symlink", "--capability", "billing", "--json")
+		if !hasDiagnostic(rLink, "KET_PATH_UNSAFE") {
+			t.Fatalf("symlink dir: expected KET_PATH_UNSAFE, got %+v", rLink.Diagnostics)
+		}
+
+		if err := os.Remove(dDir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dDir, []byte("not a directory\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		rFile, _ := run(t, root, 1, "adr", "init", "--title", "Unsafe file", "--capability", "billing", "--json")
+		if !hasDiagnostic(rFile, "KET_PATH_UNSAFE") {
+			t.Fatalf("file dir: expected KET_PATH_UNSAFE, got %+v", rFile.Diagnostics)
 		}
 	})
 

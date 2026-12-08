@@ -1,0 +1,25 @@
+{
+  "schema_version": 2,
+  "task_slug": "014-scaffold-id-scan-race",
+  "title": "修复脚手架并发编号扫描竞态",
+  "source_type": "self_driven",
+  "source": "阶段 2.1 工程验收复核（CHANGES_REQUIRED）",
+  "owner": "guanz42",
+  "status": "closed",
+  "stages": [],
+  "knowledge_base_sha": "a69d92dfc2e5331c7ea17b56c6852b83929b12c4",
+  "repositories": [
+    {
+      "id": "main"
+    }
+  ],
+  "related_capabilities": [
+    "snapshot-storage",
+    "protocol-config",
+    "knowledge-lifecycle"
+  ],
+  "closure": {
+    "disposition": "no_update_needed",
+    "summary": "修复 WorktreeReader.list 在并发工作树遍历中对已消失临时条目的处理，保留全部路径边界检查并补充 ADR 与 Q-ID 并发分配及边界回归测试；未变更既有协议、规则或 ADR 边界，无需更新长期知识文档。"
+  }
+}
