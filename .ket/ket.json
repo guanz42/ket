@@ -374,6 +374,16 @@
       ],
       "contracts": [],
       "reason": "Reference GitHub Actions protected PR workflow and review-token verifier"
+    },
+    {
+      "id": "github-workflows",
+      "repository": "main",
+      "glob": ".github/workflows/**",
+      "capabilities": [
+        "cross-repo-governance"
+      ],
+      "contracts": [],
+      "reason": "Repository CI and KET PR report GitHub Actions workflows"
     }
   ],
   "staleness": {
