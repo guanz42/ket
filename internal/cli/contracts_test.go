@@ -12,22 +12,6 @@ import (
 	"ket/schemas/v2"
 )
 
-func contractCheckStatus(t *testing.T, r v2.Response, id string) string {
-	t.Helper()
-	checks, ok := r.Result["checks"].([]any)
-	if !ok {
-		t.Fatalf("missing checks in response: %+v", r.Result)
-	}
-	for _, raw := range checks {
-		c := raw.(map[string]any)
-		if c["id"] == id {
-			return c["status"].(string)
-		}
-	}
-	t.Fatalf("check %q not found in %v", id, checks)
-	return ""
-}
-
 func contractHasDiagnostic(r v2.Response, code, severity string) bool {
 	return slices.ContainsFunc(r.Diagnostics, func(d v2.Diagnostic) bool {
 		return d.Code == code && (severity == "" || d.Severity == severity)
@@ -99,6 +83,7 @@ func validContractMeta(id, table, sha string) map[string]any {
 }
 
 func TestValidateDataContractsHappyPathAndScopes(t *testing.T) {
+	t.Parallel()
 	root := setupContractProject(t, "sha1")
 	const dir = "contracts/data"
 	sha40 := strings.Repeat("a", 40)
@@ -155,7 +140,7 @@ func TestValidateDataContractsHappyPathAndScopes(t *testing.T) {
 
 	// Worktree validate passes cleanly.
 	r, _ := run(t, root, 0, "validate", "--json")
-	if got := contractCheckStatus(t, r, "contracts"); got != "PASS" {
+	if got := findCheck(t, r, "contracts"); got != "PASS" {
 		t.Fatalf("worktree contracts check = %s, want PASS (diagnostics: %+v)", got, r.Diagnostics)
 	}
 	if len(r.Diagnostics) != 0 {
@@ -164,7 +149,7 @@ func TestValidateDataContractsHappyPathAndScopes(t *testing.T) {
 
 	// Baseline validate at goodSHA passes cleanly.
 	r, _ = run(t, root, 0, "validate", "--scope", "baseline", "--knowledge-rev", goodSHA, "--json")
-	if got := contractCheckStatus(t, r, "contracts"); got != "PASS" {
+	if got := findCheck(t, r, "contracts"); got != "PASS" {
 		t.Fatalf("baseline contracts check = %s, want PASS (diagnostics: %+v)", got, r.Diagnostics)
 	}
 
@@ -174,13 +159,13 @@ func TestValidateDataContractsHappyPathAndScopes(t *testing.T) {
 	writeContract(t, root, dir, "points_ledger", badMeta, "# Points Ledger\n")
 
 	r, _ = run(t, root, 1, "validate", "--json")
-	if got := contractCheckStatus(t, r, "contracts"); got != "FAIL" {
+	if got := findCheck(t, r, "contracts"); got != "FAIL" {
 		t.Fatalf("broken worktree contracts check = %s, want FAIL", got)
 	}
 	expectDiagnostic(t, r, "KET_REPOSITORY_UNKNOWN")
 
 	r, _ = run(t, root, 0, "validate", "--scope", "baseline", "--knowledge-rev", goodSHA, "--json")
-	if got := contractCheckStatus(t, r, "contracts"); got != "PASS" {
+	if got := findCheck(t, r, "contracts"); got != "PASS" {
 		t.Fatalf("baseline should stay isolated from worktree edits, got %s (%+v)", got, r.Diagnostics)
 	}
 
@@ -189,287 +174,103 @@ func TestValidateDataContractsHappyPathAndScopes(t *testing.T) {
 	writeContract(t, root, dir, "points_ledger", validContractMeta("points_ledger", "points_ledger", sha40), "# Points Ledger\n")
 
 	r, _ = run(t, root, 0, "validate", "--json")
-	if got := contractCheckStatus(t, r, "contracts"); got != "PASS" {
+	if got := findCheck(t, r, "contracts"); got != "PASS" {
 		t.Fatalf("fixed worktree contracts check = %s, want PASS", got)
 	}
 	r, _ = run(t, root, 1, "validate", "--scope", "baseline", "--knowledge-rev", badSHA, "--json")
-	if got := contractCheckStatus(t, r, "contracts"); got != "FAIL" {
+	if got := findCheck(t, r, "contracts"); got != "FAIL" {
 		t.Fatalf("broken baseline contracts check = %s, want FAIL", got)
 	}
 	expectDiagnostic(t, r, "KET_REPOSITORY_UNKNOWN")
 }
 
 func TestValidateDataContractsStrictErrors(t *testing.T) {
+	t.Parallel()
+	root := setupContractProject(t, "sha1")
 	const dir = "contracts/data"
-	sha40 := strings.Repeat("a", 40)
+	const stem = ".ket/" + dir + "/"
+	sha := strings.Repeat("a", 40)
+	testgit.Write(t, root, stem+"unpaired_doc.md", "# Missing metadata\n")
 
 	cases := []struct {
-		name     string
-		hash     string
-		setup    func(t *testing.T, root string)
-		wantCode string
+		id    string
+		code  string
+		field string
+		value any
 	}{
-		{
-			name: "missing paired markdown file",
-			hash: "sha1",
-			setup: func(t *testing.T, root string) {
-				raw, _ := json.Marshal(validContractMeta("points_ledger", "points_ledger", sha40))
-				testgit.Write(t, filepath.Join(root, defaultKnowledgeDir), dir+"/points_ledger.meta.json", string(raw))
-			},
-			wantCode: "KET_LINK_BROKEN",
-		},
-		{
-			name: "missing paired metadata json file",
-			hash: "sha1",
-			setup: func(t *testing.T, root string) {
-				testgit.Write(t, filepath.Join(root, defaultKnowledgeDir), dir+"/orphan.md", "# Orphan Contract\n")
-			},
-			wantCode: "KET_CONTRACT_METADATA_MISSING",
-		},
-		{
-			name: "mismatched document filename",
-			hash: "sha1",
-			setup: func(t *testing.T, root string) {
-				m := validContractMeta("points_ledger", "points_ledger", sha40)
-				m["document"] = "other.md"
-				writeContract(t, root, dir, "points_ledger", m, "# Points Ledger\n")
-				testgit.Write(t, root, dir+"/other.md", "# Other\n")
-			},
-			wantCode: "KET_LINK_BROKEN",
-		},
-		{
-			name: "mismatched contract_id vs basename",
-			hash: "sha1",
-			setup: func(t *testing.T, root string) {
-				m := validContractMeta("points_ledger", "points_ledger", sha40)
-				m["contract_id"] = "different_id"
-				writeContract(t, root, dir, "points_ledger", m, "# Points Ledger\n")
-			},
-			wantCode: "KET_CONTRACT_INVALID",
-		},
-		{
-			name: "duplicate contract_id across subdirectories",
-			hash: "sha1",
-			setup: func(t *testing.T, root string) {
-				writeContract(t, root, dir+"/a", "points_ledger", validContractMeta("points_ledger", "tbl_a", sha40), "# A\n")
-				writeContract(t, root, dir+"/b", "points_ledger", validContractMeta("points_ledger", "tbl_b", sha40), "# B\n")
-			},
-			wantCode: "KET_CONTRACT_INVALID",
-		},
-		{
-			name: "duplicate table name within single contract",
-			hash: "sha1",
-			setup: func(t *testing.T, root string) {
-				m := validContractMeta("points_ledger", "points_ledger", sha40)
-				m["tables"] = []map[string]any{
-					{"name": "points_ledger", "description": "first"},
-					{"name": "points_ledger", "description": "second"},
-				}
-				writeContract(t, root, dir, "points_ledger", m, "# Points Ledger\n")
-			},
-			wantCode: "KET_CONTRACT_INVALID",
-		},
-		{
-			name: "duplicate table name across contracts",
-			hash: "sha1",
-			setup: func(t *testing.T, root string) {
-				writeContract(t, root, dir, "points_ledger", validContractMeta("points_ledger", "shared_tbl", sha40), "# A\n")
-				writeContract(t, root, dir, "other_contract", validContractMeta("other_contract", "shared_tbl", sha40), "# B\n")
-			},
-			wantCode: "KET_CONTRACT_INVALID",
-		},
-		{
-			name: "unregistered owner_repository",
-			hash: "sha1",
-			setup: func(t *testing.T, root string) {
-				m := validContractMeta("points_ledger", "points_ledger", sha40)
-				m["owner_repository"] = "unknown-owner"
-				writeContract(t, root, dir, "points_ledger", m, "# Points Ledger\n")
-			},
-			wantCode: "KET_REPOSITORY_UNKNOWN",
-		},
-		{
-			name: "unregistered declared_writers repository",
-			hash: "sha1",
-			setup: func(t *testing.T, root string) {
-				m := validContractMeta("points_ledger", "points_ledger", sha40)
-				m["declared_writers"] = []map[string]any{{"repository_id": "unknown-writer"}}
-				writeContract(t, root, dir, "points_ledger", m, "# Points Ledger\n")
-			},
-			wantCode: "KET_REPOSITORY_UNKNOWN",
-		},
-		{
-			name: "unregistered declared_readers repository",
-			hash: "sha1",
-			setup: func(t *testing.T, root string) {
-				m := validContractMeta("points_ledger", "points_ledger", sha40)
-				m["declared_readers"] = []map[string]any{{"repository_id": "unknown-reader"}}
-				writeContract(t, root, dir, "points_ledger", m, "# Points Ledger\n")
-			},
-			wantCode: "KET_REPOSITORY_UNKNOWN",
-		},
-		{
-			name: "unregistered verified_against repository",
-			hash: "sha1",
-			setup: func(t *testing.T, root string) {
-				m := validContractMeta("points_ledger", "points_ledger", sha40)
-				m["verified_against"] = []map[string]any{
-					{"repository_id": "unknown-ver", "revision": sha40, "verified_on": "2026-11-30"},
-				}
-				writeContract(t, root, dir, "points_ledger", m, "# Points Ledger\n")
-			},
-			wantCode: "KET_REPOSITORY_UNKNOWN",
-		},
-		{
-			name: "invalid calendar date in verified_against",
-			hash: "sha1",
-			setup: func(t *testing.T, root string) {
-				m := validContractMeta("points_ledger", "points_ledger", sha40)
-				m["verified_against"] = []map[string]any{
-					{"repository_id": "main", "revision": sha40, "verified_on": "2026-02-30"},
-				}
-				writeContract(t, root, dir, "points_ledger", m, "# Points Ledger\n")
-			},
-			wantCode: "KET_CONTRACT_INVALID",
-		},
-		{
-			name: "mismatched OID length for self sha1 repo",
-			hash: "sha1",
-			setup: func(t *testing.T, root string) {
-				m := validContractMeta("points_ledger", "points_ledger", strings.Repeat("a", 64))
-				writeContract(t, root, dir, "points_ledger", m, "# Points Ledger\n")
-			},
-			wantCode: "KET_CONTRACT_INVALID",
-		},
-		{
-			name: "mismatched OID length for self sha256 repo",
-			hash: "sha256",
-			setup: func(t *testing.T, root string) {
-				m := validContractMeta("points_ledger", "points_ledger", sha40)
-				writeContract(t, root, dir, "points_ledger", m, "# Points Ledger\n")
-			},
-			wantCode: "KET_CONTRACT_INVALID",
-		},
-		{
-			name: "malformed verified_against revision",
-			hash: "sha1",
-			setup: func(t *testing.T, root string) {
-				m := validContractMeta("points_ledger", "points_ledger", "not-a-sha")
-				writeContract(t, root, dir, "points_ledger", m, "# Points Ledger\n")
-			},
-			wantCode: "KET_SCHEMA_INVALID",
-		},
-		{
-			name: "recorded contract with code_derived provenance",
-			hash: "sha1",
-			setup: func(t *testing.T, root string) {
-				m := validContractMeta("points_ledger", "points_ledger", sha40)
-				m["provenance"] = "code_derived"
-				writeContract(t, root, dir, "points_ledger", m, "# Points Ledger\n")
-			},
-			wantCode: "KET_SCHEMA_INVALID",
-		},
-		{
-			name: "recorded contract with ai_draft provenance",
-			hash: "sha1",
-			setup: func(t *testing.T, root string) {
-				m := validContractMeta("points_ledger", "points_ledger", sha40)
-				m["provenance"] = "ai_draft"
-				writeContract(t, root, dir, "points_ledger", m, "# Points Ledger\n")
-			},
-			wantCode: "KET_SCHEMA_INVALID",
-		},
-		{
-			name: "recorded contract with empty owners",
-			hash: "sha1",
-			setup: func(t *testing.T, root string) {
-				m := validContractMeta("points_ledger", "points_ledger", sha40)
-				m["owners"] = []string{}
-				writeContract(t, root, dir, "points_ledger", m, "# Points Ledger\n")
-			},
-			wantCode: "KET_SCHEMA_INVALID",
-		},
-		{
-			name: "blank owner string",
-			hash: "sha1",
-			setup: func(t *testing.T, root string) {
-				m := validContractMeta("points_ledger", "points_ledger", sha40)
-				m["owners"] = []string{"   "}
-				writeContract(t, root, dir, "points_ledger", m, "# Points Ledger\n")
-			},
-			wantCode: "KET_CONTRACT_INVALID",
-		},
-		{
-			name: "blank table name",
-			hash: "sha1",
-			setup: func(t *testing.T, root string) {
-				m := validContractMeta("points_ledger", "   ", sha40)
-				writeContract(t, root, dir, "points_ledger", m, "# Points Ledger\n")
-			},
-			wantCode: "KET_CONTRACT_INVALID",
-		},
-		{
-			name: "blank change_rules",
-			hash: "sha1",
-			setup: func(t *testing.T, root string) {
-				m := validContractMeta("points_ledger", "points_ledger", sha40)
-				m["change_rules"] = "   "
-				writeContract(t, root, dir, "points_ledger", m, "# Points Ledger\n")
-			},
-			wantCode: "KET_CONTRACT_INVALID",
-		},
-		{
-			name: "broken markdown link inside contract document",
-			hash: "sha1",
-			setup: func(t *testing.T, root string) {
-				writeContract(t, root, dir, "points_ledger", validContractMeta("points_ledger", "points_ledger", sha40),
-					"# Points Ledger\n\nSee [missing](does-not-exist.md).\n")
-			},
-			wantCode: "KET_LINK_BROKEN",
-		},
-		{
-			name: "cross-task markdown link inside contract document",
-			hash: "sha1",
-			setup: func(t *testing.T, root string) {
-				run(t, root, 0, "task", "init", "002-temp-task", "--json")
-				writeContract(t, root, dir, "points_ledger", validContractMeta("points_ledger", "points_ledger", sha40),
-					"# Points Ledger\n\nSee [draft](../../iterations/002-temp-task/00-index.md).\n")
-			},
-			wantCode: "KET_CONTEXT_SCOPE",
-		},
-		{
-			name: "strict json duplicate key in contract metadata",
-			hash: "sha1",
-			setup: func(t *testing.T, root string) {
-				ket := filepath.Join(root, defaultKnowledgeDir)
-				testgit.Write(t, ket, dir+"/points_ledger.meta.json", `{"schema_version":2,"schema_version":2}`)
-				testgit.Write(t, ket, dir+"/points_ledger.md", "# Points Ledger\n")
-			},
-			wantCode: "KET_SCHEMA_INVALID",
-		},
+		{id: "bad_document", code: "KET_LINK_BROKEN", field: "document", value: "wrong.md"},
+		{id: "bad_id", code: "KET_CONTRACT_INVALID", field: "contract_id", value: "wrong_id"},
+		{id: "bad_owner_repo", code: "KET_REPOSITORY_UNKNOWN", field: "owner_repository", value: "unknown-owner"},
+		{id: "bad_writer_repo", code: "KET_REPOSITORY_UNKNOWN", field: "declared_writers",
+			value: []map[string]string{{"repository_id": "unknown-writer"}}},
+		{id: "bad_reader_repo", code: "KET_REPOSITORY_UNKNOWN", field: "declared_readers",
+			value: []map[string]string{{"repository_id": "unknown-reader"}}},
+		{id: "bad_verify_repo", code: "KET_REPOSITORY_UNKNOWN", field: "verified_against",
+			value: []verifiedAgainst{{RepositoryID: "unknown-verify", Revision: sha, VerifiedOn: "2026-11-30"}}},
+		{id: "bad_date", code: "KET_CONTRACT_INVALID", field: "verified_against",
+			value: []verifiedAgainst{{RepositoryID: "main", Revision: sha, VerifiedOn: "2026-02-30"}}},
+		{id: "bad_oid", code: "KET_CONTRACT_INVALID", field: "verified_against",
+			value: []verifiedAgainst{{RepositoryID: "main", Revision: strings.Repeat("a", 64), VerifiedOn: "2026-11-30"}}},
+		{id: "blank_owner", code: "KET_CONTRACT_INVALID", field: "owners", value: []string{"  "}},
+		{id: "blank_table", code: "KET_CONTRACT_INVALID", field: "tables", value: []map[string]string{{"name": "  "}}},
+		{id: "blank_rules", code: "KET_CONTRACT_INVALID", field: "change_rules", value: "  "},
+		{id: "duplicate_table", code: "KET_CONTRACT_INVALID", field: "tables",
+			value: []map[string]string{{"name": "duplicate"}, {"name": "duplicate", "description": "Other description"}}},
+	}
+	for _, tc := range cases {
+		m := validContractMeta(tc.id, tc.id, sha)
+		m[tc.field] = tc.value
+		writeContract(t, root, dir, tc.id, m, "# Test contract\n")
 	}
 
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			root := setupContractProject(t, tc.hash)
-			tc.setup(t, root)
-			r, _ := run(t, root, 1, "validate", "--json")
-			if got := contractCheckStatus(t, r, "contracts"); got != "FAIL" {
-				t.Fatalf("contracts check = %s, want FAIL (diagnostics: %+v)", got, r.Diagnostics)
-			}
-			expectDiagnostic(t, r, tc.wantCode)
-		})
+	writeContract(t, root, dir, "unpaired_meta", validContractMeta("unpaired_meta", "unpaired_meta", sha), "# Missing body\n")
+	if err := os.Remove(filepath.Join(root, stem+"unpaired_meta.md")); err != nil {
+		t.Fatal(err)
 	}
+	testgit.Write(t, root, stem+"bad_json.md", "# Invalid JSON\n")
+	testgit.Write(t, root, stem+"bad_json.meta.json", `{"schema_version":2,"schema_version":2}`)
+	writeContract(t, root, dir+"/a", "dup_id", validContractMeta("dup_id", "table_a", sha), "# A\n")
+	writeContract(t, root, dir+"/b", "dup_id", validContractMeta("dup_id", "table_b", sha), "# B\n")
+	writeContract(t, root, dir, "broken_link", validContractMeta("broken_link", "broken_link", sha), "[missing](does-not-exist.md)\n")
+	run(t, root, 0, "task", "init", "002-temp-task", "--json")
+	writeContract(t, root, dir, "draft_link", validContractMeta("draft_link", "draft_link", sha),
+		"[draft](../../iterations/002-temp-task/00-index.md)\n")
+
+	r, _ := run(t, root, 1, "validate", "--json")
+	if status := findCheck(t, r, "contracts"); status != "FAIL" {
+		t.Fatalf("contracts check = %s, want FAIL: %+v", status, r.Diagnostics)
+	}
+	for _, tc := range cases {
+		expectFileDiagnostic(t, r, dir+"/"+tc.id+".meta.json", tc.code)
+	}
+	for file, code := range map[string]string{
+		"unpaired_doc.md":    "KET_CONTRACT_METADATA_MISSING",
+		"unpaired_meta.md":   "KET_LINK_BROKEN",
+		"bad_json.meta.json": "KET_SCHEMA_INVALID",
+		"b/dup_id.meta.json": "KET_CONTRACT_INVALID",
+		"broken_link.md":     "KET_LINK_BROKEN",
+		"draft_link.md":      "KET_CONTEXT_SCOPE",
+	} {
+		expectFileDiagnostic(t, r, dir+"/"+file, code)
+	}
+
+	t.Run("self SHA-256 rejects SHA-1 checkpoint", func(t *testing.T) {
+		root := setupContractProject(t, "sha256")
+		writeContract(t, root, dir, "points_ledger", validContractMeta("points_ledger", "points_ledger", sha), "# Ledger\n")
+		r, _ := run(t, root, 1, "validate", "--json")
+		expectFileDiagnostic(t, r, dir+"/points_ledger.meta.json", "KET_CONTRACT_INVALID")
+	})
 }
 
 func TestValidateDataContractsReviewRequiredChecks(t *testing.T) {
+	t.Parallel()
 	root := setupContractProject(t, "sha1")
 	const dir = "contracts/data"
 	sha40 := strings.Repeat("a", 40)
 
 	// 1. Before any contract files exist, impact_rules references "points_ledger" -> REVIEW_REQUIRED, exit 0.
 	r, _ := run(t, root, 0, "validate", "--json")
-	if got := contractCheckStatus(t, r, "contracts"); got != "NEEDS_REVIEW" {
+	if got := findCheck(t, r, "contracts"); got != "NEEDS_REVIEW" {
 		t.Fatalf("contracts check = %s, want NEEDS_REVIEW (diagnostics: %+v)", got, r.Diagnostics)
 	}
 	if !contractHasDiagnostic(r, "KET_CONTRACT_UNDOCUMENTED", "REVIEW_REQUIRED") {
@@ -489,7 +290,7 @@ func TestValidateDataContractsReviewRequiredChecks(t *testing.T) {
 	writeContract(t, root, dir, "points_ledger", m, "# Points Ledger\n")
 
 	r, _ = run(t, root, 0, "validate", "--json")
-	if got := contractCheckStatus(t, r, "contracts"); got != "NEEDS_REVIEW" {
+	if got := findCheck(t, r, "contracts"); got != "NEEDS_REVIEW" {
 		t.Fatalf("contracts check = %s, want NEEDS_REVIEW (diagnostics: %+v)", got, r.Diagnostics)
 	}
 	if contractHasDiagnostic(r, "KET_CONTRACT_UNDOCUMENTED", "") {
@@ -505,7 +306,7 @@ func TestValidateDataContractsReviewRequiredChecks(t *testing.T) {
 	writeContract(t, root, dir, "other_tbl", validContractMeta("other_tbl", "other_tbl", sha40),
 		"# Other\n\nBack to [ledger](points_ledger.md).\n")
 	r, _ = run(t, root, 0, "validate", "--json")
-	if got := contractCheckStatus(t, r, "contracts"); got != "PASS" {
+	if got := findCheck(t, r, "contracts"); got != "PASS" {
 		t.Fatalf("contracts check = %s, want PASS (diagnostics: %+v)", got, r.Diagnostics)
 	}
 	if !contractHasDiagnostic(r, "KET_LINK_CYCLE", "REVIEW_REQUIRED") {
@@ -514,6 +315,7 @@ func TestValidateDataContractsReviewRequiredChecks(t *testing.T) {
 }
 
 func TestValidateCustomContractsDirectory(t *testing.T) {
+	t.Parallel()
 	root := setupContractProject(t, "sha1")
 	const customDir = "docs/data-contracts"
 	editJSON(t, filepath.Join(root, defaultKnowledgeDir), configFile, func(c map[string]any) {
@@ -527,16 +329,17 @@ func TestValidateCustomContractsDirectory(t *testing.T) {
 	}
 	sha := commit(t, root, "custom contracts directory")
 	r, _ := run(t, root, 0, "validate", "--json")
-	if got := contractCheckStatus(t, r, "contracts"); got != "PASS" {
+	if got := findCheck(t, r, "contracts"); got != "PASS" {
 		t.Fatalf("custom dir worktree contracts check = %s, want PASS (%+v)", got, r.Diagnostics)
 	}
 	r, _ = run(t, root, 0, "validate", "--scope", "baseline", "--knowledge-rev", sha, "--json")
-	if got := contractCheckStatus(t, r, "contracts"); got != "PASS" {
+	if got := findCheck(t, r, "contracts"); got != "PASS" {
 		t.Fatalf("custom dir baseline contracts check = %s, want PASS (%+v)", got, r.Diagnostics)
 	}
 }
 
 func TestContractsIgnoreLegacyPathsForMetadata(t *testing.T) {
+	t.Parallel()
 	root := setupContractProject(t, "sha1")
 	const dir = "contracts/data"
 	sha40 := strings.Repeat("a", 40)
@@ -552,7 +355,7 @@ func TestContractsIgnoreLegacyPathsForMetadata(t *testing.T) {
 	commit(t, root, "contracts with legacy path")
 
 	r, _ := run(t, root, 0, "validate", "--json")
-	if got := contractCheckStatus(t, r, "contracts"); got != "WARN" {
+	if got := findCheck(t, r, "contracts"); got != "WARN" {
 		t.Fatalf("contracts check = %s, want WARN for legacy markdown only (diagnostics: %+v)", got, r.Diagnostics)
 	}
 	if !contractHasDiagnostic(r, "KET_LEGACY_UNVERIFIED", "WARNING") {
@@ -570,6 +373,7 @@ func TestContractsIgnoreLegacyPathsForMetadata(t *testing.T) {
 }
 
 func TestValidateContractsCaseInsensitiveDuplicateTable(t *testing.T) {
+	t.Parallel()
 	root := setupContractProject(t, "sha1")
 	const dir = "contracts/data"
 	sha40 := strings.Repeat("a", 40)

@@ -11,6 +11,7 @@ import (
 )
 
 func TestImpactWorktreeDefaultBaseAndHumanOutput(t *testing.T) {
+	t.Parallel()
 	root := setupScaffoldProject(t, false)
 	addImpactRule(t, root, "main", "src/**")
 	headSHA := commit(t, root, "add impact rule")
@@ -54,6 +55,7 @@ func TestImpactWorktreeDefaultBaseAndHumanOutput(t *testing.T) {
 }
 
 func TestValidateWorktreeDefaultAsOfAndHumanOutput(t *testing.T) {
+	t.Parallel()
 	root := setupScaffoldProject(t, false)
 	ket := filepath.Join(root, defaultKnowledgeDir)
 	// Make Q-001 overdue in worktree and commit.
@@ -102,6 +104,7 @@ func TestValidateWorktreeDefaultAsOfAndHumanOutput(t *testing.T) {
 }
 
 func TestStaleHumanReadableGroupingOutput(t *testing.T) {
+	t.Parallel()
 	root := setupScaffoldProject(t, false)
 	ket := filepath.Join(root, defaultKnowledgeDir)
 	cfgPath := filepath.Join(ket, "ket.json")

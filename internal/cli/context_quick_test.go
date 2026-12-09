@@ -10,6 +10,7 @@ import (
 )
 
 func TestQuickContextFilesUsePinnedKnowledgeAndIsolateTasks(t *testing.T) {
+	t.Parallel()
 	root := setupQuickContextRepo(t)
 	testgit.Write(t, root, ".ket/contracts/data/renewals.md", "# Renewals contract\n")
 	testgit.Write(t, root, ".ket/contracts/data/renewals.meta.json", `{
@@ -108,8 +109,9 @@ func TestQuickContextFilesUsePinnedKnowledgeAndIsolateTasks(t *testing.T) {
 }
 
 func TestQuickContextWorktreeAndLimitedDiscovery(t *testing.T) {
+	t.Parallel()
 	root := setupQuickContextRepo(t)
-	temporaryConfig(t, t.TempDir())
+
 	testgit.Write(t, root, "src/renew.go", "original")
 	testgit.Write(t, root, ".gitignore", "ignored.go\n")
 	commit(t, root, "clean quick context baseline")
@@ -162,8 +164,9 @@ func TestQuickContextWorktreeAndLimitedDiscovery(t *testing.T) {
 }
 
 func TestQuickContextMultiRepoSelectionAndOverrides(t *testing.T) {
+	t.Parallel()
 	root := setupV2ContextRepo(t)
-	temporaryConfig(t, t.TempDir())
+
 	testgit.Write(t, root, ".ket/references/subscription/index.md", "# Subscription navigation\n")
 	commit(t, root, "multi-repo baseline")
 	code := testgit.Init(t, "sha1")
@@ -191,6 +194,7 @@ func TestQuickContextMultiRepoSelectionAndOverrides(t *testing.T) {
 }
 
 func TestQuickContextInputValidation(t *testing.T) {
+	t.Parallel()
 	root := testgit.Init(t, "sha1")
 	for _, flags := range [][]string{
 		{},

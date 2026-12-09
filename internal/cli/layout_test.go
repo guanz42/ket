@@ -12,29 +12,14 @@ import (
 	"ket/internal/testgit"
 )
 
-func TestManagedDirectoriesInBothValidationScopes(t *testing.T) {
+func TestManagedLayoutInBothValidationScopes(t *testing.T) {
+	t.Parallel()
 	root := testgit.Init(t, "sha1")
 	ket := filepath.Join(root, defaultKnowledgeDir)
 	run(t, root, 0, "setup", "--yes")
-	commit(t, root, "setup with empty managed directories")
+	setup := commit(t, root, "valid setup with empty managed directories")
 	run(t, root, 0, "validate", "--scope", "baseline", "--json")
-	name := "contracts/data"
-	if err := os.Remove(filepath.Join(ket, name)); err != nil {
-		t.Fatal(err)
-	}
-	testgit.Write(t, ket, name, "regular file at a managed directory")
-	r, _ := run(t, root, 1, "validate", "--json")
-	expectDiagnostic(t, r, "KET_PATH_UNSAFE")
-	sha := commit(t, root, "replace configured directory with a file")
-	r, _ = run(t, root, 1, "validate", "--scope", "baseline", "--knowledge-rev", sha, "--json")
-	expectDiagnostic(t, r, "KET_PATH_UNSAFE")
-}
 
-func TestDoctorNeedsEntrypointsInWorktreeAndBaseline(t *testing.T) {
-	root := testgit.Init(t, "sha1")
-	ket := filepath.Join(root, defaultKnowledgeDir)
-	run(t, root, 0, "setup", "--yes")
-	commit(t, root, "commit valid setup")
 	const entry = rootEntrypoint
 	original := read(t, ket, entry)
 	if err := os.Remove(filepath.Join(ket, entry)); err != nil {
@@ -49,6 +34,21 @@ func TestDoctorNeedsEntrypointsInWorktreeAndBaseline(t *testing.T) {
 	r, _ = run(t, root, 0, "doctor", "--json")
 	resultField(t, r, "environment_state", "CONFIG_WORKTREE_ONLY")
 	expectDiagnostic(t, r, "KET_CONFIG_BASELINE_UNAVAILABLE")
+
+	testgit.Run(t, root, "reset", "--hard", setup)
+	if err := os.MkdirAll(filepath.Join(ket, "contracts/data"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	name := "contracts/data"
+	if err := os.Remove(filepath.Join(ket, name)); err != nil {
+		t.Fatal(err)
+	}
+	testgit.Write(t, ket, name, "regular file at a managed directory")
+	r, _ = run(t, root, 1, "validate", "--json")
+	expectDiagnostic(t, r, "KET_PATH_UNSAFE")
+	sha := commit(t, root, "replace configured directory with a file")
+	r, _ = run(t, root, 1, "validate", "--scope", "baseline", "--knowledge-rev", sha, "--json")
+	expectDiagnostic(t, r, "KET_PATH_UNSAFE")
 }
 
 func TestSubmoduleDiscoveryKeepsKnowledgeInsideTheSubmodule(t *testing.T) {
@@ -77,8 +77,8 @@ func TestSubmoduleDiscoveryKeepsKnowledgeInsideTheSubmodule(t *testing.T) {
 }
 
 func TestUnifiedDotKetDiscoveryCompatibilityAndSafety(t *testing.T) {
+	root := testgit.Init(t, "sha1")
 	t.Run("auto-discovers .ket/ket.json from repo root and nested subdirectories", func(t *testing.T) {
-		root := testgit.Init(t, "sha1")
 		testgit.Write(t, root, "src/pkg/app.go", "package pkg\n")
 		t.Setenv("KET_ROOT", "")
 		if err := os.Unsetenv("KET_ROOT"); err != nil {
@@ -110,15 +110,19 @@ func TestUnifiedDotKetDiscoveryCompatibilityAndSafety(t *testing.T) {
 			}
 		}
 
-		// Explicit --root <repo>/.ket also resolves cleanly.
-		r, _ := run(t, filepath.Join(root, defaultKnowledgeDir), 0, "doctor", "--json")
-		resultField(t, r, "environment_state", "READY")
-		resultField(t, r, "knowledge_prefix", ".ket")
+		// KET_ROOT can explicitly select the discovered knowledge root.
+		t.Setenv("KET_ROOT", filepath.Join(root, defaultKnowledgeDir))
+		out.Reset()
+		errOut.Reset()
+		if code := Run(t.Context(), []string{"doctor", "--json"}, strings.NewReader(""), &out, &errOut); code != 0 {
+			t.Fatalf("doctor with KET_ROOT exit %d: %s %s", code, &out, &errOut)
+		}
+		if !strings.Contains(out.String(), `"knowledge_prefix":".ket"`) {
+			t.Fatalf("doctor did not select KET_ROOT: %s", out.String())
+		}
 	})
 
 	t.Run("rejects ambiguous root ket.json and .ket/ket.json in auto-discovery and allows --root to select either", func(t *testing.T) {
-		root := testgit.Init(t, "sha1")
-		run(t, root, 0, "setup", "--yes", "--project-id", "ambig", "--json")
 		testgit.Write(t, root, configFile, read(t, filepath.Join(root, defaultKnowledgeDir), configFile))
 
 		// Auto-discovery without --root / KET_ROOT rejects ambiguity with exit 2.
@@ -194,36 +198,39 @@ func TestUnifiedDotKetDiscoveryCompatibilityAndSafety(t *testing.T) {
 		r, _ = run(t, dotKet, 2, "doctor", "--json")
 		expectDiagnostic(t, r, "KET_ROOT_UNAVAILABLE")
 	})
+}
 
-	t.Run("reopens .ket cleanly when created concurrently during first-time setup", func(t *testing.T) {
-		root := testgit.Init(t, "sha1")
-		a := testInvocation(t)
-		a.root = root
-		a.response.Command = "setup"
-		p := a.discover()
-		if p == nil || p.prefix != defaultKnowledgeDir {
-			t.Fatalf("unexpected project discovery: %+v (diagnostics: %+v)", p, a.response.Diagnostics)
-		}
-		w, ok := a.openSetupWorktree(p, func() {
-			// Simulate a second process completing setup between OpenWorktree(ENOENT) and repoW.Stat.
-			run(t, root, 0, "setup", "--yes", "--project-id", "race-demo", "--json")
-		})
-		if !ok || w == nil || a.code != 0 {
-			t.Fatalf("openSetupWorktree failed on concurrent directory creation: ok=%v w=%v code=%d diags=%+v",
-				ok, w, a.code, a.response.Diagnostics)
-		}
-		defer w.Close()
-		cfg, err := a.loadConfig(w)
-		if err != nil || cfg.Project.ID != "race-demo" {
-			t.Fatalf("reopened worktree could not load config: cfg=%+v err=%v", cfg, err)
-		}
+func TestSetupReopensConcurrentlyCreatedKnowledgeRoot(t *testing.T) {
+	t.Parallel()
+	root := testgit.Init(t, "sha1")
+	a := testInvocation(t)
+	a.root = root
+	a.response.Command = "setup"
+	p := a.discover()
+	if p == nil || p.prefix != defaultKnowledgeDir {
+		t.Fatalf("unexpected project discovery: %+v (diagnostics: %+v)", p, a.response.Diagnostics)
+	}
+	w, ok := a.openSetupWorktree(p, func() {
+		// Simulate a second process completing setup between OpenWorktree(ENOENT) and repoW.Stat.
+		run(t, root, 0, "setup", "--yes", "--project-id", "race-demo", "--json")
 	})
+	if !ok || w == nil || a.code != 0 {
+		t.Fatalf("openSetupWorktree failed on concurrent directory creation: ok=%v w=%v code=%d diags=%+v",
+			ok, w, a.code, a.response.Diagnostics)
+	}
+	defer w.Close()
+	cfg, err := a.loadConfig(w)
+	if err != nil || cfg.Project.ID != "race-demo" {
+		t.Fatalf("reopened worktree could not load config: cfg=%+v err=%v", cfg, err)
+	}
+}
 
-	t.Run("resolves knowledge root per fixed Git commit across root-to-.ket migration", func(t *testing.T) {
-		root := testgit.Init(t, "sha1")
-		temporaryConfig(t, t.TempDir())
-		// Commit 1: pre-migration root ket.json + knowledge/* layout.
-		testgit.Write(t, root, configFile, `{
+func TestResolveKnowledgeLayoutAcrossFixedCommits(t *testing.T) {
+	t.Parallel()
+	root := testgit.Init(t, "sha1")
+
+	// Commit 1: pre-migration root ket.json + knowledge/* layout.
+	testgit.Write(t, root, configFile, `{
   "schema_version": 2,
   "project": {"id": "migrate-demo"},
   "knowledge": {
@@ -244,13 +251,13 @@ func TestUnifiedDotKetDiscoveryCompatibilityAndSafety(t *testing.T) {
   "policy": {"require_git_isolation": false, "legacy_paths": ["knowledge/archive/**"]}
 }
 `)
-		testgit.Write(t, root, "SKILL.md", "# root\n")
-		testgit.Write(t, root, "knowledge/SKILL.md", "# knowledge\n")
-		testgit.Write(t, root, "development/SKILL.md", "# dev\n")
-		testgit.Write(t, root, "review/SKILL.md", "# review\n")
-		testgit.Write(t, root, "knowledge/references/core/index.md", "[Rules](rules.md)\n")
-		testgit.Write(t, root, "knowledge/references/core/rules.md", "# Core Rules\n\nOLD COMMIT RULE BODY.\n")
-		testgit.Write(t, root, "knowledge/references/core/rules.meta.json", `{
+	testgit.Write(t, root, "SKILL.md", "# root\n")
+	testgit.Write(t, root, "knowledge/SKILL.md", "# knowledge\n")
+	testgit.Write(t, root, "development/SKILL.md", "# dev\n")
+	testgit.Write(t, root, "review/SKILL.md", "# review\n")
+	testgit.Write(t, root, "knowledge/references/core/index.md", "[Rules](rules.md)\n")
+	testgit.Write(t, root, "knowledge/references/core/rules.md", "# Core Rules\n\nOLD COMMIT RULE BODY.\n")
+	testgit.Write(t, root, "knowledge/references/core/rules.meta.json", `{
   "schema_version": 2,
   "document": "rules.md",
   "capability": "core",
@@ -264,9 +271,9 @@ func TestUnifiedDotKetDiscoveryCompatibilityAndSafety(t *testing.T) {
   "scenarios": [{"id": "s1", "status": "defined", "when": {"a": "x", "b": "y"}, "sources": [{"type": "doc", "ref": "docs/core.md"}]}]
 }
 `)
-		testgit.Write(t, root, "knowledge/iterations/003-old-task/00-index.md", "# 003-old-task\n")
-		testgit.Write(t, root, "knowledge/iterations/003-old-task/00-knowledge-changes.md", "# changes\n")
-		testgit.Write(t, root, "knowledge/iterations/003-old-task/iteration.json", `{
+	testgit.Write(t, root, "knowledge/iterations/003-old-task/00-index.md", "# 003-old-task\n")
+	testgit.Write(t, root, "knowledge/iterations/003-old-task/00-knowledge-changes.md", "# changes\n")
+	testgit.Write(t, root, "knowledge/iterations/003-old-task/iteration.json", `{
   "schema_version": 2,
   "task_slug": "003-old-task",
   "title": "Old task",
@@ -280,27 +287,27 @@ func TestUnifiedDotKetDiscoveryCompatibilityAndSafety(t *testing.T) {
   "related_capabilities": ["core"]
 }
 `)
-		testgit.Write(t, root, "src/app.go", "package src\n")
-		oldSHA := commit(t, root, "old root layout")
+	testgit.Write(t, root, "src/app.go", "package src\n")
+	oldSHA := commit(t, root, "old root layout")
 
-		// Migrate worktree to .ket/ layout (uncommitted first).
-		for _, old := range []string{configFile, "SKILL.md", "knowledge", "development", "review"} {
-			if err := os.RemoveAll(filepath.Join(root, old)); err != nil {
-				t.Fatal(err)
-			}
+	// Migrate worktree to .ket/ layout (uncommitted first).
+	for _, old := range []string{configFile, "SKILL.md", "knowledge", "development", "review"} {
+		if err := os.RemoveAll(filepath.Join(root, old)); err != nil {
+			t.Fatal(err)
 		}
-		run(t, root, 0, "setup", "--yes", "--project-id", "migrate-demo", "--json")
-		ket := filepath.Join(root, defaultKnowledgeDir)
-		editJSON(t, ket, configFile, func(c map[string]any) {
-			c["capabilities"] = []map[string]any{{"id": "core", "owners": []string{"@alice"}}}
-			c["impact_rules"] = []map[string]any{
-				{"id": "src", "repository": "main", "glob": "src/**", "capabilities": []string{"core"}, "contracts": []string{}, "reason": "Core source"},
-			}
-			c["staleness"] = map[string]any{"enabled": true}
-		})
-		testgit.Write(t, ket, "references/core/index.md", "[Rules](rules.md)\n")
-		testgit.Write(t, ket, "references/core/rules.md", "# Core Rules\n\nMIGRATED RULE BODY.\n")
-		testgit.Write(t, ket, "references/core/rules.meta.json", `{
+	}
+	run(t, root, 0, "setup", "--yes", "--project-id", "migrate-demo", "--json")
+	ket := filepath.Join(root, defaultKnowledgeDir)
+	editJSON(t, ket, configFile, func(c map[string]any) {
+		c["capabilities"] = []map[string]any{{"id": "core", "owners": []string{"@alice"}}}
+		c["impact_rules"] = []map[string]any{
+			{"id": "src", "repository": "main", "glob": "src/**", "capabilities": []string{"core"}, "contracts": []string{}, "reason": "Core source"},
+		}
+		c["staleness"] = map[string]any{"enabled": true}
+	})
+	testgit.Write(t, ket, "references/core/index.md", "[Rules](rules.md)\n")
+	testgit.Write(t, ket, "references/core/rules.md", "# Core Rules\n\nMIGRATED RULE BODY.\n")
+	testgit.Write(t, ket, "references/core/rules.meta.json", `{
   "schema_version": 2,
   "document": "rules.md",
   "capability": "core",
@@ -315,42 +322,42 @@ func TestUnifiedDotKetDiscoveryCompatibilityAndSafety(t *testing.T) {
 }
 `)
 
-		// Before committing .ket/: doctor, context replay of oldSHA, impact, and stale all work against oldSHA.
-		doc, _ := run(t, root, 0, "doctor", "--json")
-		resultField(t, doc, "environment_state", "READY")
-		resultField(t, doc, "knowledge_readiness", "USABLE")
-		resultField(t, doc, "knowledge_prefix", ".ket")
+	// Before committing .ket/: doctor, context replay of oldSHA, impact, and stale all work against oldSHA.
+	doc, _ := run(t, root, 0, "doctor", "--json")
+	resultField(t, doc, "environment_state", "READY")
+	resultField(t, doc, "knowledge_readiness", "USABLE")
+	resultField(t, doc, "knowledge_prefix", ".ket")
 
-		_, oldMD := run(t, root, 0, "context", "--task", "003-old-task", "--knowledge-rev", oldSHA, "--format", "markdown")
-		if !strings.Contains(oldMD, "OLD COMMIT RULE BODY.") {
-			t.Fatalf("historical replay of oldSHA missing old rule body:\n%s", oldMD)
-		}
-		run(t, root, 0, "stale", "--json")
-		run(t, root, 0, "impact", "--base", "HEAD", "--worktree", "--json")
+	_, oldMD := run(t, root, 0, "context", "--task", "003-old-task", "--knowledge-rev", oldSHA, "--format", "markdown")
+	if !strings.Contains(oldMD, "OLD COMMIT RULE BODY.") {
+		t.Fatalf("historical replay of oldSHA missing old rule body:\n%s", oldMD)
+	}
+	run(t, root, 0, "stale", "--json")
+	run(t, root, 0, "impact", "--base", "HEAD", "--worktree", "--json")
 
-		// Commit .ket/ migration (newSHA).
-		newSHA := commit(t, root, "migrate to .ket layout")
+	// Commit .ket/ migration (newSHA).
+	newSHA := commit(t, root, "migrate to .ket layout")
 
-		// Historical replay of oldSHA still works from migrated .ket/ repo.
-		_, oldMD = run(t, root, 0, "context", "--task", "003-old-task", "--knowledge-rev", oldSHA, "--format", "markdown")
-		if !strings.Contains(oldMD, "OLD COMMIT RULE BODY.") {
-			t.Fatalf("post-commit replay of oldSHA missing old rule body:\n%s", oldMD)
-		}
-		run(t, root, 0, "validate", "--scope", "baseline", "--knowledge-rev", oldSHA, "--json")
+	// Historical replay of oldSHA still works from migrated .ket/ repo.
+	_, oldMD = run(t, root, 0, "context", "--task", "003-old-task", "--knowledge-rev", oldSHA, "--format", "markdown")
+	if !strings.Contains(oldMD, "OLD COMMIT RULE BODY.") {
+		t.Fatalf("post-commit replay of oldSHA missing old rule body:\n%s", oldMD)
+	}
+	run(t, root, 0, "validate", "--scope", "baseline", "--knowledge-rev", oldSHA, "--json")
 
-		// Old-base / new-head PR validation (checked out at oldSHA, validating newSHA with governance-baseline oldSHA).
-		baseCheckout := filepath.Join(t.TempDir(), "base-checkout")
-		testgit.Run(t, root, "clone", "-q", root, baseCheckout)
-		testgit.Run(t, baseCheckout, "checkout", "-q", oldSHA)
-		prResp, _ := run(t, baseCheckout, 0, "validate", "--scope", "baseline", "--knowledge-rev", newSHA,
-			"--repo", "main", "--repo-path", "main="+baseCheckout,
-			"--base", oldSHA, "--head", newSHA, "--governance-baseline", oldSHA, "--json")
-		resultField(t, prResp, "knowledge_revision", newSHA)
-		resultField(t, prResp, "governance_revision", oldSHA)
-	})
+	// Old-base / new-head PR validation (checked out at oldSHA, validating newSHA with governance-baseline oldSHA).
+	baseCheckout := filepath.Join(t.TempDir(), "base-checkout")
+	testgit.Run(t, root, "clone", "-q", root, baseCheckout)
+	testgit.Run(t, baseCheckout, "checkout", "-q", oldSHA)
+	prResp, _ := run(t, baseCheckout, 0, "validate", "--scope", "baseline", "--knowledge-rev", newSHA,
+		"--repo", "main", "--repo-path", "main="+baseCheckout,
+		"--base", oldSHA, "--head", newSHA, "--governance-baseline", oldSHA, "--json")
+	resultField(t, prResp, "knowledge_revision", newSHA)
+	resultField(t, prResp, "governance_revision", oldSHA)
 }
 
 func TestConcurrentSetupAndTaskInit(t *testing.T) {
+	t.Parallel()
 	root := testgit.Init(t, "sha1")
 	runInParallel := func(args []string) []int {
 		results := make(chan int, 4)

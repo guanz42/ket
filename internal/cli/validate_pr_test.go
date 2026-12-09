@@ -14,7 +14,8 @@ import (
 )
 
 func TestProtectedPRUsesPinnedPolicyAndADR(t *testing.T) {
-	root, _ := bindingFixture(t)
+	t.Parallel()
+	root := externalRepoProject(t)
 	ket := filepath.Join(root, defaultKnowledgeDir)
 	addImpactRule(t, root, "backend", "api/**")
 	editJSON(t, ket, configFile, func(cfg map[string]any) {
@@ -126,6 +127,7 @@ func TestProtectedPRUsesPinnedPolicyAndADR(t *testing.T) {
 }
 
 func TestProtectedPRMissingInputsAndNormalValidate(t *testing.T) {
+	t.Parallel()
 	root := testgit.Init(t, "sha1")
 	run(t, root, 0, "setup", "--yes")
 	sha := commit(t, root, "initial")

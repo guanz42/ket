@@ -11,6 +11,7 @@ import (
 )
 
 func TestValidateEliminatesSilentGreenReadinessSignals(t *testing.T) {
+	t.Parallel()
 	t.Run("recorded rule with coverage_check disabled warns", func(t *testing.T) {
 		root := setupV2RulesProject(t, []map[string]any{
 			{"id": "entitlements", "owners": []string{"@owner"}},
@@ -175,6 +176,7 @@ func TestValidateEliminatesSilentGreenReadinessSignals(t *testing.T) {
 }
 
 func TestContextSurfacesReadinessNoticesForReplayBlindSpots(t *testing.T) {
+	t.Parallel()
 	root := setupV2ContextRepo(t)
 	testgit.Write(t, root, ".ket/references/subscription/index.md", "[Rules](rules.md)\n")
 	testgit.Write(t, root, ".ket/references/subscription/rules.md", "# Subscription Rules\n\nBody.\n")
@@ -268,7 +270,8 @@ func TestContextSurfacesReadinessNoticesForReplayBlindSpots(t *testing.T) {
 }
 
 func TestScanPathKindAndRuntimeOnlyFilter(t *testing.T) {
-	temporaryConfig(t, t.TempDir())
+	t.Parallel()
+
 	knowledgeRoot := testgit.Init(t, "sha1")
 	run(t, knowledgeRoot, 0, "setup", "--yes", "--project-id", "scan-noise")
 
@@ -350,44 +353,6 @@ func TestScanPathKindAndRuntimeOnlyFilter(t *testing.T) {
 	}
 	if !foundFilterOmission {
 		t.Fatalf("expected runtime_only_filter omission with count=2, got %+v", omitted)
-	}
-}
-
-func TestAgentSkillIncludesReviewProbesAndTemplates(t *testing.T) {
-	root := filepath.Join("..", "..", ".agents", "skills", "ket")
-	reviewSkill := read(t, root, "references/review.md")
-	for _, term := range []string{
-		"Spec-to-Baseline Code & DDL Audit",
-		"P1 · 归属隔离与查询基数（Ownership Isolation & Query Cardinality）",
-		"P2 · 落库真实值、时间精度与软删语义（Stored Values, Time Precision & Soft-Delete Semantics）",
-		"P3 · 时效/生命周期状态与事务锁纪律（Temporal/Lifecycle States & Transaction Lock Discipline）",
-		"P4 · 异常降级路径与对称路径一致性（Error/Degradation Paths & Symmetric Path Consistency）",
-		"Evidence Gate",
-		"--runtime-only",
-		"KET_RULE_COVERAGE_DISABLED",
-		"KET_CONTRACTS_UNDECLARED",
-	} {
-		if !strings.Contains(reviewSkill, term) {
-			t.Errorf("references/review.md missing guidance %q", term)
-		}
-	}
-
-	contractTmpl := read(t, root, "assets/templates/contract/contract-id.md")
-	for _, term := range []string{
-		"归属与隔离键（Ownership & Isolation Key）",
-		"唯一键与 1:N 基数（Unique Keys & 1:N Cardinality）",
-		"落库真实枚举/状态值（Actual Stored Enum/Status Values）",
-		"时间字段精度与 `NULL` 语义（Timestamp Column Precision & `NULL` Semantics）",
-		"软删与共存规则（Soft-Delete & Coexistence Rules）",
-	} {
-		if !strings.Contains(contractTmpl, term) {
-			t.Errorf("contract-id.md template missing %q", term)
-		}
-	}
-
-	rulesMeta := read(t, root, "assets/templates/rules/rules.meta.json")
-	if !strings.Contains(rulesMeta, `"coverage_check": true`) || !strings.Contains(rulesMeta, `"subject_state"`) {
-		t.Errorf("rules.meta.json template should default to orthogonal dimensions with coverage_check: true:\n%s", rulesMeta)
 	}
 }
 

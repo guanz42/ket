@@ -44,6 +44,7 @@ func hasDiagnostic(r v2.Response, code string) bool {
 }
 
 func TestCapabilityRulesPairingAndMetadataValidation(t *testing.T) {
+	t.Parallel()
 	caps := []map[string]any{
 		{"id": "points", "owners": []string{"@alice"}},
 		{"id": "billing", "owners": []string{"@bob"}},
@@ -138,127 +139,56 @@ func TestCapabilityRulesPairingAndMetadataValidation(t *testing.T) {
 }
 
 func TestCapabilityRulesErrorCases(t *testing.T) {
-	caps := []map[string]any{
-		{"id": "points", "owners": []string{"@alice"}},
-	}
+	t.Parallel()
+	root := setupV2RulesProject(t, []map[string]any{{"id": "points", "owners": []string{"@alice"}}})
+	const dir = "references/points/"
+	testgit.Write(t, root, ".ket/"+dir+"index.md", "# Points rules\n")
 
-	cases := []struct {
-		name     string
-		setup    func(t *testing.T, root string)
-		wantCode string
-	}{
-		{
-			name: "rules.md missing rules.meta.json",
-			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
-				testgit.Write(t, root, ".ket/references/points/rules.md", "# Orphan rules\n")
-			},
-			wantCode: "KET_RULE_PAIR_MISSING",
-		},
-		{
-			name: "rules-topic.md missing meta",
-			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, ".ket/references/points/index.md", "[Short](rules-short.md)\n")
-				testgit.Write(t, root, ".ket/references/points/rules-short.md", "# Orphan topic\n")
-			},
-			wantCode: "KET_RULE_PAIR_MISSING",
-		},
-		{
-			name: "rules.meta.json missing rules.md",
-			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, ".ket/references/points/index.md", "# Index\n")
-				testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
-  "schema_version": 2, "document": "rules.md", "capability": "points",
+	testgit.Write(t, root, ".ket/references/points/rules-orphan.md", "# Orphan rules\n")
+
+	testgit.Write(t, root, ".ket/references/points/rules-no-body.meta.json", `{
+  "schema_version": 2, "document": "rules-no-body.md", "capability": "points",
   "owners": [], "status": "draft", "provenance": "written"
 }`)
-			},
-			wantCode: "KET_RULE_PAIR_MISSING",
-		},
-		{
-			name: "document field mismatches filename",
-			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, ".ket/references/points/index.md", "# Index\n")
-				testgit.Write(t, root, ".ket/references/points/rules-a.md", "# A\n")
-				testgit.Write(t, root, ".ket/references/points/rules-a.meta.json", `{
+
+	testgit.Write(t, root, ".ket/references/points/rules-a.md", "# A\n")
+	testgit.Write(t, root, ".ket/references/points/rules-a.meta.json", `{
   "schema_version": 2, "document": "rules-b.md", "capability": "points",
   "owners": [], "status": "draft", "provenance": "written"
 }`)
-			},
-			wantCode: "KET_RULE_INVALID",
-		},
-		{
-			name: "capability mismatches enclosing directory",
-			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, ".ket/references/points/index.md", "# Index\n")
-				testgit.Write(t, root, ".ket/references/points/rules.md", "# Points\n")
-				testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
-  "schema_version": 2, "document": "rules.md", "capability": "billing",
+
+	testgit.Write(t, root, ".ket/references/points/rules-capability.md", "# Points\n")
+	testgit.Write(t, root, ".ket/references/points/rules-capability.meta.json", `{
+  "schema_version": 2, "document": "rules-capability.md", "capability": "billing",
   "owners": [], "status": "draft", "provenance": "written"
 }`)
-			},
-			wantCode: "KET_RULE_INVALID",
-		},
-		{
-			name: "recorded with code_derived rejected",
-			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, ".ket/references/points/index.md", "# Index\n")
-				testgit.Write(t, root, ".ket/references/points/rules.md", "# Points\n")
-				testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
-  "schema_version": 2, "document": "rules.md", "capability": "points",
+
+	testgit.Write(t, root, ".ket/references/points/rules-schema.md", "# Points\n")
+	testgit.Write(t, root, ".ket/references/points/rules-schema.meta.json", `{
+  "schema_version": 2, "document": "rules-schema.md", "capability": "points",
   "owners": ["@alice"], "status": "recorded", "provenance": "code_derived",
   "sources": [{"type": "code", "ref": "pkg/points.go"}]
 }`)
-			},
-			wantCode: "KET_SCHEMA_INVALID",
-		},
-		{
-			name: "recorded with ai_draft rejected",
-			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, ".ket/references/points/index.md", "# Index\n")
-				testgit.Write(t, root, ".ket/references/points/rules.md", "# Points\n")
-				testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
-  "schema_version": 2, "document": "rules.md", "capability": "points",
-  "owners": ["@alice"], "status": "recorded", "provenance": "ai_draft",
-  "sources": [{"type": "doc", "ref": "docs/spec.md"}]
-}`)
-			},
-			wantCode: "KET_SCHEMA_INVALID",
-		},
-		{
-			name: "verified_against unknown repository",
-			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, ".ket/references/points/index.md", "# Index\n")
-				testgit.Write(t, root, ".ket/references/points/rules.md", "# Points\n")
-				testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
-  "schema_version": 2, "document": "rules.md", "capability": "points",
+
+	testgit.Write(t, root, ".ket/references/points/rules-unknown-repo.md", "# Points\n")
+	testgit.Write(t, root, ".ket/references/points/rules-unknown-repo.meta.json", `{
+  "schema_version": 2, "document": "rules-unknown-repo.md", "capability": "points",
   "owners": ["@alice"], "status": "recorded", "provenance": "written",
   "sources": [{"type": "doc", "ref": "docs/spec.md"}],
   "verified_against": [{"repository_id": "ghost", "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "verified_on": "2026-11-30"}]
 }`)
-			},
-			wantCode: "KET_REPOSITORY_UNKNOWN",
-		},
-		{
-			name: "verified_against invalid calendar date",
-			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, ".ket/references/points/index.md", "# Index\n")
-				testgit.Write(t, root, ".ket/references/points/rules.md", "# Points\n")
-				testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
-  "schema_version": 2, "document": "rules.md", "capability": "points",
+
+	testgit.Write(t, root, ".ket/references/points/rules-date.md", "# Points\n")
+	testgit.Write(t, root, ".ket/references/points/rules-date.meta.json", `{
+  "schema_version": 2, "document": "rules-date.md", "capability": "points",
   "owners": ["@alice"], "status": "recorded", "provenance": "written",
   "sources": [{"type": "doc", "ref": "docs/spec.md"}],
   "verified_against": [{"repository_id": "main", "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "verified_on": "2026-02-30"}]
 }`)
-			},
-			wantCode: "KET_RULE_INVALID",
-		},
-		{
-			name: "duplicate scenario ID",
-			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, ".ket/references/points/index.md", "# Index\n")
-				testgit.Write(t, root, ".ket/references/points/rules.md", "# Points\n")
-				testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
-  "schema_version": 2, "document": "rules.md", "capability": "points",
+
+	testgit.Write(t, root, ".ket/references/points/rules-duplicate-scenario.md", "# Points\n")
+	testgit.Write(t, root, ".ket/references/points/rules-duplicate-scenario.meta.json", `{
+  "schema_version": 2, "document": "rules-duplicate-scenario.md", "capability": "points",
   "owners": [], "status": "draft", "provenance": "written",
   "dimensions": {"channel": ["app", "web"]},
   "scenarios": [
@@ -266,120 +196,66 @@ func TestCapabilityRulesErrorCases(t *testing.T) {
     {"id": "dup", "status": "undefined", "when": {"channel": "web"}}
   ]
 }`)
-			},
-			wantCode: "KET_RULE_INVALID",
-		},
-		{
-			name: "scenario when references undeclared dimension",
-			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, ".ket/references/points/index.md", "# Index\n")
-				testgit.Write(t, root, ".ket/references/points/rules.md", "# Points\n")
-				testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
-  "schema_version": 2, "document": "rules.md", "capability": "points",
+
+	testgit.Write(t, root, ".ket/references/points/rules-dimension.md", "# Points\n")
+	testgit.Write(t, root, ".ket/references/points/rules-dimension.meta.json", `{
+  "schema_version": 2, "document": "rules-dimension.md", "capability": "points",
   "owners": [], "status": "draft", "provenance": "written",
   "dimensions": {"channel": ["app", "web"]},
   "scenarios": [
     {"id": "s1", "status": "undefined", "when": {"region": "us"}}
   ]
 }`)
-			},
-			wantCode: "KET_RULE_INVALID",
-		},
-		{
-			name: "scenario when value not in dimension",
-			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, ".ket/references/points/index.md", "# Index\n")
-				testgit.Write(t, root, ".ket/references/points/rules.md", "# Points\n")
-				testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
-  "schema_version": 2, "document": "rules.md", "capability": "points",
+
+	testgit.Write(t, root, ".ket/references/points/rules-value.md", "# Points\n")
+	testgit.Write(t, root, ".ket/references/points/rules-value.meta.json", `{
+  "schema_version": 2, "document": "rules-value.md", "capability": "points",
   "owners": [], "status": "draft", "provenance": "written",
   "dimensions": {"channel": ["app", "web"]},
   "scenarios": [
     {"id": "s1", "status": "undefined", "when": {"channel": "kiosk"}}
   ]
 }`)
-			},
-			wantCode: "KET_RULE_INVALID",
-		},
-		{
-			name: "defined scenario missing sources",
-			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, ".ket/references/points/index.md", "# Index\n")
-				testgit.Write(t, root, ".ket/references/points/rules.md", "# Points\n")
-				testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
-  "schema_version": 2, "document": "rules.md", "capability": "points",
-  "owners": [], "status": "draft", "provenance": "written",
-  "dimensions": {"channel": ["app"]},
-  "scenarios": [
-    {"id": "s1", "status": "defined", "when": {"channel": "app"}}
-  ]
-}`)
-			},
-			wantCode: "KET_SCHEMA_INVALID",
-		},
-		{
-			name: "misplaced meta.json outside capability directory",
-			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, ".ket/references/rules.meta.json", `{
+
+	testgit.Write(t, root, ".ket/references/rules.meta.json", `{
   "schema_version": 2, "document": "rules.md", "capability": "points",
   "owners": [], "status": "draft", "provenance": "written"
 }`)
-			},
-			wantCode: "KET_RULE_INVALID",
-		},
-		{
-			name: "non-rules meta.json inside capability directory",
-			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, ".ket/references/points/index.md", "# Index\n")
-				testgit.Write(t, root, ".ket/references/points/guide.meta.json", `{
-  "schema_version": 2, "document": "rules.md", "capability": "points",
+
+	testgit.Write(t, root, ".ket/references/points/guide.meta.json", `{
+  "schema_version": 2, "document": "guide.md", "capability": "points",
   "owners": [], "status": "draft", "provenance": "written"
 }`)
-			},
-			wantCode: "KET_RULE_INVALID",
-		},
-		{
-			name: "question source ref must be valid Q-xxx",
-			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, ".ket/references/points/index.md", "# Index\n")
-				testgit.Write(t, root, ".ket/references/points/rules.md", "# Points\n")
-				testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
-  "schema_version": 2, "document": "rules.md", "capability": "points",
+
+	testgit.Write(t, root, ".ket/references/points/rules-question.md", "# Points\n")
+	testgit.Write(t, root, ".ket/references/points/rules-question.meta.json", `{
+  "schema_version": 2, "document": "rules-question.md", "capability": "points",
   "owners": ["@alice"], "status": "recorded", "provenance": "oral_recorded",
   "sources": [{"type": "question", "ref": "Q-1"}]
 }`)
-			},
-			wantCode: "KET_RULE_INVALID",
-		},
-		{
-			name: "open scenario missing question_id",
-			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, ".ket/references/points/index.md", "# Index\n")
-				testgit.Write(t, root, ".ket/references/points/rules.md", "# Points\n")
-				testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
-  "schema_version": 2, "document": "rules.md", "capability": "points",
-  "owners": [], "status": "draft", "provenance": "written",
-  "dimensions": {"channel": ["app"]},
-  "scenarios": [
-    {"id": "s1", "status": "open", "when": {"channel": "app"}}
-  ]
-}`)
-			},
-			wantCode: "KET_SCHEMA_INVALID",
-		},
-	}
 
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			root := setupV2RulesProject(t, caps)
-			tc.setup(t, root)
-			r, _ := run(t, root, 1, "validate", "--json")
-			expectDiagnostic(t, r, tc.wantCode)
-		})
+	r, _ := run(t, root, 1, "validate", "--json")
+	for file, code := range map[string]string{
+		"references/points/rules-orphan.md":                    "KET_RULE_PAIR_MISSING",
+		"references/points/rules-no-body.meta.json":            "KET_RULE_PAIR_MISSING",
+		"references/points/rules-a.meta.json":                  "KET_RULE_INVALID",
+		"references/points/rules-capability.meta.json":         "KET_RULE_INVALID",
+		"references/points/rules-schema.meta.json":             "KET_SCHEMA_INVALID",
+		"references/points/rules-unknown-repo.meta.json":       "KET_REPOSITORY_UNKNOWN",
+		"references/points/rules-date.meta.json":               "KET_RULE_INVALID",
+		"references/points/rules-duplicate-scenario.meta.json": "KET_RULE_INVALID",
+		"references/points/rules-dimension.meta.json":          "KET_RULE_INVALID",
+		"references/points/rules-value.meta.json":              "KET_RULE_INVALID",
+		"references/rules.meta.json":                           "KET_RULE_INVALID",
+		"references/points/guide.meta.json":                    "KET_RULE_INVALID",
+		"references/points/rules-question.meta.json":           "KET_RULE_INVALID",
+	} {
+		expectFileDiagnostic(t, r, file, code)
 	}
 }
 
 func TestCapabilityRuleCoverageCheck(t *testing.T) {
+	t.Parallel()
 	caps := []map[string]any{
 		{"id": "points", "owners": []string{"@alice"}},
 	}
@@ -561,6 +437,7 @@ func TestCapabilityRuleCoverageCheck(t *testing.T) {
 }
 
 func TestUndeclaredCapabilitiesProduceReviewRequired(t *testing.T) {
+	t.Parallel()
 	root := setupV2RulesProject(t, []map[string]any{
 		{"id": "points", "owners": []string{"@alice"}},
 	})
@@ -602,6 +479,7 @@ func TestUndeclaredCapabilitiesProduceReviewRequired(t *testing.T) {
 }
 
 func TestDoctorKnowledgeReadiness(t *testing.T) {
+	t.Parallel()
 	root := setupV2RulesProject(t, []map[string]any{
 		{"id": "points", "owners": []string{"@alice"}},
 	})

@@ -33,18 +33,18 @@ func declareExternal(t *testing.T, root string) {
 	})
 }
 
-func bindingFixture(t *testing.T) (string, string) {
+func externalRepoProject(t *testing.T) string {
 	t.Helper()
-	base := t.TempDir()
-	temporaryConfig(t, base)
 	root := testgit.Init(t, "sha1")
 	run(t, root, 0, "setup", "--yes", "--project-id", "shared")
 	declareExternal(t, root)
-	return root, base
+	return root
 }
 
 func TestRepoBindingsIsolationAndPrecedence(t *testing.T) {
-	root, base := bindingFixture(t)
+	base := t.TempDir()
+	temporaryConfig(t, base)
+	root := externalRepoProject(t)
 	backend, worker := testgit.Init(t, "sha1"), testgit.Init(t, "sha1")
 	commit(t, root, "knowledge")
 	r, _ := run(t, root, 0, "doctor", "--json")
@@ -135,7 +135,8 @@ func addImpactRule(t *testing.T, root, repository, glob string) {
 }
 
 func TestImpactPinnedRulesAndRename(t *testing.T) {
-	root, _ := bindingFixture(t)
+	t.Parallel()
+	root := externalRepoProject(t)
 	addImpactRule(t, root, "backend", "旧目录/**/*.go")
 	rules := commit(t, root, "rules")
 	editJSON(t, filepath.Join(root, defaultKnowledgeDir), configFile, func(cfg map[string]any) { cfg["impact_rules"] = []any{} })
@@ -177,8 +178,9 @@ func TestImpactPinnedRulesAndRename(t *testing.T) {
 }
 
 func TestWorktreeImpactPreservesLayersAndGitlinks(t *testing.T) {
+	t.Parallel()
 	root := testgit.Init(t, "sha1")
-	temporaryConfig(t, t.TempDir())
+
 	run(t, root, 0, "setup", "--yes")
 	addImpactRule(t, root, "main", "**")
 	testgit.Write(t, root, ".gitignore", "ignored.txt\n")
@@ -215,8 +217,9 @@ func TestWorktreeImpactPreservesLayersAndGitlinks(t *testing.T) {
 }
 
 func TestWorktreeImpactDoesNotCreditConflictedScan(t *testing.T) {
+	t.Parallel()
 	root := testgit.Init(t, "sha1")
-	temporaryConfig(t, t.TempDir())
+
 	run(t, root, 0, "setup", "--yes")
 	testgit.Write(t, root, "point.go", "base\n")
 	base := commit(t, root, "base")
@@ -242,10 +245,11 @@ func TestWorktreeImpactDoesNotCreditConflictedScan(t *testing.T) {
 }
 
 func TestRepoBindRejectsInvalidUTF8AfterResolvingSymlink(t *testing.T) {
+	temporaryConfig(t, t.TempDir())
 	if runtime.GOOS != "linux" {
 		t.Skip("requires a filesystem that permits non-UTF-8 names")
 	}
-	root, _ := bindingFixture(t)
+	root := externalRepoProject(t)
 	parent := t.TempDir()
 	target := filepath.Join(parent, "checkout-\xff")
 	testgit.Run(t, parent, "init", "--quiet", target)
@@ -260,6 +264,7 @@ func TestRepoBindRejectsInvalidUTF8AfterResolvingSymlink(t *testing.T) {
 }
 
 func TestImpactBoundsRepeatedRuleEvidence(t *testing.T) {
+	t.Parallel()
 	paths := sortedKeys(map[string]bool{"one.go": false, "two.go": false, "three.go": false})
 	mapped := map[string]bool{}
 	rule := impactRule{

@@ -11,6 +11,7 @@ import (
 )
 
 func TestSameCommitClosureAndSquashCompatibility(t *testing.T) {
+	t.Parallel()
 	t.Run("same-commit updated closure passes in worktree, baseline, and after history rewrite", func(t *testing.T) {
 		root := setupScaffoldProject(t, false)
 		run(t, root, 0, "task", "init", "001-single-commit-task", "--capability", "billing", "--question", "Q-001", "--json")
@@ -125,6 +126,7 @@ func TestSameCommitClosureAndSquashCompatibility(t *testing.T) {
 }
 
 func TestSelfRepoVerifiedAgainstOmittedRevisionAndStale(t *testing.T) {
+	t.Parallel()
 	t.Run("self repo omitted verified_against revision resolves last commit, tracks staleness, and survives squash", func(t *testing.T) {
 		root := setupScaffoldProject(t, false)
 		// Enable staleness and map src/billing/** -> billing capability & orders contract.

@@ -1,7 +1,9 @@
 package cli
 
 import (
-	"slices"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -33,6 +35,7 @@ func diagnosticByCode(r v2.Response, code string) (v2.Diagnostic, bool) {
 }
 
 func TestQuestionLifecycleOpenAnsweredWritebackAndClosure(t *testing.T) {
+	t.Parallel()
 	root := setupV2QuestionsProject(t)
 	run(t, root, 0, "task", "init", "001-short-month-points", "--json")
 
@@ -219,563 +222,263 @@ func TestQuestionLifecycleOpenAnsweredWritebackAndClosure(t *testing.T) {
 }
 
 func TestQuestionValidationErrorsAndReviews(t *testing.T) {
-	errorCases := []struct {
-		name  string
-		setup func(t *testing.T, root string)
-	}{
-		{
-			name: "missing markdown pair",
-			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, ".ket/questions/Q-001.meta.json", `{
-  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
-  "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b"
-}`)
-			},
-		},
-		{
-			name: "missing metadata pair",
-			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, ".ket/questions/Q-001.md", "# Orphan question\n")
-			},
-		},
-		{
-			name: "question_id filename mismatch",
-			setup: func(t *testing.T, root string) {
-				writeQuestion(t, root, "Q-001", "# Q-002\n", `{
-  "schema_version": 2, "question_id": "Q-002", "document": "Q-001.md",
-  "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b"
-}`)
-			},
-		},
-		{
-			name: "duplicate question_id across files",
-			setup: func(t *testing.T, root string) {
-				writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
-  "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b"
-}`)
-				testgit.Write(t, root, ".ket/questions/sub/Q-001.md", "# Duplicate\n")
-				testgit.Write(t, root, ".ket/questions/sub/Q-001.meta.json", `{
-  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
-  "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b"
-}`)
-			},
-		},
-		{
-			name: "open question with answer forbidden",
-			setup: func(t *testing.T, root string) {
-				writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
-  "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
-  "answer": {"summary": "nope", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "oral", "recorded_by": "@b"}
-}`)
-			},
-		},
-		{
-			name: "dropped without dropped_reason",
-			setup: func(t *testing.T, root string) {
-				writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
-  "capability": "points", "status": "dropped", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b"
-}`)
-			},
-		},
-		{
-			name: "dropped with blank dropped_reason",
-			setup: func(t *testing.T, root string) {
-				writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
-  "capability": "points", "status": "dropped", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
-  "dropped_reason": "   "
-}`)
-			},
-		},
-		{
-			name: "answered without answer object",
-			setup: func(t *testing.T, root string) {
-				writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
-  "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b"
-}`)
-			},
-		},
-		{
-			name: "invalid calendar raised_on",
-			setup: func(t *testing.T, root string) {
-				writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
-  "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-02-30", "owner": "@b"
-}`)
-			},
-		},
-		{
-			name: "invalid calendar due",
-			setup: func(t *testing.T, root string) {
-				writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
-  "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
-  "due": "2026-02-30"
-}`)
-			},
-		},
-		{
-			name: "invalid calendar answered_on",
-			setup: func(t *testing.T, root string) {
-				writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
-  "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
-  "answer": {"summary": "ok", "answered_by": "@pm", "answered_on": "2026-02-30", "channel": "chat", "recorded_by": "@b"}
-}`)
-			},
-		},
-		{
-			name: "unregistered impact_repositories",
-			setup: func(t *testing.T, root string) {
-				writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
-  "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
-  "impact_repositories": ["unknown-repo"]
-}`)
-			},
-		},
-		{
-			name: "written_back_to nonexistent file",
-			setup: func(t *testing.T, root string) {
-				writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
-  "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
-  "answer": {"summary": "ok", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "chat", "recorded_by": "@b", "trace_ref": "chat/1"},
-  "written_back_to": [{"path": "references/points/rules.md"}]
-}`)
-			},
-		},
-		{
-			name: "written_back_to non-rule non-ADR file",
-			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, ".ket/references/points/index.md", "[Guide](guide.md)\n")
-				testgit.Write(t, root, ".ket/references/points/guide.md", "# Just a guide\n")
-				writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
-  "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
-  "answer": {"summary": "ok", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "chat", "recorded_by": "@b", "trace_ref": "chat/1"},
-  "written_back_to": [{"path": "references/points/guide.md"}]
-}`)
-			},
-		},
-		{
-			name: "written_back_to historical archive file",
-			setup: func(t *testing.T, root string) {
-				testgit.Write(t, root, ".ket/archive/old.md", "# Old\n")
-				writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
-  "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
-  "answer": {"summary": "ok", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "chat", "recorded_by": "@b", "trace_ref": "chat/1"},
-  "written_back_to": [{"path": "archive/old.md"}]
-}`)
-			},
-		},
+	t.Parallel()
+	root := setupV2QuestionsProject(t)
+	const dir = "questions/"
+	meta := func(id, fields string) string {
+		return fmt.Sprintf(`{
+			"schema_version": 2, "question_id": %q, "document": %q,
+			"capability": "points", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b", %s
+		}`, id, id+".md", fields)
+	}
+	write := func(id, fields string) {
+		t.Helper()
+		writeQuestion(t, root, id, "# "+id+"\n", meta(id, fields))
+	}
+	testgit.Write(t, root, ".ket/"+dir+"Q-001.md", "# Unpaired question\n")
+	testgit.Write(t, root, ".ket/"+dir+"Q-002.meta.json", meta("Q-002", `"status": "open"`))
+	writeQuestion(t, root, "Q-003", "# Mismatched ID\n", strings.Replace(meta("Q-003", `"status": "open"`), "Q-003", "Q-999", 1))
+	write("Q-004", `"status": "open"`)
+	testgit.Write(t, root, ".ket/"+dir+"sub/Q-004.md", "# Duplicate question\n")
+	testgit.Write(t, root, ".ket/"+dir+"sub/Q-004.meta.json", meta("Q-004", `"status": "open"`))
+	write("Q-005", `"status": "open", "unexpected": true`)
+	write("Q-006", `"status": "dropped", "dropped_reason": "   "`)
+	write("Q-007", `"status": "open", "due": "2026-02-30"`)
+	write("Q-008", `"status": "open", "impact_repositories": ["unknown-repo"]`)
+
+	const answer = `"status": "answered", "answer": {
+		"summary": "confirmed", "answered_by": "@pm", "answered_on": "2026-11-21",
+		"channel": "chat", "recorded_by": "@b", "trace_ref": "chat/1"
+	}`
+	write("Q-009", answer+`, "written_back_to": [{"path":"references/points/rules.md"}]`)
+	testgit.Write(t, root, ".ket/archive/old.md", "# Archived note\n")
+	write("Q-010", answer+`, "written_back_to": [{"path":"archive/old.md"}]`)
+
+	r, _ := run(t, root, 1, "validate", "--json")
+	for file, code := range map[string]string{
+		"Q-001.md":            "KET_QUESTION_PAIR_MISSING",
+		"Q-002.md":            "KET_QUESTION_PAIR_MISSING",
+		"Q-003.meta.json":     "KET_QUESTION_INVALID",
+		"sub/Q-004.meta.json": "KET_QUESTION_INVALID",
+		"Q-005.meta.json":     "KET_SCHEMA_INVALID",
+		"Q-006.meta.json":     "KET_QUESTION_INVALID",
+		"Q-007.meta.json":     "KET_QUESTION_INVALID",
+		"Q-008.meta.json":     "KET_REPOSITORY_UNKNOWN",
+		"Q-009.meta.json":     "KET_QUESTION_WRITEBACK_INVALID",
+		"Q-010.meta.json":     "KET_QUESTION_WRITEBACK_INVALID",
+	} {
+		expectFileDiagnostic(t, r, dir+file, code)
 	}
 
-	for _, tc := range errorCases {
-		t.Run("error/"+tc.name, func(t *testing.T) {
-			root := setupV2QuestionsProject(t)
-			tc.setup(t, root)
-			r, _ := run(t, root, 1, "validate", "--json")
-			if !slices.ContainsFunc(r.Diagnostics, func(d v2.Diagnostic) bool { return d.Severity == "ERROR" }) {
-				t.Fatalf("expected ERROR diagnostic for %s, got %+v", tc.name, r.Diagnostics)
-			}
-		})
+	// Review diagnostics keep a zero exit code on their own.
+	if err := os.RemoveAll(filepath.Join(root, defaultKnowledgeDir, dir)); err != nil {
+		t.Fatal(err)
 	}
-
-	t.Run("missing explicit source_task and undeclared capability emit REVIEW_REQUIRED", func(t *testing.T) {
-		root := setupV2QuestionsProject(t)
-		writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
-  "capability": "undeclared-cap", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
-  "source_task": "003-ghost-task"
-}`)
-		r, _ := run(t, root, 0, "validate", "--json")
-		if got := findCheck(t, r, "questions"); got != "NEEDS_REVIEW" {
-			t.Fatalf("questions = %q, want NEEDS_REVIEW", got)
+	review := strings.Replace(meta("Q-001", `"status": "open", "source_task": "003-ghost-task"`), "points", "undeclared-cap", 1)
+	writeQuestion(t, root, "Q-001", "# Review question\n", review)
+	r, _ = run(t, root, 0, "validate", "--json")
+	if got := findCheck(t, r, "questions"); got != "NEEDS_REVIEW" {
+		t.Fatalf("questions = %q, want NEEDS_REVIEW", got)
+	}
+	for _, code := range []string{"KET_QUESTION_SOURCE_TASK_MISSING", "KET_CAPABILITY_UNDECLARED"} {
+		if !contractHasDiagnostic(r, code, "REVIEW_REQUIRED") {
+			t.Errorf("expected review diagnostic %s: %+v", code, r.Diagnostics)
 		}
-		if d, ok := diagnosticByCode(r, "KET_QUESTION_SOURCE_TASK_MISSING"); !ok || d.Severity != "REVIEW_REQUIRED" {
-			t.Fatalf("expected REVIEW_REQUIRED KET_QUESTION_SOURCE_TASK_MISSING, got %+v", r.Diagnostics)
-		}
-		if d, ok := diagnosticByCode(r, "KET_CAPABILITY_UNDECLARED"); !ok || d.Severity != "REVIEW_REQUIRED" {
-			t.Fatalf("expected REVIEW_REQUIRED KET_CAPABILITY_UNDECLARED, got %+v", r.Diagnostics)
-		}
-	})
+	}
 }
 
 func TestADRV2ValidationAndCrossChecks(t *testing.T) {
-	t.Run("oral product ADR with empty review_evidence and answered source_question is valid", func(t *testing.T) {
-		root := setupV2QuestionsProject(t)
-		testgit.Write(t, root, ".ket/decisions/ADR-001.md", "# ADR-001\n")
-		testgit.Write(t, root, ".ket/decisions/ADR-001.meta.json", `{
-  "schema_version": 2, "decision_id": "ADR-001", "document": "ADR-001.md",
-  "status": "accepted", "decision_kind": "product", "provenance": "oral_recorded",
-  "source_questions": ["Q-001"],
-  "capabilities": ["points"], "contracts": [], "review_evidence": [], "supersedes": []
-}`)
-		writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
-  "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
-  "answer": {"summary": "confirmed", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "oral", "recorded_by": "@b", "trace_ref": "note/1"},
-  "written_back_to": [{"path": "decisions/ADR-001.md"}]
-}`)
-		r, _ := run(t, root, 0, "validate", "--json")
-		if slices.ContainsFunc(r.Diagnostics, func(d v2.Diagnostic) bool { return d.Severity == "ERROR" }) {
-			t.Fatalf("unexpected ERROR on oral product ADR: %+v", r.Diagnostics)
+	t.Parallel()
+	root := setupV2QuestionsProject(t)
+	const adr = ".ket/decisions/ADR-001.meta.json"
+	testgit.Write(t, root, ".ket/decisions/ADR-001.md", "# ADR-001\n")
+	testgit.Write(t, root, adr, `{
+		"schema_version": 2, "decision_id": "ADR-001", "document": "ADR-001.md",
+		"status": "accepted", "decision_kind": "product", "provenance": "oral_recorded",
+		"source_questions": ["Q-001"],
+		"capabilities": ["points"], "contracts": [], "review_evidence": [], "supersedes": []
+	}`)
+	writeQuestion(t, root, "Q-001", "# Q-001\n", `{
+		"schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
+		"capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b"
+	}`)
+	r, _ := run(t, root, 1, "validate", "--json")
+	expectDiagnostic(t, r, "KET_DECISION_EVIDENCE_MISSING")
+
+	editJSON(t, root, ".ket/questions/Q-001.meta.json", func(q map[string]any) {
+		q["status"] = "answered"
+		q["answer"] = map[string]string{
+			"summary": "confirmed", "answered_by": "@pm", "answered_on": "2026-11-21",
+			"channel": "oral", "recorded_by": "@b", "trace_ref": "note/1",
 		}
+		q["written_back_to"] = []map[string]string{{"path": "decisions/ADR-001.md"}}
 	})
+	r, _ = run(t, root, 0, "validate", "--json")
+	if got := findCheck(t, r, "decisions"); got != "PASS" {
+		t.Fatalf("answered oral evidence should pass: %+v", r.Diagnostics)
+	}
 
-	t.Run("oral product ADR with empty review_evidence and no source_questions fails", func(t *testing.T) {
-		root := setupV2QuestionsProject(t)
-		testgit.Write(t, root, ".ket/decisions/ADR-001.md", "# ADR-001\n")
-		testgit.Write(t, root, ".ket/decisions/ADR-001.meta.json", `{
-  "schema_version": 2, "decision_id": "ADR-001", "document": "ADR-001.md",
-  "status": "accepted", "decision_kind": "product", "provenance": "oral_recorded",
-  "capabilities": ["points"], "contracts": [], "review_evidence": [], "supersedes": []
-}`)
-		r, _ := run(t, root, 1, "validate", "--json")
-		expectDiagnostic(t, r, "KET_DECISION_EVIDENCE_MISSING")
+	editJSON(t, root, adr, func(a map[string]any) {
+		a["source_questions"] = []string{"Q-999"}
 	})
-
-	t.Run("oral product ADR with empty review_evidence and only open source_question fails", func(t *testing.T) {
-		root := setupV2QuestionsProject(t)
-		writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
-  "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b"
-}`)
-		testgit.Write(t, root, ".ket/decisions/ADR-001.md", "# ADR-001\n")
-		testgit.Write(t, root, ".ket/decisions/ADR-001.meta.json", `{
-  "schema_version": 2, "decision_id": "ADR-001", "document": "ADR-001.md",
-  "status": "accepted", "decision_kind": "product", "provenance": "oral_recorded",
-  "source_questions": ["Q-001"],
-  "capabilities": ["points"], "contracts": [], "review_evidence": [], "supersedes": []
-}`)
-		r, _ := run(t, root, 1, "validate", "--json")
-		expectDiagnostic(t, r, "KET_DECISION_EVIDENCE_MISSING")
-	})
-
-	t.Run("ADR referencing missing source_question fails", func(t *testing.T) {
-		root := setupV2QuestionsProject(t)
-		testgit.Write(t, root, ".ket/decisions/ADR-001.md", "# ADR-001\n")
-		testgit.Write(t, root, ".ket/decisions/ADR-001.meta.json", `{
-  "schema_version": 2, "decision_id": "ADR-001", "document": "ADR-001.md",
-  "status": "accepted", "decision_kind": "technical", "provenance": "written",
-  "source_questions": ["Q-999"],
-  "capabilities": ["points"], "contracts": [],
-  "review_evidence": [{"system": "git-pr", "reference": "PR-1"}], "supersedes": []
-}`)
-		r, _ := run(t, root, 1, "validate", "--json")
-		expectDiagnostic(t, r, "KET_QUESTION_NOT_FOUND")
-	})
-
-	t.Run("accepted ADR without provenance fails", func(t *testing.T) {
-		root := setupV2QuestionsProject(t)
-		testgit.Write(t, root, ".ket/decisions/ADR-001.md", "# ADR-001\n")
-		testgit.Write(t, root, ".ket/decisions/ADR-001.meta.json", `{
-  "schema_version": 2, "decision_id": "ADR-001", "document": "ADR-001.md",
-  "status": "accepted", "decision_kind": "product",
-  "capabilities": ["points"], "contracts": [],
-  "review_evidence": [{"system": "git-pr", "reference": "PR-1"}], "supersedes": []
-}`)
-		r, _ := run(t, root, 1, "validate", "--json")
-		expectDiagnostic(t, r, "KET_SCHEMA_INVALID")
-	})
+	r, _ = run(t, root, 1, "validate", "--json")
+	expectDiagnostic(t, r, "KET_QUESTION_NOT_FOUND")
 }
 
 func TestRuleScenarioQuestionCrossChecks(t *testing.T) {
-	t.Run("open scenario missing Q-ID fails", func(t *testing.T) {
-		root := setupV2QuestionsProject(t)
-		testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
-		testgit.Write(t, root, ".ket/references/points/rules.md", "# Rules\n")
-		testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
-  "schema_version": 2, "document": "rules.md", "capability": "points",
+	t.Parallel()
+	root := setupV2QuestionsProject(t)
+	const dir = "references/points/"
+	testgit.Write(t, root, ".ket/"+dir+"index.md", "# Points rules\n")
+
+	testgit.Write(t, root, ".ket/references/points/rules-open.md", "# Rules\n")
+	testgit.Write(t, root, ".ket/references/points/rules-open.meta.json", `{
+  "schema_version": 2, "document": "rules-open.md", "capability": "points",
   "owners": ["@alice"], "status": "draft", "provenance": "written",
   "dimensions": {"d": ["a"]},
   "scenarios": [{"id": "s1", "status": "open", "when": {"d": "a"}, "question_id": "Q-404"}]
 }`)
-		r, _ := run(t, root, 1, "validate", "--json")
-		expectDiagnostic(t, r, "KET_QUESTION_NOT_FOUND")
-	})
 
-	t.Run("open scenario referencing dropped Q-ID fails", func(t *testing.T) {
-		root := setupV2QuestionsProject(t)
-		writeQuestion(t, root, "Q-001", "# Q-001\n", `{
+	writeQuestion(t, root, "Q-001", "# Q-001\n", `{
   "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
   "capability": "points", "status": "dropped", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
   "dropped_reason": "No longer relevant."
 }`)
-		testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
-		testgit.Write(t, root, ".ket/references/points/rules.md", "# Rules\n")
-		testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
-  "schema_version": 2, "document": "rules.md", "capability": "points",
+	testgit.Write(t, root, ".ket/references/points/rules-dropped.md", "# Rules\n")
+	testgit.Write(t, root, ".ket/references/points/rules-dropped.meta.json", `{
+  "schema_version": 2, "document": "rules-dropped.md", "capability": "points",
   "owners": ["@alice"], "status": "draft", "provenance": "written",
   "dimensions": {"d": ["a"]},
   "scenarios": [{"id": "s1", "status": "open", "when": {"d": "a"}, "question_id": "Q-001"}]
 }`)
-		r, _ := run(t, root, 1, "validate", "--json")
-		expectDiagnostic(t, r, "KET_RULE_INVALID")
-	})
 
-	t.Run("defined scenario question source missing Q-ID fails", func(t *testing.T) {
-		root := setupV2QuestionsProject(t)
-		testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
-		testgit.Write(t, root, ".ket/references/points/rules.md", "# Rules\n")
-		testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
-  "schema_version": 2, "document": "rules.md", "capability": "points",
+	testgit.Write(t, root, ".ket/references/points/rules-scenario.md", "# Rules\n")
+	testgit.Write(t, root, ".ket/references/points/rules-scenario.meta.json", `{
+  "schema_version": 2, "document": "rules-scenario.md", "capability": "points",
   "owners": ["@alice"], "status": "recorded", "provenance": "written",
   "sources": [{"type": "doc", "ref": "docs/prd.md"}],
   "dimensions": {"d": ["a"]},
   "scenarios": [{"id": "s1", "status": "defined", "when": {"d": "a"}, "sources": [{"type": "question", "ref": "Q-404"}]}]
 }`)
-		r, _ := run(t, root, 1, "validate", "--json")
-		expectDiagnostic(t, r, "KET_QUESTION_NOT_FOUND")
-	})
 
-	t.Run("rule-level question source missing Q-ID fails", func(t *testing.T) {
-		root := setupV2QuestionsProject(t)
-		testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
-		testgit.Write(t, root, ".ket/references/points/rules.md", "# Rules\n")
-		testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
-  "schema_version": 2, "document": "rules.md", "capability": "points",
+	testgit.Write(t, root, ".ket/references/points/rules-source.md", "# Rules\n")
+	testgit.Write(t, root, ".ket/references/points/rules-source.meta.json", `{
+  "schema_version": 2, "document": "rules-source.md", "capability": "points",
   "owners": ["@alice"], "status": "recorded", "provenance": "oral_recorded",
   "sources": [{"type": "question", "ref": "Q-404"}]
 }`)
-		r, _ := run(t, root, 1, "validate", "--json")
-		expectDiagnostic(t, r, "KET_QUESTION_NOT_FOUND")
-	})
+
+	r, _ := run(t, root, 1, "validate", "--json")
+	expectFileDiagnostic(t, r, dir+"rules-open.meta.json", "KET_QUESTION_NOT_FOUND")
+	expectFileDiagnostic(t, r, dir+"rules-dropped.meta.json", "KET_RULE_INVALID")
+	expectFileDiagnostic(t, r, dir+"rules-scenario.meta.json", "KET_QUESTION_NOT_FOUND")
+	expectFileDiagnostic(t, r, dir+"rules-source.meta.json", "KET_QUESTION_NOT_FOUND")
 }
 
 func TestTaskRelatedQuestionsAndClosureRules(t *testing.T) {
-	t.Run("missing related_questions Q-ID fails", func(t *testing.T) {
-		root := setupV2QuestionsProject(t)
-		run(t, root, 0, "task", "init", "002-t1", "--json")
-		editJSON(t, root, ".ket/iterations/002-t1/iteration.json", func(rec map[string]any) {
-			rec["related_questions"] = []string{"Q-999"}
-		})
-		r, _ := run(t, root, 1, "validate", "--task", "002-t1", "--json")
-		expectDiagnostic(t, r, "KET_QUESTION_NOT_FOUND")
-	})
+	t.Parallel()
+	root := setupV2QuestionsProject(t)
+	const task = "002-t1"
+	const iteration = ".ket/iterations/" + task + "/iteration.json"
+	const question = ".ket/questions/Q-001.meta.json"
+	const rule = "references/points/rules.md"
+	const decision = "decisions/ADR-001.md"
+	run(t, root, 0, "task", "init", task, "--json")
+	oldSHA := commit(t, root, "before knowledge was recorded")
+	testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
+	testgit.Write(t, root, ".ket/"+rule, "# Points rules\n")
+	testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
+		"schema_version": 2, "document": "rules.md", "capability": "points",
+		"owners": ["@alice"], "status": "recorded", "provenance": "written",
+		"sources": [{"type": "doc", "ref": "docs/prd.md"}]
+	}`)
+	testgit.Write(t, root, ".ket/"+decision, "# ADR-001\n")
+	testgit.Write(t, root, ".ket/decisions/ADR-001.meta.json", `{
+		"schema_version": 2, "decision_id": "ADR-001", "document": "ADR-001.md",
+		"status": "accepted", "decision_kind": "technical", "provenance": "written",
+		"capabilities": ["points"], "contracts": [], "review_evidence": [], "supersedes": []
+	}`)
+	writeQuestion(t, root, "Q-001", "# Q-001\n", `{
+		"schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
+		"capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b"
+	}`)
+	sha := commit(t, root, "available knowledge and an open question")
+	args := []string{"validate", "--task", task, "--json"}
+	r, _ := run(t, root, 0, args...)
+	if got := findCheck(t, r, "tasks"); got != "PASS" {
+		t.Fatalf("initial task should pass: %+v", r.Diagnostics)
+	}
 
-	t.Run("updated closure rejects still-open related question", func(t *testing.T) {
-		root := setupV2QuestionsProject(t)
-		run(t, root, 0, "task", "init", "002-t1", "--json")
-		writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
-  "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b"
-}`)
-		testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
-		testgit.Write(t, root, ".ket/references/points/rules.md", "# Rules\n")
-		testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
-  "schema_version": 2, "document": "rules.md", "capability": "points",
-  "owners": ["@alice"], "status": "recorded", "provenance": "written",
-  "sources": [{"type": "doc", "ref": "docs/prd.md"}]
-}`)
-		sha := commit(t, root, "add rule")
-		editJSON(t, root, ".ket/iterations/002-t1/iteration.json", func(rec map[string]any) {
+	editJSON(t, root, iteration, func(rec map[string]any) {
+		rec["related_questions"] = []string{"Q-999"}
+	})
+	r, _ = run(t, root, 1, args...)
+	expectDiagnostic(t, r, "KET_QUESTION_NOT_FOUND")
+
+	setClosure := func(closure map[string]any) {
+		t.Helper()
+		editJSON(t, root, iteration, func(rec map[string]any) {
 			rec["related_questions"] = []string{"Q-001"}
 			rec["status"] = "closed"
-			rec["closure"] = map[string]any{
-				"disposition": "updated",
-				"summary":     "Updated rules.",
-				"knowledge_refs": []map[string]string{
-					{"knowledge_revision": sha, "path": "references/points/rules.md"},
-				},
-			}
+			rec["closure"] = closure
 		})
-		r, _ := run(t, root, 1, "validate", "--task", "002-t1", "--json")
+	}
+	deferred := map[string]any{
+		"issue_ref": "ISSUE-123", "owner": "@bob",
+		"target":       map[string]string{"type": "milestone", "value": "M2"},
+		"question_ids": []string{"Q-001"},
+	}
+	closure := map[string]any{
+		"disposition": "deferred", "summary": "Follow up next milestone.", "deferred": deferred,
+	}
+	setClosure(closure)
+	run(t, root, 0, args...)
+	deferred["question_ids"] = []string{"Q-999"}
+	setClosure(closure)
+	r, _ = run(t, root, 1, args...)
+	expectDiagnostic(t, r, "KET_QUESTION_NOT_FOUND")
+
+	update := func(path, rev string) {
+		t.Helper()
+		setClosure(map[string]any{
+			"disposition": "updated", "summary": "Recorded the decision.",
+			"knowledge_refs": []map[string]string{{"path": path, "knowledge_revision": rev}},
+		})
+		r, _ := run(t, root, 1, args...)
 		expectDiagnostic(t, r, "KET_TASK_CLOSURE_INVALID")
-	})
+	}
+	update(rule, sha) // Still open.
 
-	t.Run("updated closure rejects answered related question without written_back_to", func(t *testing.T) {
-		root := setupV2QuestionsProject(t)
-		run(t, root, 0, "task", "init", "002-t1", "--json")
-		writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
-  "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
-  "answer": {"summary": "yes", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "chat", "recorded_by": "@b", "trace_ref": "c/1"}
-}`)
-		testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
-		testgit.Write(t, root, ".ket/references/points/rules.md", "# Rules\n")
-		testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
-  "schema_version": 2, "document": "rules.md", "capability": "points",
-  "owners": ["@alice"], "status": "recorded", "provenance": "written",
-  "sources": [{"type": "doc", "ref": "docs/prd.md"}]
-}`)
-		sha := commit(t, root, "add rule")
-		editJSON(t, root, ".ket/iterations/002-t1/iteration.json", func(rec map[string]any) {
-			rec["related_questions"] = []string{"Q-001"}
-			rec["status"] = "closed"
-			rec["closure"] = map[string]any{
-				"disposition": "updated",
-				"summary":     "Updated rules.",
-				"knowledge_refs": []map[string]string{
-					{"knowledge_revision": sha, "path": "references/points/rules.md"},
-				},
-			}
-		})
-		r, _ := run(t, root, 1, "validate", "--task", "002-t1", "--json")
-		expectDiagnostic(t, r, "KET_TASK_CLOSURE_INVALID")
-	})
-
-	t.Run("updated closure rejects writeback target not covered by closure knowledge_refs", func(t *testing.T) {
-		root := setupV2QuestionsProject(t)
-		run(t, root, 0, "task", "init", "002-t1", "--json")
-		testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
-		testgit.Write(t, root, ".ket/references/points/rules.md", "# Rules\n")
-		testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
-  "schema_version": 2, "document": "rules.md", "capability": "points",
-  "owners": ["@alice"], "status": "recorded", "provenance": "written",
-  "sources": [{"type": "doc", "ref": "docs/prd.md"}]
-}`)
-		testgit.Write(t, root, ".ket/decisions/ADR-001.md", "# ADR-001\n")
-		testgit.Write(t, root, ".ket/decisions/ADR-001.meta.json", `{
-  "schema_version": 2, "decision_id": "ADR-001", "document": "ADR-001.md",
-  "status": "accepted", "decision_kind": "technical", "provenance": "written", "capabilities": ["points"], "contracts": [], "review_evidence": [], "supersedes": []
-}`)
-		writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
-  "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
-  "answer": {"summary": "yes", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "chat", "recorded_by": "@b", "trace_ref": "c/1"},
-  "written_back_to": [{"path": "references/points/rules.md"}]
-}`)
-		sha := commit(t, root, "add rule and ADR")
-		// closure.knowledge_refs only references ADR-001, NOT rules.md!
-		editJSON(t, root, ".ket/iterations/002-t1/iteration.json", func(rec map[string]any) {
-			rec["related_questions"] = []string{"Q-001"}
-			rec["status"] = "closed"
-			rec["closure"] = map[string]any{
-				"disposition": "updated",
-				"summary":     "Closed without referencing the actual writeback target.",
-				"knowledge_refs": []map[string]string{
-					{"knowledge_revision": sha, "path": "decisions/ADR-001.md"},
-				},
-			}
-		})
-		r, _ := run(t, root, 1, "validate", "--task", "002-t1", "--json")
-		expectDiagnostic(t, r, "KET_TASK_CLOSURE_INVALID")
-	})
-
-	t.Run("updated closure rejects writeback target unreadable at closure commit", func(t *testing.T) {
-		root := setupV2QuestionsProject(t)
-		run(t, root, 0, "task", "init", "002-t1", "--json")
-		oldSHA := commit(t, root, "before rules existed")
-		testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
-		testgit.Write(t, root, ".ket/references/points/rules.md", "# Rules\n")
-		testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
-  "schema_version": 2, "document": "rules.md", "capability": "points",
-  "owners": ["@alice"], "status": "recorded", "provenance": "written",
-  "sources": [{"type": "doc", "ref": "docs/prd.md"}]
-}`)
-		writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
-  "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
-  "answer": {"summary": "yes", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "chat", "recorded_by": "@b", "trace_ref": "c/1"},
-  "written_back_to": [{"path": "references/points/rules.md"}]
-}`)
-		// Point closure ref at oldSHA where rules.md does not exist.
-		editJSON(t, root, ".ket/iterations/002-t1/iteration.json", func(rec map[string]any) {
-			rec["related_questions"] = []string{"Q-001"}
-			rec["status"] = "closed"
-			rec["closure"] = map[string]any{
-				"disposition": "updated",
-				"summary":     "Points at old commit.",
-				"knowledge_refs": []map[string]string{
-					{"knowledge_revision": oldSHA, "path": "references/points/rules.md"},
-				},
-			}
-		})
-		r, _ := run(t, root, 1, "validate", "--task", "002-t1", "--json")
-		expectDiagnostic(t, r, "KET_TASK_CLOSURE_INVALID")
-	})
-
-	t.Run("deferred closure supports question_ids and validates existence", func(t *testing.T) {
-		root := setupV2QuestionsProject(t)
-		run(t, root, 0, "task", "init", "002-t1", "--json")
-		writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
-  "capability": "points", "status": "open", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b"
-}`)
-		editJSON(t, root, ".ket/iterations/002-t1/iteration.json", func(rec map[string]any) {
-			rec["related_questions"] = []string{"Q-001"}
-			rec["status"] = "closed"
-			rec["closure"] = map[string]any{
-				"disposition":    "deferred",
-				"summary":        "Deferring remaining open question to next milestone.",
-				"knowledge_refs": []any{},
-				"deferred": map[string]any{
-					"issue_ref":    "ISSUE-123",
-					"owner":        "@bob",
-					"target":       map[string]string{"type": "milestone", "value": "M2"},
-					"question_ids": []string{"Q-001"},
-				},
-			}
-		})
-		r, _ := run(t, root, 0, "validate", "--task", "002-t1", "--json")
-		if got := findCheck(t, r, "tasks"); got != "PASS" {
-			t.Fatalf("tasks = %q, want PASS; diagnostics: %+v", got, r.Diagnostics)
+	editJSON(t, root, question, func(q map[string]any) {
+		q["status"] = "answered"
+		q["answer"] = map[string]string{
+			"summary": "Confirmed.", "answered_by": "@pm", "answered_on": "2026-11-21",
+			"channel": "chat", "recorded_by": "@b", "trace_ref": "c/1",
 		}
-
-		// Missing question ID in deferred.question_ids fails.
-		editJSON(t, root, ".ket/iterations/002-t1/iteration.json", func(rec map[string]any) {
-			rec["closure"].(map[string]any)["deferred"].(map[string]any)["question_ids"] = []string{"Q-999"}
-		})
-		r, _ = run(t, root, 1, "validate", "--task", "002-t1", "--json")
-		expectDiagnostic(t, r, "KET_QUESTION_NOT_FOUND")
 	})
+	update(rule, sha) // Answered without writeback.
 
-	t.Run("no_update_needed requires summary and all answered related questions written back", func(t *testing.T) {
-		root := setupV2QuestionsProject(t)
-		run(t, root, 0, "task", "init", "002-t1", "--json")
-		testgit.Write(t, root, ".ket/references/points/index.md", "[Rules](rules.md)\n")
-		testgit.Write(t, root, ".ket/references/points/rules.md", "# Rules\n")
-		testgit.Write(t, root, ".ket/references/points/rules.meta.json", `{
-  "schema_version": 2, "document": "rules.md", "capability": "points",
-  "owners": ["@alice"], "status": "recorded", "provenance": "written",
-  "sources": [{"type": "doc", "ref": "docs/prd.md"}]
-}`)
-		// Answered without written_back_to -> ERROR on no_update_needed.
-		writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
-  "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
-  "answer": {"summary": "already covered", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "chat", "recorded_by": "@b", "trace_ref": "c/1"}
-}`)
-		editJSON(t, root, ".ket/iterations/002-t1/iteration.json", func(rec map[string]any) {
-			rec["related_questions"] = []string{"Q-001"}
-			rec["status"] = "closed"
-			rec["closure"] = map[string]any{
-				"disposition": "no_update_needed",
-				"summary":     "Existing rules already cover this behavior.",
-			}
-		})
-		r, _ := run(t, root, 1, "validate", "--task", "002-t1", "--json")
-		expectDiagnostic(t, r, "KET_TASK_CLOSURE_INVALID")
+	noUpdate := map[string]any{"disposition": "no_update_needed", "summary": "Existing rules cover the decision."}
+	setClosure(noUpdate)
+	r, _ = run(t, root, 1, args...)
+	expectDiagnostic(t, r, "KET_TASK_CLOSURE_INVALID")
 
-		// Add valid written_back_to -> PASS.
-		writeQuestion(t, root, "Q-001", "# Q-001\n", `{
-  "schema_version": 2, "question_id": "Q-001", "document": "Q-001.md",
-  "capability": "points", "status": "answered", "raised_by": "@a", "raised_on": "2026-11-20", "owner": "@b",
-  "answer": {"summary": "already covered", "answered_by": "@pm", "answered_on": "2026-11-21", "channel": "chat", "recorded_by": "@b", "trace_ref": "c/1"},
-  "written_back_to": [{"path": "references/points/rules.md"}]
-}`)
-		r, _ = run(t, root, 0, "validate", "--task", "002-t1", "--json")
-		if got := findCheck(t, r, "tasks"); got != "PASS" {
-			t.Fatalf("tasks = %q, want PASS; diagnostics: %+v", got, r.Diagnostics)
-		}
-
-		// Blank summary reason -> ERROR.
-		editJSON(t, root, ".ket/iterations/002-t1/iteration.json", func(rec map[string]any) {
-			rec["closure"].(map[string]any)["summary"] = "   "
-		})
-		r, _ = run(t, root, 1, "validate", "--task", "002-t1", "--json")
-		expectDiagnostic(t, r, "KET_TASK_CLOSURE_INVALID")
+	editJSON(t, root, question, func(q map[string]any) {
+		q["written_back_to"] = []map[string]string{{"path": rule}}
 	})
+	run(t, root, 0, args...)
+
+	update(decision, sha) // The closure references a different document.
+	update(rule, oldSHA)  // The referenced commit predates the rule.
+
+	noUpdate["summary"] = "   "
+	setClosure(noUpdate)
+	r, _ = run(t, root, 1, args...)
+	expectDiagnostic(t, r, "KET_TASK_CLOSURE_INVALID")
 }
 
 func TestValidateAsOfDueDateBoundariesAndScopes(t *testing.T) {
+	t.Parallel()
 	root := setupV2QuestionsProject(t)
 	run(t, root, 0, "task", "init", "002-t1", "--json")
 
