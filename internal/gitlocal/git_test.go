@@ -32,24 +32,43 @@ func TestMissingPromisorObjectStaysOffline(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	testgit.Run(t, clone, "remote", "set-url", "origin", server.URL)
-	testgit.Run(t, clone, "--no-lazy-fetch", "cat-file", "-t", "HEAD")
 	packsBefore := packNames(t, clone)
 
-	r, err := Open(t.Context(), testgit.Path(t), clone)
-	if err != nil {
+	for _, tc := range []struct{ name, git string }{
+		{name: "installed", git: testgit.Path(t)},
+		{name: "without offline flag", git: gitWithoutNoLazyFetch(t)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, err := Open(t.Context(), tc.git, clone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.name == "without offline flag" && r.supportsNoLazyFetch {
+				t.Fatal("expected offline option to be unavailable")
+			}
+			if _, _, err := r.Resolve(t.Context(), ""); err != nil {
+				t.Fatalf("commit exists locally: %v", err)
+			}
+			if _, err := r.Blob(t.Context(), oid, 1024); !errors.Is(err, ErrUnavailable) {
+				t.Fatalf("missing blob: %v", err)
+			}
+			if n := hits.Load(); n != 0 || packsBefore != packNames(t, clone) {
+				t.Fatalf("lazy fetch side effects: HTTP requests=%d, before=%s after=%s", n, packsBefore, packNames(t, clone))
+			}
+		})
+	}
+}
+
+func gitWithoutNoLazyFetch(t *testing.T) string {
+	t.Helper()
+	script := filepath.Join(t.TempDir(), "git")
+	// Exercise the protocol allowlist even if the installed Git supports the newer environment guard.
+	body := "#!/bin/sh\nfor arg do\n  [ \"$arg\" != --no-lazy-fetch ] || exit 129\ndone\nunset GIT_NO_LAZY_FETCH\nexec " +
+		shellQuote(testgit.Path(t)) + " \"$@\"\n"
+	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := r.Resolve(t.Context(), ""); err != nil {
-		t.Fatalf("commit exists locally: %v", err)
-	}
-	_, err = r.Blob(t.Context(), oid, 1024)
-	if !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("missing blob: %v", err)
-	}
-	t.Logf("missing object failed locally: %v", err)
-	if n := hits.Load(); n != 0 || packsBefore != packNames(t, clone) {
-		t.Fatalf("lazy fetch side effects: HTTP requests=%d, before=%s after=%s", n, packsBefore, packNames(t, clone))
-	}
+	return script
 }
 
 func TestEnvironmentAndReplaceRefsAreIgnored(t *testing.T) {
@@ -99,7 +118,7 @@ func TestGuardedWorktreeStatus(t *testing.T) {
 	testgit.Run(t, root, "add", ".")
 	testgit.Run(t, root, "commit", "--quiet", "-m", "initial")
 	testgit.Write(t, root, "file.txt", "dirty content with a new size")
-	testgit.Write(t, root, ".gitattributes", "*.txt filter=probe\n")
+	testgit.Write(t, root, ".gitattributes", "*.txt filter=Probe\n")
 	canary := filepath.Join(t.TempDir(), "observable")
 	script := filepath.Join(t.TempDir(), "canary")
 	body := "#!/bin/sh\nprintf 'executed\\n' > " + shellQuote(canary) + "\n"
@@ -127,45 +146,48 @@ func TestGuardedWorktreeStatus(t *testing.T) {
 		t.Fatalf("status changed the index: %v", err)
 	}
 
-	for _, mode := range []string{"clean", "process"} {
-		key := "filter.probe." + mode
-		testgit.Run(t, root, "config", key, shellQuote(script))
-		if _, err := r.WorktreeStatus(t.Context()); !errors.Is(err, ErrUnsafe) {
-			t.Fatalf("configured %s: expected refusal, got %v", mode, err)
-		}
-		_, _, err := r.Resolve(t.Context(), "")
-		if err != nil {
-			t.Fatalf("a fixed tree remains usable: %v", err)
-		}
-		testgit.Run(t, root, "config", "--unset", key)
+	testgit.Write(t, root, ".git/filters.conf", "[filter \"Probe\"]\n\tclean = "+shellQuote(script)+"\n")
+	testgit.Run(t, root, "config", "include.path", "filters.conf")
+	testgit.Run(t, root, "config", "includeIf.onbranch:*.path", "filters.conf")
+	testgit.Run(t, root, "config", "extensions.worktreeConfig", "true")
+	testgit.Run(t, root, "config", "--worktree", "filter.Probe.process", shellQuote(script))
+	testgit.Run(t, root, "config", "--worktree", "filter.Probe.required", "true")
+	r = mustOpen(t, root)
+	status, err = r.WorktreeStatus(t.Context())
+	if err != nil || !bytes.Contains(status, []byte("file.txt\x00")) {
+		t.Fatalf("expected dirty path with configured filters: %q, %v", status, err)
+	}
+	head, err := r.ResolveCode(t.Context(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if changes, err := r.Changes(t.Context(), head, head, true); err != nil || len(changes) == 0 {
+		t.Fatalf("expected worktree changes with configured filters: %v, %v", changes, err)
 	}
 	if _, err := os.Stat(canary); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("an external program may have run: %v", err)
 	}
 }
 
-func TestFailClosedOnUnsupportedGitAndLayout(t *testing.T) {
+func TestSharedAlternatesAndUnsupportedGrafts(t *testing.T) {
 	root := testgit.Init(t, "sha1")
 	if _, _, err := mustOpen(t, root).Resolve(t.Context(), ""); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("unborn HEAD: %v", err)
 	}
 
-	script := filepath.Join(t.TempDir(), "git")
-	body := "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'git version 2.44.0'; else exit 129; fi\n"
-	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
-		t.Fatal(err)
+	testgit.Write(t, root, "file", "shared object")
+	testgit.Run(t, root, "add", ".")
+	testgit.Run(t, root, "commit", "-qm", "initial")
+	oid := testgit.Run(t, root, "rev-parse", "HEAD:file")
+	clone := filepath.Join(t.TempDir(), "clone")
+	testgit.Run(t, root, "clone", "--shared", "--quiet", root, clone)
+	r := mustOpen(t, clone)
+	if got, err := r.Blob(t.Context(), oid, 1024); err != nil || string(got) != "shared object" {
+		t.Fatalf("read alternate object: %q, %v", got, err)
 	}
-	if _, err := Open(t.Context(), script, root); !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("Git lacking offline option: %v", err)
-	}
-	testgit.Run(t, root, "config", "include.path", "elsewhere")
-	if _, err := Open(t.Context(), testgit.Path(t), root); !errors.Is(err, ErrUnsafe) {
-		t.Fatalf("config include: %v", err)
-	}
-	testgit.Run(t, root, "config", "--unset", "include.path")
-	testgit.Write(t, root, ".git/objects/info/alternates", "/different/objects\n")
-	if _, err := Open(t.Context(), testgit.Path(t), root); !errors.Is(err, ErrUnsafe) {
-		t.Fatalf("object alternates: %v", err)
+	testgit.Write(t, clone, ".git/info/grafts", "")
+	if _, err := Open(t.Context(), testgit.Path(t), clone); !errors.Is(err, ErrUnsafe) {
+		t.Fatalf("history grafts must remain disabled: %v", err)
 	}
 }
 

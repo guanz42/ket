@@ -29,13 +29,6 @@ func (d *Directory) Update(
 		return err
 	}
 	parent := int(d.dir.Fd())
-	local, err := localLockingVolume(parent)
-	if err != nil {
-		return err
-	}
-	if !local {
-		return fmt.Errorf("%w: volume is outside the local flock support set", ErrUnsupported)
-	}
 	lockName := lockPrefix + name
 	lock, err := openPrivate(parent, lockName, unix.O_RDWR|unix.O_CREAT|unix.O_EXCL)
 	if errors.Is(err, fs.ErrExist) {
@@ -85,8 +78,8 @@ func (d *Directory) checkPrivate() error {
 	if err != nil {
 		return err
 	}
-	if info.Mode() != fs.ModeDir|0o700 {
-		return fmt.Errorf("%w: directory must have mode 0700", ErrUnsafe)
+	if !info.IsDir() || info.Mode().Perm()&0o002 != 0 {
+		return fmt.Errorf("%w: update directory must be a directory writable only by its owner or group", ErrUnsafe)
 	}
 	return nil
 }
@@ -106,10 +99,9 @@ func openPrivate(parent int, name string, flags int) (*os.File, error) {
 		file.Close()
 		return nil, err
 	}
-	private := stat.Mode == unix.S_IFREG|0o600 && stat.Uid == uint32(os.Geteuid()) && stat.Nlink == 1
-	if !private {
+	if stat.Mode&unix.S_IFMT != unix.S_IFREG || stat.Mode&0o002 != 0 {
 		file.Close()
-		return nil, fmt.Errorf("%w: %s must be an owned, private regular file", ErrUnsafe, name)
+		return nil, fmt.Errorf("%w: %s must be a regular file writable only by its owner or group", ErrUnsafe, name)
 	}
 	return file, nil
 }
@@ -122,8 +114,11 @@ func lockExclusive(ctx context.Context, lock *os.File) error {
 		if err == nil {
 			return nil
 		}
-		if !errors.Is(err, unix.EWOULDBLOCK) && !errors.Is(err, unix.EINTR) {
+		if errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.ENOTSUP) {
 			return fmt.Errorf("%w: flock: %w", ErrUnsupported, err)
+		}
+		if !errors.Is(err, unix.EWOULDBLOCK) && !errors.Is(err, unix.EINTR) {
+			return err
 		}
 		select {
 		case <-ctx.Done():

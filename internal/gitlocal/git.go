@@ -27,6 +27,7 @@ var (
 type Repository struct {
 	git, root, gitDir, commonDir string
 	Format, Version              string
+	supportsNoLazyFetch          bool
 }
 
 func Open(ctx context.Context, trustedGit, root string) (*Repository, error) {
@@ -50,13 +51,15 @@ func Open(ctx context.Context, trustedGit, root string) (*Repository, error) {
 	}
 	repo.Version = strings.TrimSpace(string(version))
 	// Probe the option itself rather than trusting a vendor-specific version string.
-	if _, err := repo.run(ctx, 1024, "--no-lazy-fetch", "--version"); err != nil {
-		return nil, fmt.Errorf("Git requires --no-lazy-fetch (Git 2.45 or compatible): %w", err)
+	_, err = repo.run(ctx, 1024, "--no-lazy-fetch", "--version")
+	if err != nil && !exitStatus(err, 129) {
+		return nil, err
 	}
+	repo.supportsNoLazyFetch = err == nil
 	if err := repo.checkLayout(); err != nil {
 		return nil, err
 	}
-	if err := repo.checkConfig(ctx, false); err != nil {
+	if _, err := repo.checkConfig(ctx, false); err != nil {
 		return nil, err
 	}
 	out, err := repo.inRepo(ctx, 1024, "rev-parse", "--show-object-format")
@@ -168,25 +171,22 @@ func (r *Repository) checkLayout() error {
 			}
 		}
 	}
-	for _, name := range []string{"objects/info/alternates", "info/grafts"} {
-		_, err := os.Lstat(filepath.Join(r.commonDir, name))
-		if !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("%w: unexpected Git metadata at %s", ErrUnsafe, name)
-		}
+	if _, err := os.Lstat(filepath.Join(r.commonDir, "info/grafts")); !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%w: unexpected Git metadata at info/grafts", ErrUnsafe)
 	}
 	return nil
 }
 
-func (r *Repository) checkConfig(ctx context.Context, worktree bool) error {
-	args := []string{"config", "--file", filepath.Join(r.commonDir, "config"), "--no-includes", "--null", "--list"}
-	out, err := r.run(ctx, 1<<20, args...)
+func (r *Repository) checkConfig(ctx context.Context, worktree bool) ([]string, error) {
+	out, err := r.inRepo(ctx, 1<<20, "config", "--includes", "--null", "--list")
 	if err != nil {
-		return err
+		return nil, err
 	}
+	filters := []string{}
+	seen := map[string]bool{}
 	var bare bool
 	for config := range strings.SplitSeq(string(out), "\x00") {
 		key, value, hasValue := strings.Cut(config, "\n")
-		key = strings.ToLower(key)
 		switch {
 		case key == "core.bare":
 			switch strings.ToLower(value) {
@@ -195,22 +195,28 @@ func (r *Repository) checkConfig(ctx context.Context, worktree bool) error {
 			case "", "false", "no", "off", "0":
 				bare = !hasValue
 			default:
-				return fmt.Errorf("%w: invalid core.bare value", ErrUnsafe)
+				return nil, fmt.Errorf("%w: invalid core.bare value", ErrUnsafe)
 			}
 		case key == "core.worktree":
 			if !hasValue || !r.matchesWorktree(value) {
-				return fmt.Errorf("%w: core.worktree does not match the selected worktree", ErrUnsafe)
+				return nil, fmt.Errorf("%w: core.worktree does not match the selected worktree", ErrUnsafe)
 			}
-		case key == "include.path", strings.HasPrefix(key, "includeif."), key == "extensions.worktreeconfig":
-			return fmt.Errorf("%w: %s", ErrUnsafe, key)
-		case worktree && strings.HasPrefix(key, "filter."):
-			return fmt.Errorf("%w: external filter configuration (%s)", ErrUnsafe, key)
+		case worktree && strings.HasPrefix(key, "filter.") && !seen[key]:
+			// Repository attributes can activate filters even with core.attributesFile disabled.
+			setting := key[strings.LastIndexByte(key, '.')+1:]
+			switch setting {
+			case "clean", "process", "smudge":
+				filters = append(filters, "-c", key+"=")
+			case "required":
+				filters = append(filters, "-c", key+"=false")
+			}
+			seen[key] = true
 		}
 	}
 	if bare && r.gitDir == r.commonDir {
-		return fmt.Errorf("%w: bare repository", ErrUnsafe)
+		return nil, fmt.Errorf("%w: bare repository", ErrUnsafe)
 	}
-	return nil
+	return filters, nil
 }
 
 func (r *Repository) matchesWorktree(value string) bool {
@@ -416,19 +422,23 @@ func (r *Repository) WorktreeStatus(ctx context.Context) ([]byte, error) {
 	if err := r.checkLayout(); err != nil {
 		return nil, err
 	}
-	if err := r.checkConfig(ctx, true); err != nil {
+	filters, err := r.checkConfig(ctx, true)
+	if err != nil {
 		return nil, err
 	}
 	args := []string{"status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignore-submodules=all"}
-	return r.inRepo(ctx, 1<<20, args...)
+	return r.inRepo(ctx, 1<<20, append(filters, args...)...)
 }
 
 func (r *Repository) repoArgs(args ...string) []string {
 	prefix := []string{
-		"--no-lazy-fetch", "--no-pager", "--git-dir=" + r.gitDir, "--work-tree=" + r.root,
+		"--no-pager", "--git-dir=" + r.gitDir, "--work-tree=" + r.root,
 		"-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false",
 		"-c", "submodule.recurse=false", "-c", "core.hooksPath=/dev/null",
 		"-c", "core.attributesFile=/dev/null",
+	}
+	if r.supportsNoLazyFetch {
+		prefix = append(prefix, "--no-lazy-fetch")
 	}
 	return append(prefix, args...)
 }

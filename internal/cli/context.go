@@ -94,6 +94,10 @@ type contextSelection struct {
 	draft                *contextSource
 	pinned               string
 	consistent           string
+	mode                 string
+	quickRepoID          string
+	targetFiles          []string
+	unmappedFiles        []string
 	taskRecords          []taskRecord
 	taskCapabilities     map[string]bool
 	taskContracts        map[string]bool
@@ -137,6 +141,9 @@ func newContextSelection(a *invocation, p *project) contextSelection {
 	return contextSelection{
 		invocation: a, project: p,
 		consistent:           "fixed_git_commits",
+		mode:                 "task",
+		targetFiles:          []string{},
+		unmappedFiles:        []string{},
 		taskCapabilities:     map[string]bool{},
 		taskContracts:        map[string]bool{},
 		directQuestions:      map[string]bool{},
@@ -167,11 +174,17 @@ func (a *invocation) taskContext() {
 		return
 	}
 	s := newContextSelection(a, p)
+	switch {
+	case a.scanWorktree:
+		s.mode, s.consistent = "worktree", "best_effort"
+	case a.task == "":
+		s.mode = "files"
+	}
 	defer s.emit()
 	if !s.openFixed() {
 		return
 	}
-	if a.revision == "" || a.includeWorktree {
+	if a.task != "" && (a.revision == "" || a.includeWorktree) {
 		w := a.worktree(p)
 		if w != nil {
 			defer w.Close()
@@ -183,7 +196,18 @@ func (a *invocation) taskContext() {
 			s.queue = append(s.queue, contextSeed{path: name, reason: "knowledge_entrypoint", source: s.fixed})
 		}
 	}
-	records := s.seedTask()
+	var records []taskRecord
+	if a.task != "" {
+		records = s.seedTask()
+	} else {
+		if s.fixed == nil {
+			return
+		}
+		records = s.seedFromFiles()
+		if s.code != 0 {
+			return
+		}
+	}
 	initial := len(s.queue)
 	for i := 0; i < initial; i++ {
 		s.selectItem(s.queue[i])
@@ -334,12 +358,16 @@ func (s *contextSelection) seedRelated(records []taskRecord) {
 		}
 	}
 
-	// Related data contracts: explicit task related_contracts + contracts matching task capabilities.
+	// Direct contract associations and contracts matching selected capabilities.
+	contractReason := "task_contract"
+	if s.mode != "task" {
+		contractReason = "impact_rule_contract"
+	}
 	matchedDataContracts := map[string]bool{}
 	for _, cid := range sortedKeys(contracts) {
 		if c, ok := s.contractsByID[cid]; ok {
 			s.queue = append(s.queue, contextSeed{
-				path: c.Path, reason: "task_contract", scope: cid, source: s.fixed, explicit: true,
+				path: c.Path, reason: contractReason, scope: cid, source: s.fixed, explicit: true,
 			})
 			matchedDataContracts[cid] = true
 			resolvedAny = true
@@ -443,7 +471,7 @@ func (s *contextSelection) seedRelated(records []taskRecord) {
 		}
 	}
 
-	if !hasAnyInput || (!resolvedAny && len(capabilities) == 0) {
+	if s.mode == "task" && (!hasAnyInput || (!resolvedAny && len(capabilities) == 0)) {
 		s.limited = true
 		s.review("KET_EVIDENCE_INCOMPLETE", "", "task has no resolvable knowledge association; add a capability ID, contract ID, question ID, or knowledge reference")
 	}
@@ -758,7 +786,7 @@ func (s *contextSelection) questionByPath(source *contextSource, p string) (ques
 func (s *contextSelection) scope(seed contextSeed) (category string, historical bool, err error) {
 	name, cfg := seed.path, seed.source.cfg
 	taskDir := path.Join(cfg.Knowledge.Tasks, s.task)
-	isTask := inside(name, taskDir)
+	isTask := s.task != "" && inside(name, taskDir)
 	metadata := isTask && name == path.Join(taskDir, taskMetadata)
 	if !safeDocument(name) && !metadata {
 		return "", false, fmt.Errorf("not an allowed Markdown knowledge path: %q", name)
@@ -1556,14 +1584,29 @@ func (s *contextSelection) buildSummary() contextSummary {
 			strings.Join(unverifiedRulePaths, ", "),
 		))
 	}
+	if s.quickRepoID != "" {
+		repoSet[s.quickRepoID] = true
+	}
 
 	navHints := []string{}
 	if s.limited || s.code != 0 {
-		if len(s.taskCapabilities) == 0 && len(s.taskContracts) == 0 && len(s.directQuestions) == 0 {
+		if s.mode == "task" && len(s.taskCapabilities)+len(s.taskContracts)+len(s.directQuestions) == 0 {
 			navHints = append(navHints, fmt.Sprintf(
 				"Add related_capabilities, related_contracts, related_questions, or knowledge_refs to %s",
 				path.Join(s.taskDirForHints(), taskMetadata),
 			))
+		}
+		if s.mode != "task" && s.code == 0 {
+			switch {
+			case len(s.targetFiles) == 0:
+				navHints = append(navHints, "No target files in the worktree")
+			case len(s.unmappedFiles) == len(s.targetFiles):
+				navHints = append(navHints, "No impact_rules matched the target files. Use --json to inspect unmapped_files")
+			case len(s.unmappedFiles) > 0:
+				navHints = append(navHints, fmt.Sprintf(
+					"%d target file(s) have no impact_rules mapping. Use --json to inspect unmapped_files", len(s.unmappedFiles),
+				))
+			}
 		}
 		if s.fixed != nil {
 			if len(s.fixed.cfg.Knowledge.Entrypoints) > 0 {

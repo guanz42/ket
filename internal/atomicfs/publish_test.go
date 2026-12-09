@@ -127,8 +127,46 @@ func TestLeafAndParentGuards(t *testing.T) {
 	}
 }
 
+func TestPublishThroughSymlinkedParentInGroupDirectory(t *testing.T) {
+	root := t.TempDir()
+	shared := filepath.Join(root, "shared")
+	if err := os.MkdirAll(filepath.Join(shared, "nested"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(shared, "nested"), 0o775); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(root, "alias")
+	if err := os.Symlink(shared, alias); err != nil {
+		t.Fatal(err)
+	}
+	d, err := OpenCanonical(filepath.Join(alias, "nested"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if err := d.PublishFile("file", []byte("created")); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.PublishFile("file", []byte("overwritten")); !errors.Is(err, fs.ErrExist) {
+		t.Fatalf("publish over existing file: %v", err)
+	}
+	if got := string(read(t, shared, "nested/file")); got != "created" {
+		t.Fatalf("published file = %q", got)
+	}
+	if err := os.Symlink(shared, filepath.Join(shared, "nested", "link")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Subdirectory("link", false); !errors.Is(err, ErrUnsafe) {
+		t.Fatalf("traversed symlink inside the opened directory: %v", err)
+	}
+}
+
 func TestBindingUpdatesAcrossProcesses(t *testing.T) {
 	root := privateDir(t)
+	if err := os.Chmod(root, 0o775); err != nil {
+		t.Fatal(err)
+	}
 	workers := startWorkers(t, "increment", root)
 	for _, worker := range workers {
 		if err := worker.cmd.Wait(); err != nil {
@@ -147,11 +185,27 @@ func TestBindingUpdatesAcrossProcesses(t *testing.T) {
 	if got := string(read(t, root, "repo-bindings.json")); got != strconv.Itoa(len(workers)) {
 		t.Fatalf("failed update changed data: %q", got)
 	}
-	if err := os.Chmod(filepath.Join(root, "repo-bindings.json"), 0o644); err != nil {
+	binding := filepath.Join(root, "repo-bindings.json")
+	if err := os.Chmod(binding, 0o664); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(root, lockPrefix+"repo-bindings.json"), 0o664); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(binding, filepath.Join(root, "old-bindings.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Update(t.Context(), "repo-bindings.json", increment); err != nil {
+		t.Fatalf("update group-writable settings file: %v", err)
+	}
+	if got := string(read(t, root, "old-bindings.json")); got != strconv.Itoa(len(workers)) {
+		t.Fatalf("atomic update modified another hardlink: %q", got)
+	}
+	if err := os.Chmod(binding, 0o666); err != nil {
 		t.Fatal(err)
 	}
 	if err := d.Update(t.Context(), "repo-bindings.json", increment); !errors.Is(err, ErrUnsafe) {
-		t.Fatalf("too-permissive settings file: %v", err)
+		t.Fatalf("world-writable settings file: %v", err)
 	}
 }
 

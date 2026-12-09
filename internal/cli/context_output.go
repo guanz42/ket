@@ -14,7 +14,14 @@ func (s *contextSelection) emit() {
 	} else if !s.json {
 		summary := s.buildSummary()
 		var b strings.Builder
-		fmt.Fprintf(&b, "Task %s | content %s | %s\n", s.task, unavailable(s.pinned), s.discovery())
+		if s.mode == "task" {
+			fmt.Fprintf(&b, "Task %s | content %s | %s\n", s.task, unavailable(s.pinned), s.discovery())
+		} else {
+			fmt.Fprintf(&b, "%s | content %s | %s\n", s.quickTitle(), unavailable(s.pinned), s.discovery())
+			for _, hint := range summary.NavigationHints {
+				fmt.Fprintln(&b, hint)
+			}
+		}
 		if len(summary.Capabilities) > 0 || summary.OpenQuestionCount > 0 || summary.PendingWritebackCount > 0 {
 			fmt.Fprintf(&b, "Capabilities: %s | Open questions: %d | Pending writebacks: %d\n",
 				orNone(summary.Capabilities), summary.OpenQuestionCount, summary.PendingWritebackCount)
@@ -39,8 +46,8 @@ func (s *contextSelection) emit() {
 	if s.pinned != "" {
 		commits["knowledge"] = s.pinned
 	}
-	s.response.Result = map[string]any{
-		"task_slug": s.task, "requested_revision": requested, "revision_source": source,
+	result := map[string]any{
+		"mode": s.mode, "task_slug": s.task, "requested_revision": requested, "revision_source": source,
 		"resolved_revision": optional(s.pinned), "snapshot_consistency": s.consistent,
 		"governance_status": "UNVERIFIED",
 		"discovery_status":  s.discovery(), "repository_revisions": commits,
@@ -53,6 +60,17 @@ func (s *contextSelection) emit() {
 			"max_read_bytes": contextReadSize, "max_markdown_bytes": contextBodySize,
 		},
 	}
+	if s.mode != "task" {
+		result["task_slug"] = nil
+		result["repository_id"] = optional(s.quickRepoID)
+		result["target_files"] = s.targetFiles
+		result["unmapped_files"] = s.unmappedFiles
+	}
+	s.response.Result = result
+}
+
+func (s *contextSelection) quickTitle() string {
+	return fmt.Sprintf("Context (%s) — %s, %d target files", s.mode, unavailable(s.quickRepoID), len(s.targetFiles))
 }
 
 func (s *contextSelection) discovery() string {
@@ -149,7 +167,11 @@ func formatRuleSourcesCompact(sources []ruleSourceRef) string {
 func (s *contextSelection) markdownHeader() string {
 	summary := s.buildSummary()
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Task context — %s\n\n", s.task)
+	if s.mode == "task" {
+		fmt.Fprintf(&b, "# Task context — %s\n\n", s.task)
+	} else {
+		fmt.Fprintf(&b, "# %s\n\n", s.quickTitle())
+	}
 	fmt.Fprintf(&b, "- Content commit: %s\n- Snapshot: %s\n- Discovery: %s\n- Known omissions: %d\n",
 		unavailable(s.pinned),
 		s.consistent,

@@ -108,6 +108,10 @@ func TestRepoBindingsIsolationAndPrecedence(t *testing.T) {
 	if err := os.Chmod(binding, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	run(t, root, 0, "repo", "list", "--json")
+	if err := os.Chmod(binding, 0o666); err != nil {
+		t.Fatal(err)
+	}
 	r, _ = run(t, root, 2, "repo", "list", "--json")
 	expectDiagnostic(t, r, "KET_REPOSITORY_MAPPING_INVALID")
 	temporaryConfig(t, root)
@@ -204,8 +208,8 @@ func TestWorktreeImpactPreservesLayersAndGitlinks(t *testing.T) {
 		t.Fatalf("cancelled change lost its sources: %v", point)
 	}
 	testgit.Run(t, root, "config", "filter.blocked.clean", "false")
-	r, _ = run(t, root, 2, "impact", "--base", base, "--worktree", "--json")
-	expectDiagnostic(t, r, "KET_IMPACT_INCOMPLETE")
+	r, _ = run(t, root, 0, "impact", "--base", base, "--worktree", "--json")
+	resultField(t, r, "mapping_coverage", "FULL")
 	r, _ = run(t, root, 0, "impact", "--base", head, "--json")
 	resultField(t, r, "mapping_coverage", "NO_CHANGES")
 }

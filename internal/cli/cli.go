@@ -49,6 +49,10 @@ Usage: ket [--root DIR] <command> [options]
            [--no-table-impact] [--repo-path ID=ABS_PATH]
   context --task SLUG [--knowledge-rev SHA] [--include-worktree]
                       [--format markdown [--include-candidates]]
+  context --worktree [--repo ID] [--repo-path ID=ABS_PATH] [--knowledge-rev SHA]
+                     [--format markdown [--include-candidates]]
+  context --files PATH[,PATH...] [--repo ID] [--repo-path ID=ABS_PATH] [--knowledge-rev SHA]
+                                [--format markdown [--include-candidates]]
 
 Task slugs use NNN-name (001-999), for example 001-billing.
 All commands support --json. Use --root or KET_ROOT to select the knowledge root.
@@ -56,22 +60,23 @@ Run ket validate to check the current knowledge worktree.
 `
 
 type options struct {
-	root, projectID, title, sourceType, source, owner, stages string
-	task, revision, scope, format, asOf                       string
-	json, yes, dryRun, includeWorktree, candidates, help      bool
-	repoID, repoPath                                          string
-	base, compareHead, governanceRev                          string
-	declarationPath                                           string
-	repoPaths                                                 map[string]string
-	repoRevs                                                  map[string]string
-	scanContracts, scanTables, scanRepos                      []string
-	staleCapabilities, staleContracts                         []string
-	searchRepos                                               []string
-	initRepos, initCapabilities, initContracts, initQuestions []string
-	questionCapability, raisedBy, raisedOn, askedTo, due      string
-	interimAssumption                                         string
-	adrKind, adrProvenance, adrStatus                         string
-	adrSupersedes                                             []string
+	root, projectID, title, sourceType, source, owner, stages           string
+	task, revision, scope, format, asOf                                 string
+	json, yes, dryRun, includeWorktree, candidates, help                bool
+	repoID, repoPath                                                    string
+	base, compareHead, governanceRev                                    string
+	declarationPath                                                     string
+	repoPaths                                                           map[string]string
+	repoRevs                                                            map[string]string
+	scanContracts, scanTables, scanRepos                                []string
+	staleCapabilities, staleContracts                                   []string
+	contextFiles                                                        []string
+	searchRepos                                                         []string
+	initRepos, initCapabilities, initContracts, initQuestions           []string
+	questionCapability, raisedBy, raisedOn, askedTo, due                string
+	interimAssumption                                                   string
+	adrKind, adrProvenance, adrStatus                                   string
+	adrSupersedes                                                       []string
 	replace, scanWorktree, scanDiscover, scanRuntimeOnly, noTableImpact bool
 }
 
@@ -394,6 +399,10 @@ func (a *invocation) command(args []string) {
 		flags.StringVar(&a.declarationPath, "change-declaration", "", "")
 	case "context":
 		flags.StringVar(&a.task, "task", "", "")
+		flags.BoolVar(&a.scanWorktree, "worktree", false, "")
+		flags.Var(&csvSliceFlag{values: &a.contextFiles}, "files", "")
+		flags.StringVar(&a.repoID, "repo", "", "")
+		a.repoPathFlag(flags)
 		flags.StringVar(&a.revision, "knowledge-rev", "", "")
 		flags.StringVar(&a.format, "format", "", "")
 		flags.BoolVar(&a.includeWorktree, "include-worktree", false, "")
@@ -552,9 +561,19 @@ func (a *invocation) validOptions(cmd string) bool {
 			why = "--status must be proposed, accepted or superseded"
 		}
 	case "context":
+		modes := 0
+		for _, provided := range []bool{a.task != "", a.scanWorktree, len(a.contextFiles) > 0} {
+			if provided {
+				modes++
+			}
+		}
 		switch {
-		case a.task == "":
-			why = "context requires --task SLUG"
+		case modes != 1:
+			why = "context requires exactly one of --task SLUG, --worktree or --files PATH[,PATH...]"
+		case a.task == "" && a.includeWorktree:
+			why = "--include-worktree requires --task SLUG"
+		case a.task != "" && (a.repoID != "" || len(a.repoPaths) > 0):
+			why = "--repo and --repo-path require --worktree or --files"
 		case a.format != "" && a.format != "markdown":
 			why = "the supported --format is markdown"
 		case a.json && a.format != "":

@@ -12,7 +12,7 @@ Codex 可从本仓库的 `ket` Skill 进入 KET 工作流。Claude Code `2.1.277
 
 ## 构建与验证
 
-需要 macOS 或 Linux、Go 1.27.4 或更新版本，以及支持 `--no-lazy-fetch` 的 Git。
+需要 macOS 或 Linux、Go 1.27.4 或更新版本，以及可信的 Git 可执行文件。KET 会探测 `--no-lazy-fetch`，并始终禁用 Git 传输协议。
 
 ```sh
 go build -o /path/on/PATH/ket ./cmd/ket

@@ -2,6 +2,8 @@
 
 执行日期 2026-11-30。验证入口为 Go 测试，全部使用临时目录和临时 Git 仓。
 
+下文保留阶段 0 的验证记录。当前 Git 和文件系统兼容策略见[快照与存储能力规则](../.ket/references/snapshot-storage/rules.md)。
+
 | 验证项 | 实测结果 | 代码 |
 | --- | --- | --- |
 | SnapshotReader | SHA-1 和 SHA-256 仓固定 HEAD 或显式完整提交；HEAD 在读取期间前移、索引与工作树分别修改同一路径时，旧 Reader 仍读出原提交字节。工作树返回实际字节的 SHA-256 和 best-effort 标识。遍历保持稳定顺序，并挡住链接、嵌套仓、Gitlink 和越界路径。 | [Reader](../internal/snapshot) |
@@ -13,7 +15,7 @@
 
 ## 复跑
 
-macOS 和 Linux 均需 Go 1.27.4 或更新版本，以及支持 `--no-lazy-fetch` 的 Git。下载工具链和开发依赖后，测试可离线重跑。
+macOS 和 Linux 均需 Go 1.27.4 或更新版本以及 Git。下载工具链和开发依赖后，测试可离线重跑。
 
 ```sh
 go mod download
