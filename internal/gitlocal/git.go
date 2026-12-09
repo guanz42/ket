@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"ket/internal/pathguard"
@@ -30,6 +31,22 @@ type Repository struct {
 	supportsNoLazyFetch          bool
 }
 
+type gitFingerprint struct {
+	path    string
+	modTime int64
+	size    int64
+}
+
+type gitCapabilities struct {
+	version             string
+	supportsNoLazyFetch bool
+}
+
+var (
+	gitCapabilityCache sync.Map // gitFingerprint -> gitCapabilities
+	gitProbeMu         sync.Mutex
+)
+
 func Open(ctx context.Context, trustedGit, root string) (*Repository, error) {
 	if !filepath.IsAbs(trustedGit) || !filepath.IsAbs(root) {
 		return nil, fmt.Errorf("%w: Git executable and repository root must be absolute", ErrUnsafe)
@@ -42,20 +59,12 @@ func Open(ctx context.Context, trustedGit, root string) (*Repository, error) {
 	if err := repo.locateMetadata(); err != nil {
 		return nil, err
 	}
-	version, err := repo.run(ctx, 1024, "--version")
+	capabilities, err := repo.probeGit(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if !versionPattern.MatchString(strings.TrimSpace(string(version))) {
-		return nil, fmt.Errorf("%w: unrecognized Git version %q", ErrUnavailable, version)
-	}
-	repo.Version = strings.TrimSpace(string(version))
-	// Probe the option itself rather than trusting a vendor-specific version string.
-	_, err = repo.run(ctx, 1024, "--no-lazy-fetch", "--version")
-	if err != nil && !exitStatus(err, 129) {
-		return nil, err
-	}
-	repo.supportsNoLazyFetch = err == nil
+	repo.Version = capabilities.version
+	repo.supportsNoLazyFetch = capabilities.supportsNoLazyFetch
 	if err := repo.checkLayout(); err != nil {
 		return nil, err
 	}
@@ -71,6 +80,40 @@ func Open(ctx context.Context, trustedGit, root string) (*Repository, error) {
 		return nil, fmt.Errorf("%w: object format %q", ErrUnsafe, repo.Format)
 	}
 	return repo, nil
+}
+
+func (r *Repository) probeGit(ctx context.Context) (gitCapabilities, error) {
+	info, err := os.Stat(r.git)
+	if err != nil {
+		return gitCapabilities{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	key := gitFingerprint{path: r.git, modTime: info.ModTime().UnixNano(), size: info.Size()}
+	if cached, ok := gitCapabilityCache.Load(key); ok {
+		return cached.(gitCapabilities), nil
+	}
+
+	// Concurrent first opens of the same binary share the successful probe.
+	gitProbeMu.Lock()
+	defer gitProbeMu.Unlock()
+	if cached, ok := gitCapabilityCache.Load(key); ok {
+		return cached.(gitCapabilities), nil
+	}
+
+	version, err := r.run(ctx, 1024, "--version")
+	if err != nil {
+		return gitCapabilities{}, err
+	}
+	if !versionPattern.MatchString(strings.TrimSpace(string(version))) {
+		return gitCapabilities{}, fmt.Errorf("%w: unrecognized Git version %q", ErrUnavailable, version)
+	}
+	// Probe the option itself rather than trusting a vendor-specific version string.
+	_, err = r.run(ctx, 1024, "--no-lazy-fetch", "--version")
+	if err != nil && !exitStatus(err, 129) {
+		return gitCapabilities{}, err
+	}
+	capabilities := gitCapabilities{version: strings.TrimSpace(string(version)), supportsNoLazyFetch: err == nil}
+	gitCapabilityCache.Store(key, capabilities)
+	return capabilities, nil
 }
 
 // Discover stops at the nearest worktree, even when its metadata is unusable.

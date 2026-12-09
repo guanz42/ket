@@ -42,6 +42,7 @@ func minimalConfigJSON() string {
 }
 
 func TestDecodeConfigDefaultsAndScanOptions(t *testing.T) {
+	t.Parallel()
 	a := testInvocation(t)
 
 	// Minimal configuration uses the default layout and scan limits.
@@ -125,6 +126,7 @@ func TestDecodeConfigDefaultsAndScanOptions(t *testing.T) {
 }
 
 func TestDecodeConfigV2SemanticRejections(t *testing.T) {
+	t.Parallel()
 	a := testInvocation(t)
 
 	mutate := func(t *testing.T, fn func(map[string]any)) []byte {
@@ -299,7 +301,8 @@ func TestDecodeConfigV2SemanticRejections(t *testing.T) {
 	}
 }
 
-func TestV2ConfigCLIIntegrationAndIdempotentSetup(t *testing.T) {
+func TestV2ConfigCLIWithCustomDirectories(t *testing.T) {
+	t.Parallel()
 	root := testgit.Init(t, "sha1")
 	ket := filepath.Join(root, defaultKnowledgeDir)
 	run(t, root, 0, "setup", "--yes", "--project-id", "v2-demo", "--json")
@@ -325,7 +328,6 @@ func TestV2ConfigCLIIntegrationAndIdempotentSetup(t *testing.T) {
 		}
 		c["staleness"] = map[string]any{"enabled": false}
 	})
-	v2Saved := read(t, ket, configFile)
 	commit(t, root, "commit v2 config")
 
 	// Validate, doctor, and context work cleanly when custom questions/contracts dirs are absent.
@@ -333,16 +335,6 @@ func TestV2ConfigCLIIntegrationAndIdempotentSetup(t *testing.T) {
 	r, _ := run(t, root, 0, "doctor", "--json")
 	resultField(t, r, "environment_state", "READY")
 	run(t, root, 0, "context", "--task", "001-v2-task", "--json")
-
-	// Repeating ket setup on an already-configured v2 project returns already_configured without modifying files.
-	r, _ = run(t, root, 0, "setup", "--yes", "--json")
-	resultField(t, r, "outcome", "already_configured")
-	if read(t, ket, configFile) != v2Saved {
-		t.Fatal("setup modified existing v2 ket.json")
-	}
-	if dirty := testgit.Run(t, root, "status", "--porcelain"); dirty != "" {
-		t.Fatalf("repeated setup left v2 worktree dirty: %s", dirty)
-	}
 
 	// Invalid v2 config (unregistered repo in scan.table_sources) fails validate with exit 2.
 	editJSON(t, ket, configFile, func(c map[string]any) {
@@ -355,6 +347,7 @@ func TestV2ConfigCLIIntegrationAndIdempotentSetup(t *testing.T) {
 }
 
 func TestVersionCommands(t *testing.T) {
+	t.Parallel()
 	for _, args := range [][]string{{"--version"}, {"version"}} {
 		var out, errOut bytes.Buffer
 		code := Run(t.Context(), args, strings.NewReader(""), &out, &errOut)

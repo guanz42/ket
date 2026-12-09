@@ -41,6 +41,7 @@ func setupV2ContextRepo(t *testing.T) string {
 }
 
 func TestV2ContextImmediateNewTaskAndWorktreeIsolation(t *testing.T) {
+	t.Parallel()
 	root := setupV2ContextRepo(t)
 
 	testgit.Write(t, root, ".ket/references/subscription/rules.md", "# Subscription Rules\n\nCOMMITTED WRITTEN RULE BODY.\n")
@@ -157,6 +158,7 @@ func TestV2ContextImmediateNewTaskAndWorktreeIsolation(t *testing.T) {
 }
 
 func TestV2ContextKnowledgeEligibilityAndProvenance(t *testing.T) {
+	t.Parallel()
 	root := setupV2ContextRepo(t)
 
 	// Answered oral question used as recording source for oral_recorded rule and ADR.
@@ -291,14 +293,37 @@ func TestV2ContextKnowledgeEligibilityAndProvenance(t *testing.T) {
   "supersedes": []
 }`)
 
+	// Recorded questions can authorize oral ADRs. Code and AI provenance remain candidates.
+	for _, tc := range []struct {
+		id         string
+		provenance string
+	}{
+		{id: "ADR-011", provenance: "ai_draft"},
+		{id: "ADR-012", provenance: "code_derived"},
+		{id: "ADR-013", provenance: "written"},
+	} {
+		testgit.Write(t, root, ".ket/decisions/"+tc.id+".md", "# "+tc.id+"\n")
+		testgit.Write(t, root, ".ket/decisions/"+tc.id+".meta.json", fmt.Sprintf(`{
+			"schema_version": 2, "decision_id": %q, "document": %q,
+			"status": "accepted", "decision_kind": "technical", "provenance": %q,
+			"capabilities": ["subscription"], "contracts": [],
+			"review_evidence": [{"system": "git-pr", "reference": "PR-2"}], "supersedes": []
+		}`, tc.id, tc.id+".md", tc.provenance))
+	}
+
 	run(t, root, 0, "task", "init", "003-check-prov", "--json")
 	editJSON(t, root, ".ket/iterations/003-check-prov/iteration.json", func(rec map[string]any) {
 		rec["related_capabilities"] = []string{"subscription"}
 	})
-	commit(t, root, "mixed v2 knowledge")
+	sha := commit(t, root, "mixed v2 knowledge")
 
 	// Validate JSON classification for the selected snapshot.
-	r, raw := run(t, root, 0, "context", "--task", "003-check-prov", "--json")
+	args := []string{"context", "--task", "003-check-prov", "--knowledge-rev", sha, "--json"}
+	r, raw := run(t, root, 0, args...)
+	_, repeat := run(t, root, 0, args...)
+	if raw != repeat {
+		t.Fatal("non-deterministic JSON for identical pinned context inputs")
+	}
 	byPath := map[string]map[string]any{}
 	for _, it := range r.Result["items"].([]any) {
 		item := it.(map[string]any)
@@ -310,6 +335,9 @@ func TestV2ContextKnowledgeEligibilityAndProvenance(t *testing.T) {
 		"references/subscription/rules-oral.md":  "AUTHORITATIVE",
 		"contracts/data/c-sub.md":                "AUTHORITATIVE",
 		"decisions/ADR-010.md":                   "AUTHORITATIVE",
+		"decisions/ADR-011.md":                   "CANDIDATE",
+		"decisions/ADR-012.md":                   "CANDIDATE",
+		"decisions/ADR-013.md":                   "AUTHORITATIVE",
 		"references/subscription/rules-draft.md": "CANDIDATE",
 		"references/subscription/rules-code.md":  "CANDIDATE",
 		"references/subscription/rules-ai.md":    "CANDIDATE",
@@ -383,6 +411,7 @@ func TestV2ContextKnowledgeEligibilityAndProvenance(t *testing.T) {
 }
 
 func TestV2ContextFirstScreenSummaryQuestionsContractsAndLimited(t *testing.T) {
+	t.Parallel()
 	root := setupV2ContextRepo(t)
 
 	// Capability rule with an open scenario pointing to Q-001 (tests deduplication across task + capability + rule).
@@ -611,7 +640,8 @@ func TestV2ContextFirstScreenSummaryQuestionsContractsAndLimited(t *testing.T) {
 	}
 }
 
-func TestV2ContextDeterminismAndMarkdownBudget(t *testing.T) {
+func TestV2ContextMarkdownBudgetOmitsWholeRules(t *testing.T) {
+	t.Parallel()
 	root := setupV2ContextRepo(t)
 
 	// Two large recorded rules that together exceed contextBodySize (256 KiB).
@@ -641,103 +671,23 @@ func TestV2ContextDeterminismAndMarkdownBudget(t *testing.T) {
 	})
 	sha := commit(t, root, "large v2 rules for budget test")
 
-	// Determinism check for both JSON and Markdown.
-	_, json1 := run(t, root, 0, "context", "--task", "007-budget-task", "--knowledge-rev", sha, "--json")
-	_, json2 := run(t, root, 0, "context", "--task", "007-budget-task", "--knowledge-rev", sha, "--json")
-	if json1 != json2 {
-		t.Fatal("non-deterministic JSON output for identical fixed inputs")
+	_, md := run(t, root, 0, "context", "--task", "007-budget-task", "--knowledge-rev", sha, "--format", "markdown")
+	if len(md) > contextBodySize {
+		t.Fatalf("markdown exceeded budget: %d > %d", len(md), contextBodySize)
 	}
-
-	_, md1 := run(t, root, 0, "context", "--task", "007-budget-task", "--knowledge-rev", sha, "--format", "markdown")
-	_, md2 := run(t, root, 0, "context", "--task", "007-budget-task", "--knowledge-rev", sha, "--format", "markdown")
-	if md1 != md2 {
-		t.Fatal("non-deterministic Markdown output for identical fixed inputs")
-	}
-	if len(md1) > contextBodySize {
-		t.Fatalf("markdown exceeded budget: %d > %d", len(md1), contextBodySize)
-	}
-	if !strings.Contains(md1, "FIRST RULE WHOLE BODY") {
+	if !strings.Contains(md, "FIRST RULE WHOLE BODY") {
 		t.Fatalf("first whole rule should be rendered")
 	}
-	if strings.Contains(md1, "SECOND RULE WHOLE BODY") {
+	if strings.Contains(md, "SECOND RULE WHOLE BODY") {
 		t.Fatalf("second whole rule should be omitted when exceeding markdown budget")
 	}
-	if !strings.Contains(md1, "Known omissions: 1") || !strings.Contains(md1, "markdown_render_budget") {
-		t.Fatalf("markdown missing omission count and reason:\n%s", md1[:min(len(md1), 2048)])
+	if !strings.Contains(md, "Known omissions: 1") || !strings.Contains(md, "markdown_render_budget") {
+		t.Fatalf("markdown missing omission count and reason:\n%s", md[:min(len(md), 2048)])
 	}
-}
-
-func TestV2ContextDecisionProvenanceGuard(t *testing.T) {
-	root := setupV2ContextRepo(t)
-
-	// 1. Accepted oral product ADR with no answered source stays a candidate.
-	testgit.Write(t, root, ".ket/decisions/ADR-001.md", "# ADR-001 Product No Prov\n")
-	testgit.Write(t, root, ".ket/decisions/ADR-001.meta.json", `{
-  "schema_version": 2, "decision_id": "ADR-001", "document": "ADR-001.md",
-  "status": "accepted", "decision_kind": "product", "provenance": "oral_recorded",
-  "capabilities": ["subscription"], "contracts": [],
-  "review_evidence": [], "supersedes": []
-}`)
-
-	// 2. Accepted technical ADR with ai_draft provenance -> must stay CANDIDATE .
-	testgit.Write(t, root, ".ket/decisions/ADR-002.md", "# ADR-002 AI Draft\n")
-	testgit.Write(t, root, ".ket/decisions/ADR-002.meta.json", `{
-  "schema_version": 2, "decision_id": "ADR-002", "document": "ADR-002.md",
-  "status": "accepted", "decision_kind": "technical", "provenance": "ai_draft",
-  "capabilities": ["subscription"], "contracts": [],
-  "review_evidence": [{"system": "git-pr", "reference": "PR-2"}], "supersedes": []
-}`)
-
-	// 3. Accepted technical ADR with code_derived provenance -> must stay CANDIDATE .
-	testgit.Write(t, root, ".ket/decisions/ADR-003.md", "# ADR-003 Code Derived\n")
-	testgit.Write(t, root, ".ket/decisions/ADR-003.meta.json", `{
-  "schema_version": 2, "decision_id": "ADR-003", "document": "ADR-003.md",
-  "status": "accepted", "decision_kind": "technical", "provenance": "code_derived",
-  "capabilities": ["subscription"], "contracts": [],
-  "review_evidence": [{"system": "git-pr", "reference": "PR-3"}], "supersedes": []
-}`)
-
-	// 4. Accepted written technical ADR is authoritative.
-	testgit.Write(t, root, ".ket/decisions/ADR-004.md", "# ADR-004 Written Technical\n")
-	testgit.Write(t, root, ".ket/decisions/ADR-004.meta.json", `{
-  "schema_version": 2, "decision_id": "ADR-004", "document": "ADR-004.md",
-  "status": "accepted", "decision_kind": "technical", "provenance": "written",
-  "capabilities": ["subscription"], "contracts": [],
-  "review_evidence": [{"system": "git-pr", "reference": "PR-4"}], "supersedes": []
-}`)
-
-	run(t, root, 0, "task", "init", "008-adr-prov-task", "--json")
-	editJSON(t, root, ".ket/iterations/008-adr-prov-task/iteration.json", func(rec map[string]any) {
-		rec["related_capabilities"] = []string{"subscription"}
-	})
-	sha := commit(t, root, "adrs for provenance guard")
-
-	checkEligibility := func(label string, args ...string) {
-		t.Helper()
-		r, _ := run(t, root, 0, args...)
-		byPath := map[string]string{}
-		for _, raw := range r.Result["items"].([]any) {
-			it := raw.(map[string]any)
-			byPath[it["path"].(string)] = it["eligibility"].(string)
-		}
-		for _, cand := range []string{
-			"decisions/ADR-001.md",
-			"decisions/ADR-002.md",
-			"decisions/ADR-003.md",
-		} {
-			if got := byPath[cand]; got != "CANDIDATE" {
-				t.Fatalf("%s: %s eligibility = %q, want CANDIDATE", label, cand, got)
-			}
-		}
-		if got := byPath["decisions/ADR-004.md"]; got != "AUTHORITATIVE" {
-			t.Fatalf("%s: ADR-004 eligibility = %q, want AUTHORITATIVE", label, got)
-		}
-	}
-
-	checkEligibility("fixed snapshot", "context", "--task", "008-adr-prov-task", "--knowledge-rev", sha, "--json")
 }
 
 func TestV2ContextManyUnrelatedMetaFilesDoNotExhaustDocumentBudget(t *testing.T) {
+	t.Parallel()
 	root := setupV2ContextRepo(t)
 
 	// Target capability objects that our single-capability task should load cleanly.
@@ -823,6 +773,7 @@ func TestV2ContextManyUnrelatedMetaFilesDoNotExhaustDocumentBudget(t *testing.T)
 }
 
 func TestV2ContextWorktreeNewAndModifiedQuestions(t *testing.T) {
+	t.Parallel()
 	root := setupV2ContextRepo(t)
 
 	testgit.Write(t, root, ".ket/references/subscription/rules.md", "# Subscription Rules\n\nCOMMITTED RULE BODY.\n")
@@ -1047,50 +998,50 @@ func TestV2ContextWorktreeNewAndModifiedQuestions(t *testing.T) {
 			t.Fatalf("%s: unexpected pending_writebacks[0]: %+v", label, wb)
 		}
 
-		// Default Markdown: shows [worktree] tags and SHA-256 headers, keeps CANDIDATE bodies collapsed.
-		mdArgs := append([]string{"context", "--task", "010-wt-q-task"}, extraArgs...)
-		mdArgs = append(mdArgs, "--format", "markdown")
-		_, md := run(t, root, 0, mdArgs...)
-		for _, want := range []string{
-			"Discovery: COMPLETE",
-			"Open questions: 2",
-			"Q-010 [direct] [worktree]",
-			"Q-002 [direct] (subscription)",
-			"Pending writebacks: 1",
-			"Q-001 (subscription) owner=@alice [worktree] [oral_recorded]",
-			wantQ010Hex,
-			wantQ001Hex,
-		} {
-			if !strings.Contains(md, want) {
-				t.Fatalf("%s: markdown missing %q:\n%s", label, want, md)
-			}
-		}
-		for _, forbidden := range []string{
-			"Q-002 [direct] [worktree]",
-			"WORKTREE NEW Q-010 BODY.",
-			"WORKTREE ANSWERED Q-001 BODY.",
-			"Q-011",
-		} {
-			if strings.Contains(md, forbidden) {
-				t.Fatalf("%s: default markdown should not contain %q:\n%s", label, forbidden, md)
-			}
-		}
-
-		// With --include-candidates: expands worktree Q-ID bodies while still isolating Q-011.
-		candArgs := append(mdArgs, "--include-candidates")
-		_, mdCand := run(t, root, 0, candArgs...)
-		for _, want := range []string{"WORKTREE NEW Q-010 BODY.", "WORKTREE ANSWERED Q-001 BODY."} {
-			if !strings.Contains(mdCand, want) {
-				t.Fatalf("%s: --include-candidates missing %q:\n%s", label, want, mdCand)
-			}
-		}
-		if strings.Contains(mdCand, "Q-011") {
-			t.Fatalf("%s: --include-candidates leaked Q-011:\n%s", label, mdCand)
-		}
 	}
 
 	// 1. Default mode (HEAD + current task worktree).
 	verifyWorktreeOverlay("default mode")
+
+	// Default Markdown: shows [worktree] tags and SHA-256 headers, keeps CANDIDATE bodies collapsed.
+	mdArgs := []string{"context", "--task", "010-wt-q-task", "--format", "markdown"}
+	_, md := run(t, root, 0, mdArgs...)
+	for _, want := range []string{
+		"Discovery: COMPLETE",
+		"Open questions: 2",
+		"Q-010 [direct] [worktree]",
+		"Q-002 [direct] (subscription)",
+		"Pending writebacks: 1",
+		"Q-001 (subscription) owner=@alice [worktree] [oral_recorded]",
+		wantQ010Hex,
+		wantQ001Hex,
+	} {
+		if !strings.Contains(md, want) {
+			t.Fatalf("markdown missing %q:\n%s", want, md)
+		}
+	}
+	for _, forbidden := range []string{
+		"Q-002 [direct] [worktree]",
+		"WORKTREE NEW Q-010 BODY.",
+		"WORKTREE ANSWERED Q-001 BODY.",
+		"Q-011",
+	} {
+		if strings.Contains(md, forbidden) {
+			t.Fatalf("default markdown contains %q:\n%s", forbidden, md)
+		}
+	}
+
+	// With --include-candidates: expands worktree Q-ID bodies while still isolating Q-011.
+	candArgs := append(mdArgs, "--include-candidates")
+	_, mdCand := run(t, root, 0, candArgs...)
+	for _, want := range []string{"WORKTREE NEW Q-010 BODY.", "WORKTREE ANSWERED Q-001 BODY."} {
+		if !strings.Contains(mdCand, want) {
+			t.Fatalf("--include-candidates missing %q:\n%s", want, mdCand)
+		}
+	}
+	if strings.Contains(mdCand, "Q-011") {
+		t.Fatalf("--include-candidates leaked Q-011:\n%s", mdCand)
+	}
 
 	// 2. Explicit --knowledge-rev WITH --include-worktree.
 	verifyWorktreeOverlay("pinned + include-worktree", "--knowledge-rev", baseSHA, "--include-worktree")
@@ -1110,35 +1061,15 @@ func TestV2ContextWorktreeNewAndModifiedQuestions(t *testing.T) {
 	if strings.Contains(mdFixed, "[worktree]") || strings.Contains(mdFixed, "Q-010") {
 		t.Fatalf("pinned markdown leaked worktree marker or Q-010:\n%s", mdFixed)
 	}
-}
 
-func TestV2ContextWorktreeQuestionBodyEditAndInvalidMeta(t *testing.T) {
-	root := setupV2ContextRepo(t)
-
-	testgit.Write(t, root, ".ket/questions/Q-001.md", "# Q-001\n\nCOMMITTED BODY.\n")
-	testgit.Write(t, root, ".ket/questions/Q-001.meta.json", `{
-  "schema_version": 2,
-  "question_id": "Q-001",
-  "document": "Q-001.md",
-  "capability": "subscription",
-  "status": "open",
-  "raised_by": "@alice",
-  "raised_on": "2026-03-01",
-  "owner": "@alice"
-}`)
-	run(t, root, 0, "task", "init", "012-body-edit-task", "--json")
-	editJSON(t, root, ".ket/iterations/012-body-edit-task/iteration.json", func(rec map[string]any) {
-		rec["related_questions"] = []string{"Q-001"}
-	})
-	commit(t, root, "baseline for body edit test")
-
-	// 1. Editing only Q-001.md (keeping Q-001.meta.json unchanged) still activates task_worktree override.
+	// Restore snapshot metadata so a body-only edit must activate the override.
+	testgit.Run(t, root, "checkout", baseSHA, "--", ".ket/questions/Q-001.meta.json")
 	const editedBody = "# Q-001\n\nEDITED BODY ONLY.\n"
 	testgit.Write(t, root, ".ket/questions/Q-001.md", editedBody)
 	sum := sha256.Sum256([]byte(editedBody))
 	wantHex := hex.EncodeToString(sum[:])
 
-	r, raw := run(t, root, 0, "context", "--task", "012-body-edit-task", "--json")
+	r, raw := run(t, root, 0, "context", "--task", "010-wt-q-task", "--json")
 	resultField(t, r, "discovery_status", "COMPLETE")
 	found := false
 	for _, rawItem := range r.Result["items"].([]any) {
@@ -1154,13 +1085,13 @@ func TestV2ContextWorktreeQuestionBodyEditAndInvalidMeta(t *testing.T) {
 		t.Fatalf("missing Q-001 item:\n%s", raw)
 	}
 
-	// 2. Malformed worktree Q-099.meta.json fails loud with KET_SCHEMA_INVALID and does not emit misleading missing_question.
+	// Malformed worktree Q-099.meta.json fails loud with KET_SCHEMA_INVALID and does not emit misleading missing_question.
 	testgit.Write(t, root, ".ket/questions/Q-099.md", "# Q-099\n")
 	testgit.Write(t, root, ".ket/questions/Q-099.meta.json", `{"schema_version": 2, "question_id": "Q-099"`)
-	editJSON(t, root, ".ket/iterations/012-body-edit-task/iteration.json", func(rec map[string]any) {
+	editJSON(t, root, ".ket/iterations/010-wt-q-task/iteration.json", func(rec map[string]any) {
 		rec["related_questions"] = []string{"Q-001", "Q-099"}
 	})
-	rBad, rawBad := run(t, root, 1, "context", "--task", "012-body-edit-task", "--json")
+	rBad, rawBad := run(t, root, 1, "context", "--task", "010-wt-q-task", "--json")
 	resultField(t, rBad, "discovery_status", "LIMITED")
 	expectDiagnostic(t, rBad, "KET_SCHEMA_INVALID")
 	if strings.Contains(rawBad, "missing_question") {

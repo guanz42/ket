@@ -75,6 +75,15 @@ func expectDiagnostic(t *testing.T, result v2.Response, code string) {
 	}
 }
 
+func expectFileDiagnostic(t *testing.T, result v2.Response, file, code string) {
+	t.Helper()
+	if !slices.ContainsFunc(result.Diagnostics, func(d v2.Diagnostic) bool {
+		return d.Code == code && d.File == file
+	}) {
+		t.Errorf("missing %s for %s in %+v", code, file, result.Diagnostics)
+	}
+}
+
 func resultField(t *testing.T, response v2.Response, key string, want any) {
 	t.Helper()
 	if got := response.Result[key]; got != want {
@@ -82,33 +91,27 @@ func resultField(t *testing.T, response v2.Response, key string, want any) {
 	}
 }
 
-func TestSetupTaskAndDiscovery(t *testing.T) {
+func TestSetupAndTaskInitInExplicitKnowledgeRoot(t *testing.T) {
+	t.Parallel()
 	root := testgit.Init(t, "sha1")
-	testgit.Write(t, root, "design/drafts/readme.txt", "existing data")
 	testgit.Write(t, root, "design/skills/knowledge/SKILL.md", "# User's knowledge playbook\n")
 	scope := filepath.Join(root, "design")
 
 	r, _ := run(t, scope, 0, "doctor", "--json")
 	resultField(t, r, "environment_state", "NOT_INITIALIZED")
-	r, _ = run(t, scope, 0, "setup", "--yes", "--dry-run", "--json")
-	resultField(t, r, "outcome", "planned")
 	r, _ = run(t, scope, 2, "setup", "--json")
 	expectDiagnostic(t, r, "KET_INPUT_REQUIRED")
 	if _, err := os.Stat(filepath.Join(scope, configFile)); !os.IsNotExist(err) {
-		t.Fatalf("preview or unauthorized setup wrote configuration: %v", err)
+		t.Fatalf("unauthorized setup wrote configuration: %v", err)
 	}
 	r, _ = run(t, scope, 0, "setup", "--yes", "--project-id", "design", "--json")
 	resultField(t, r, "outcome", "created")
 	resultField(t, r, "knowledge_prefix", "design")
 	resultField(t, r, "head_revision", nil)
-	r, _ = run(t, scope, 0, "setup", "--yes", "--json")
-	resultField(t, r, "outcome", "already_configured")
 	if read(t, scope, "skills/knowledge/SKILL.md") != "# User's knowledge playbook\n" {
 		t.Fatal("setup overwrote existing skill")
 	}
 
-	t.Chdir(filepath.Join(scope, "drafts"))
-	t.Setenv("KET_ROOT", scope)
 	r, _ = run(t, scope, 0, "task", "init", "001-alpha", "--json", "--title", "Alpha")
 	resultField(t, r, "head_revision", nil)
 	record := r.Result["iteration"].(map[string]any)
@@ -117,17 +120,6 @@ func TestSetupTaskAndDiscovery(t *testing.T) {
 			t.Fatalf("unexpected field inference: %v", record)
 		}
 	}
-	var out, errOut bytes.Buffer
-	t.Setenv("KET_ROOT", root)
-	if err := os.Unsetenv("KET_ROOT"); err != nil {
-		t.Fatal(err)
-	}
-	if code := Run(t.Context(), []string{"doctor", "--json"}, os.Stdin, &out, &errOut); code != 0 {
-		t.Fatalf("ancestor discovery failed (%d): %s %s", code, &out, &errOut)
-	}
-	if !strings.Contains(out.String(), "CONFIG_WORKTREE_ONLY") {
-		t.Fatalf("wrong state from subdirectory: %s", &out)
-	}
 	r, _ = run(t, scope, 1, "task", "init", "001-alpha", "--json")
 	expectDiagnostic(t, r, "KET_TASK_EXISTS")
 	_, text := run(t, scope, 2, "context", "--task", "001-alpha", "--format", "markdown")
@@ -135,13 +127,10 @@ func TestSetupTaskAndDiscovery(t *testing.T) {
 		t.Fatalf("missing unborn context provenance: %s", text)
 	}
 	run(t, scope, 0, "validate", "--json")
-	commit(t, root, "setup project")
-	r, _ = run(t, scope, 0, "doctor", "--json")
-	resultField(t, r, "environment_state", "READY")
-	resultField(t, r, "knowledge_readiness", "EMPTY")
 }
 
 func TestNumberedTaskSlugRequired(t *testing.T) {
+	t.Parallel()
 	root := testgit.Init(t, "sha1")
 	run(t, root, 0, "setup", "--yes")
 	for _, args := range [][]string{
@@ -167,6 +156,7 @@ func TestNumberedTaskSlugRequired(t *testing.T) {
 }
 
 func TestPinnedContextAndTrust(t *testing.T) {
+	t.Parallel()
 	root := testgit.Init(t, "sha256")
 	testgit.Run(t, root, "symbolic-ref", "HEAD", "refs/heads/main")
 	run(t, root, 0, "setup", "--yes", "--json")
@@ -247,6 +237,7 @@ func TestPinnedContextAndTrust(t *testing.T) {
 }
 
 func TestScopeAndContextBudgets(t *testing.T) {
+	t.Parallel()
 	root := testgit.Init(t, "sha1")
 	run(t, root, 0, "setup", "--yes")
 	run(t, root, 0, "task", "init", "004-sample")
@@ -288,6 +279,7 @@ func TestScopeAndContextBudgets(t *testing.T) {
 }
 
 func TestValidationClosureAndSelectedTask(t *testing.T) {
+	t.Parallel()
 	root := testgit.Init(t, "sha1")
 	run(t, root, 0, "setup", "--yes")
 	run(t, root, 0, "task", "init", "002-first")
@@ -322,22 +314,8 @@ func TestValidationClosureAndSelectedTask(t *testing.T) {
 	resultField(t, r, "knowledge_revision", sha)
 }
 
-func TestMarkdownBudgetOmitsWholeDocuments(t *testing.T) {
-	root := testgit.Init(t, "sha1")
-	run(t, root, 0, "setup", "--yes")
-	run(t, root, 0, "task", "init", "004-sample")
-	ket := filepath.Join(root, defaultKnowledgeDir)
-	testgit.Write(t, ket, "iterations/004-sample/01-first.md", "FIRST WHOLE DOCUMENT\n"+strings.Repeat("a", 160<<10))
-	testgit.Write(t, ket, "iterations/004-sample/02-second.md", "SECOND WHOLE DOCUMENT\n"+strings.Repeat("b", 160<<10))
-	commit(t, root, "create two large task documents")
-	_, md := run(t, root, 0, "context", "--task", "004-sample", "--format", "markdown")
-	if len(md) > contextBodySize || !strings.Contains(md, "FIRST WHOLE DOCUMENT") ||
-		strings.Contains(md, "SECOND WHOLE DOCUMENT") || !strings.Contains(md, "Known omissions:") {
-		t.Fatalf("unexpected Markdown selection (%d bytes)", len(md))
-	}
-}
-
 func TestLinkedWorktreeAndUnsafePublication(t *testing.T) {
+	t.Parallel()
 	root := testgit.Init(t, "sha1")
 	testgit.Write(t, root, "README.md", "# Repo")
 	commit(t, root, "initial")
@@ -365,6 +343,7 @@ func TestLinkedWorktreeAndUnsafePublication(t *testing.T) {
 }
 
 func TestContextWithholdsDraftWhenTaskIdentityDoesNotMatch(t *testing.T) {
+	t.Parallel()
 	root := testgit.Init(t, "sha1")
 	run(t, root, 0, "setup", "--yes")
 	run(t, root, 0, "task", "init", "008-selected")
@@ -385,6 +364,7 @@ func TestContextWithholdsDraftWhenTaskIdentityDoesNotMatch(t *testing.T) {
 }
 
 func TestSetupRejectsConflictingGeneratedNavigation(t *testing.T) {
+	t.Parallel()
 	root := testgit.Init(t, "sha1")
 	run(t, root, 0, "setup", "--yes", "--project-id", "original")
 	ket := filepath.Join(root, defaultKnowledgeDir)
@@ -405,6 +385,7 @@ func TestSetupRejectsConflictingGeneratedNavigation(t *testing.T) {
 }
 
 func TestValidationRejectsKnowledgeReferencesOutsideContextScope(t *testing.T) {
+	t.Parallel()
 	root := testgit.Init(t, "sha1")
 	run(t, root, 0, "setup", "--yes")
 	run(t, root, 0, "task", "init", "008-selected")

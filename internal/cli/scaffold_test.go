@@ -19,7 +19,7 @@ import (
 func setupScaffoldProject(t *testing.T, multiRepo bool) string {
 	t.Helper()
 	root := testgit.Init(t, "sha1")
-	temporaryConfig(t, t.TempDir())
+
 	run(t, root, 0, "setup", "--yes")
 
 	repos := []map[string]any{
@@ -165,6 +165,7 @@ func startStageFileChurn(t *testing.T, dir string) func() {
 }
 
 func TestTaskInitTemplateReuseAndShortcutFlags(t *testing.T) {
+	t.Parallel()
 	t.Run("single repo auto-fills repositories, validates shortcut flags, and prefers worktree templates", func(t *testing.T) {
 		root := setupScaffoldProject(t, false)
 		testgit.Write(t, root, ".ket/templates/task/00-index.md",
@@ -287,6 +288,7 @@ func TestTaskInitTemplateReuseAndShortcutFlags(t *testing.T) {
 }
 
 func TestQuestionInitScaffoldingAndConcurrency(t *testing.T) {
+	t.Parallel()
 	t.Run("allocates next ID across HEAD and worktree, skips orphan md, and keeps iteration.json unmodified", func(t *testing.T) {
 		root := setupScaffoldProject(t, false)
 		run(t, root, 0, "task", "init", "011-q-task", "--capability", "billing", "--json")
@@ -436,6 +438,7 @@ func TestQuestionInitScaffoldingAndConcurrency(t *testing.T) {
 }
 
 func TestADRInitScaffoldingAndConcurrency(t *testing.T) {
+	t.Parallel()
 	t.Run("allocates next ADR ID, validates references, and supports custom worktree template", func(t *testing.T) {
 		root := setupScaffoldProject(t, false)
 		testgit.Write(t, root, ".ket/templates/decision/ADR-001.md", "# Custom ADR-001 — <决策结论>\n")
@@ -566,6 +569,7 @@ func TestADRInitScaffoldingAndConcurrency(t *testing.T) {
 }
 
 func TestTaskStatusReadOnlySummary(t *testing.T) {
+	t.Parallel()
 	root := setupScaffoldProject(t, false)
 	run(t, root, 0, "task", "init", "012-status-demo",
 		"--title", "Task status summary",

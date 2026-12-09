@@ -9,6 +9,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -36,7 +37,13 @@ type Contracts struct {
 	schemas map[string]*jsonschema.Schema
 }
 
+var compiledContracts = sync.OnceValues(compileContracts)
+
 func Compile() (*Contracts, error) {
+	return compiledContracts()
+}
+
+func compileContracts() (*Contracts, error) {
 	compiler := jsonschema.NewCompiler()
 	compiler.UseLoader(embeddedOnly{})
 	names := []string{Config, Iteration, Bindings, Envelope, ADR, Contract, Declaration, Rules, Question}

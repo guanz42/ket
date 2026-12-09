@@ -71,6 +71,42 @@ func gitWithoutNoLazyFetch(t *testing.T) string {
 	return script
 }
 
+func TestGitCapabilityProbeCache(t *testing.T) {
+	dir := t.TempDir()
+	repo := Repository{git: filepath.Join(dir, "git")}
+	log := filepath.Join(dir, "probes")
+	ready := filepath.Join(dir, "ready")
+	writeProbe := func(version string) {
+		t.Helper()
+		body := "#!/bin/sh\nprintf 'probe\\n' >> " + shellQuote(log) +
+			"\n[ -f " + shellQuote(ready) + " ] || exit 1\nprintf '%s\\n' " + shellQuote(version) + "\n"
+		if err := os.WriteFile(repo.git, []byte(body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	writeProbe("git version 2.40.1")
+	if _, err := repo.probeGit(t.Context()); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("expected the first probe to fail: %v", err)
+	}
+	testgit.Write(t, dir, "ready", "")
+	for range 2 {
+		got, err := repo.probeGit(t.Context())
+		if err != nil || got.version != "git version 2.40.1" || !got.supportsNoLazyFetch {
+			t.Fatalf("expected a successful probe after failure: %+v, %v", got, err)
+		}
+	}
+	writeProbe("git version 2.50.1 (updated)")
+	got, err := repo.probeGit(t.Context())
+	if err != nil || got.version != "git version 2.50.1 (updated)" {
+		t.Fatalf("expected re-probe after executable replacement: %+v, %v", got, err)
+	}
+	data, err := os.ReadFile(log)
+	if err != nil || string(data) != strings.Repeat("probe\n", 5) {
+		t.Fatalf("expected one failed command and two successful probe pairs, got %q, %v", data, err)
+	}
+}
+
 func TestEnvironmentAndReplaceRefsAreIgnored(t *testing.T) {
 	root := testgit.Init(t, "sha1")
 	testgit.Write(t, root, "file", "original")
