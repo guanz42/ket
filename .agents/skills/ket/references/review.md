@@ -12,7 +12,8 @@ description: 结合 context、validate、scan、impact 与基线代码/DDL 核�
 ## Step 1 — 收集确定性 KET 输入
 
 1. **任务上下文：** 运行 `ket context --task <slug> --format markdown`（排查 `draft`、`code_derived` 或 `ai_draft` 候选材料时追加 `--include-candidates`）。如需可复现的评审回放，固定 `--knowledge-rev <full-SHA>`（仅在同时审阅当前未提交任务草案时追加 `--include-worktree`）。务必关注摘要中的 `Rule coverage` 与 `Readiness notices` —— `Discovery: COMPLETE` 并不代表数据契约或规则维度覆盖已经齐备。
-2. **校验与到期检查：** 运行 `ket validate --task <slug> --as-of YYYY-MM-DD --json`（日期填评审当天），识别以下问题：
+   无任务时先按目标选用 `ket context --worktree --format markdown --max-bytes 16384`、`ket context --files <paths> --format markdown --max-bytes 16384` 或 `ket context --base <base-rev> --head <head-rev> --format markdown --max-bytes 16384`。用 `--knowledge-rev <full-SHA>` 固定知识提交，区间参数只定位代码差异。检查 `Budget-omitted paths`，需要复核省略文件或历史内容时再从固定提交单读。
+2. **校验与到期检查：** 有任务时运行 `ket validate --task <slug> --as-of YYYY-MM-DD --json`，无任务时运行 `ket validate --scope baseline --knowledge-rev <full-SHA> --as-of YYYY-MM-DD --json`（使用上一步的知识提交）。日期填评审当天，识别以下问题：
    - Schema、配对文件或失效链接错误。
    - `rule_coverage` 报告的未覆盖场景组合（`KET_RULE_COVERAGE_GAP`），或覆盖盲区告警（`KET_RULE_COVERAGE_DISABLED`、`KET_RULE_COVERAGE_SINGLE_DIMENSION`、`KET_RULE_COVERAGE_TRIVIAL`）。
    - 多仓项目缺少数据契约（`KET_CONTRACTS_UNDECLARED`）。

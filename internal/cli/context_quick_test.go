@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -218,6 +219,147 @@ func TestQuickContextInputValidation(t *testing.T) {
 	for _, name := range []string{".", "../escape.go", "src/../x.go", "/tmp/x.go", "src/.git/config", "src//x.go"} {
 		r, _ := run(t, root, 2, "context", "--files", name, "--json")
 		expectDiagnostic(t, r, "KET_INPUT_REQUIRED")
+	}
+}
+
+func TestContextRangeAndBudgetInputValidation(t *testing.T) {
+	t.Parallel()
+	const modes = "context requires exactly one of --task SLUG, --worktree, --files PATH[,PATH...] or --base REV"
+	const budget = "--max-bytes must be between 1024 and 262144"
+	root := t.TempDir()
+	for _, tc := range []struct {
+		flags []string
+		want  string
+	}{
+		{flags: []string{"--base", "HEAD", "--task", "001-sample"}, want: modes},
+		{flags: []string{"--base", "HEAD", "--worktree"}, want: modes},
+		{flags: []string{"--base", "HEAD", "--files", "x.go"}, want: modes},
+		{flags: []string{"--head", "HEAD"}, want: "--head requires --base REV"},
+		{flags: []string{"--worktree", "--head", "HEAD"}, want: "--head requires --base REV"},
+		{flags: []string{"--base", "HEAD", "--max-bytes", "1024"}, want: "--max-bytes requires --format markdown"},
+		{flags: []string{"--base", "HEAD", "--max-bytes", "0", "--format", "markdown"}, want: budget},
+		{flags: []string{"--base", "HEAD", "--max-bytes", "1023", "--format", "markdown"}, want: budget},
+		{flags: []string{"--base", "HEAD", "--max-bytes", "262145", "--format", "markdown"}, want: budget},
+	} {
+		args := append([]string{"context", "--json"}, tc.flags...)
+		r, _ := run(t, root, 2, args...)
+		expectDiagnostic(t, r, "KET_INPUT_REQUIRED")
+		if got := r.Diagnostics[0].Message; got != tc.want {
+			t.Errorf("context %v: diagnostic = %q, want %q", tc.flags, got, tc.want)
+		}
+	}
+}
+
+func TestQuickContextCommitRange(t *testing.T) {
+	t.Parallel()
+	root := setupQuickContextRepo(t)
+	testgit.Write(t, root, "src/old.go", "package renewals\n")
+	base := commit(t, root, "code and knowledge baseline")
+	testgit.Run(t, root, "mv", "src/old.go", "src/new.go")
+	testgit.Write(t, root, "src/renew.go", "package subscriptions\n")
+	testgit.Write(t, root, ".ket/references/subscription/rules.md", "# Rule in range head\n")
+	head := commit(t, root, "rename and add code, update knowledge")
+
+	r, raw := run(t, root, 0,
+		"context", "--base", base, "--head", head, "--knowledge-rev", base, "--json",
+	)
+	resultField(t, r, "mode", "range")
+	resultField(t, r, "snapshot_consistency", "fixed_git_commits")
+	resultField(t, r, "base_revision", base)
+	resultField(t, r, "head_revision", head)
+	resultField(t, r, "resolved_revision", base)
+	resultField(t, r, "discovery_status", "COMPLETE")
+	wantPaths := []any{"src/new.go", "src/old.go", "src/renew.go"}
+	if got := r.Result["target_files"].([]any); !slices.Equal(got, wantPaths) {
+		t.Fatalf("range target files = %v, want %v", got, wantPaths)
+	}
+	if !strings.Contains(raw, `"path":"references/subscription/rules.md"`) {
+		t.Fatalf("range did not assemble the mapped rule: %s", raw)
+	}
+
+	testgit.Write(t, root, "src/worktree-only.go", "package worktree\n")
+	r, _ = run(t, root, 0, "context", "--base", "HEAD~1", "--json")
+	resultField(t, r, "base_revision", base)
+	resultField(t, r, "head_revision", head)
+	resultField(t, r, "resolved_revision", head)
+	if got := r.Result["target_files"].([]any); !slices.Equal(got, wantPaths) {
+		t.Fatalf("range with default HEAD included worktree files: %v", got)
+	}
+
+	r, raw = run(t, root, 0, "context", "--base", head, "--json")
+	resultField(t, r, "discovery_status", "LIMITED")
+	if len(r.Result["target_files"].([]any)) != 0 || !strings.Contains(raw, "No target files in the selected commit range") {
+		t.Fatalf("empty range did not explain the missing target files: %s", raw)
+	}
+	r, _ = run(t, root, 2, "context", "--base", "missing-ref", "--json")
+	expectDiagnostic(t, r, "KET_GIT_REV_UNAVAILABLE")
+}
+
+func TestQuickContextMarkdownBudget(t *testing.T) {
+	t.Parallel()
+	root := setupQuickContextRepo(t)
+	const rule = "references/subscription/rules.md"
+	const oversized = "references/subscription/rules-a.md"
+	const candidate = "references/subscription/rules-ai.md"
+	testgit.Write(t, root, ".ket/"+rule, "# Confirmed rule\n"+strings.Repeat("续费", 25)+"\n")
+	testgit.Write(t, root, ".ket/"+oversized, "# Oversized rule\n"+strings.Repeat("x", 3000)+"\n")
+	testgit.Write(t, root, ".ket/references/subscription/rules-a.meta.json", `{
+  "schema_version": 2, "document": "rules-a.md", "capability": "subscription", "owners": ["alice"],
+  "status": "recorded", "provenance": "written", "sources": [{"type": "doc", "ref": "SPEC-2"}]
+}`)
+	testgit.Write(t, root, ".ket/"+candidate, "# Candidate rule\n"+strings.Repeat("y", 500)+"\n")
+	testgit.Write(t, root, ".ket/references/subscription/rules-ai.meta.json", `{
+  "schema_version": 2, "document": "rules-ai.md", "capability": "subscription", "owners": ["alice"],
+  "status": "draft", "provenance": "ai_draft"
+}`)
+	// The entrypoint is discovered first and would compete with the rule for space.
+	testgit.Write(t, root, ".ket/README.md", "# Entrypoint\n"+strings.Repeat("z", 500)+"\n")
+	commit(t, root, "quick markdown budget fixtures")
+
+	const limit = 2048
+	args := []string{"context", "--files", "src/renew.go", "--format", "markdown", "--include-candidates",
+		"--max-bytes", fmt.Sprint(limit)}
+	_, md := run(t, root, 0, args...)
+	if len(md) > limit {
+		t.Fatalf("markdown budget exceeded: %d > %d", len(md), limit)
+	}
+	for _, want := range []string{
+		"# Confirmed rule", "Omission reasons: markdown_render_budget=3",
+		"Budget-omitted paths: README.md, " + oversized + ", " + candidate,
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("missing %q in markdown:\n%s", want, md)
+		}
+	}
+	for _, omit := range []string{"# Oversized rule", "# Candidate rule", "# Entrypoint"} {
+		if strings.Contains(md, omit) {
+			t.Errorf("rendered omitted document %q", omit)
+		}
+	}
+	if _, repeated := run(t, root, 0, args...); repeated != md {
+		t.Fatal("repeated Markdown output differed")
+	}
+	r, _ := run(t, root, 0, append(slices.Clone(args), "--json")...)
+	if got := r.Result["limits"].(map[string]any)["max_markdown_bytes"]; got != float64(limit) {
+		t.Errorf("JSON Markdown limit = %v, want %d", got, limit)
+	}
+	wantOmitted := map[string]bool{"README.md": true, oversized: true, candidate: true}
+	for _, raw := range r.Result["omitted_references"].([]any) {
+		item := raw.(map[string]any)
+		if item["reason"] == markdownBudgetReason {
+			delete(wantOmitted, item["path"].(string))
+		}
+	}
+	if len(wantOmitted) != 0 {
+		t.Errorf("missing JSON budget omissions: %v", wantOmitted)
+	}
+
+	minBudget := slices.Clone(args)
+	minBudget[len(minBudget)-1] = "1024"
+	_, header := run(t, root, 0, minBudget...)
+	if len(header) <= 1024 || strings.Contains(header, "## Eligible project knowledge") ||
+		!strings.Contains(header, "- Readiness notices:") || !strings.Contains(header, "- Navigation:") {
+		t.Errorf("expected the full header when it alone exceeds the minimum budget:\n%s", header)
 	}
 }
 

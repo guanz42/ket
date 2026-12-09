@@ -48,14 +48,17 @@ Usage: ket [--root DIR] <command> [options]
            [--change-declaration PATH|-] [--search-repo ID] [--rev ID=SHA]
            [--no-table-impact] [--repo-path ID=ABS_PATH]
   context --task SLUG [--knowledge-rev SHA] [--include-worktree]
-                      [--format markdown [--include-candidates]]
+                      [--format markdown [--include-candidates] [--max-bytes N]]
   context --worktree [--repo ID] [--repo-path ID=ABS_PATH] [--knowledge-rev SHA]
-                     [--format markdown [--include-candidates]]
+                     [--format markdown [--include-candidates] [--max-bytes N]]
   context --files PATH[,PATH...] [--repo ID] [--repo-path ID=ABS_PATH] [--knowledge-rev SHA]
-                                [--format markdown [--include-candidates]]
+                                [--format markdown [--include-candidates] [--max-bytes N]]
+  context --base REV [--head REV] [--repo ID] [--repo-path ID=ABS_PATH] [--knowledge-rev SHA]
+                     [--format markdown [--include-candidates] [--max-bytes N]]
 
 Task slugs use NNN-name (001-999), for example 001-billing.
 All commands support --json. Use --root or KET_ROOT to select the knowledge root.
+For context, add --json to --format markdown --max-bytes N to report budget omissions as JSON.
 Run ket validate to check the current knowledge worktree.
 `
 
@@ -71,6 +74,8 @@ type options struct {
 	scanContracts, scanTables, scanRepos                                []string
 	staleCapabilities, staleContracts                                   []string
 	contextFiles                                                        []string
+	maxMarkdownBytes                                                    int
+	hasMaxBytes                                                         bool
 	searchRepos                                                         []string
 	initRepos, initCapabilities, initContracts, initQuestions           []string
 	questionCapability, raisedBy, raisedOn, askedTo, due                string
@@ -398,13 +403,13 @@ func (a *invocation) command(args []string) {
 		flags.StringVar(&a.governanceRev, "governance-baseline", "", "")
 		flags.StringVar(&a.declarationPath, "change-declaration", "", "")
 	case "context":
+		a.diffFlags(flags)
 		flags.StringVar(&a.task, "task", "", "")
 		flags.BoolVar(&a.scanWorktree, "worktree", false, "")
 		flags.Var(&csvSliceFlag{values: &a.contextFiles}, "files", "")
-		flags.StringVar(&a.repoID, "repo", "", "")
-		a.repoPathFlag(flags)
 		flags.StringVar(&a.revision, "knowledge-rev", "", "")
 		flags.StringVar(&a.format, "format", "", "")
+		flags.IntVar(&a.maxMarkdownBytes, "max-bytes", 0, "")
 		flags.BoolVar(&a.includeWorktree, "include-worktree", false, "")
 		flags.BoolVar(&a.candidates, "include-candidates", false, "")
 	default:
@@ -442,6 +447,9 @@ func (a *invocation) command(args []string) {
 		return
 	}
 	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "max-bytes" {
+			a.hasMaxBytes = true
+		}
 		empty := f.Value.String() == ""
 		if empty && f.Name != "format" && f.Name != "repo-path" {
 			a.problem(2, "KET_INPUT_REQUIRED", "", fmt.Errorf("--%s requires a nonempty value", f.Name))
@@ -562,24 +570,32 @@ func (a *invocation) validOptions(cmd string) bool {
 		}
 	case "context":
 		modes := 0
-		for _, provided := range []bool{a.task != "", a.scanWorktree, len(a.contextFiles) > 0} {
+		for _, provided := range []bool{a.task != "", a.scanWorktree, len(a.contextFiles) > 0, a.base != ""} {
 			if provided {
 				modes++
 			}
 		}
+		invalidBudget := a.maxMarkdownBytes < 1024 || a.maxMarkdownBytes > contextBodySize
+		conflictingFormat := a.json && a.format != "" && !a.hasMaxBytes
 		switch {
+		case a.compareHead != "" && a.base == "":
+			why = "--head requires --base REV"
 		case modes != 1:
-			why = "context requires exactly one of --task SLUG, --worktree or --files PATH[,PATH...]"
+			why = "context requires exactly one of --task SLUG, --worktree, --files PATH[,PATH...] or --base REV"
 		case a.task == "" && a.includeWorktree:
 			why = "--include-worktree requires --task SLUG"
 		case a.task != "" && (a.repoID != "" || len(a.repoPaths) > 0):
-			why = "--repo and --repo-path require --worktree or --files"
+			why = "--repo and --repo-path require --worktree, --files or --base"
 		case a.format != "" && a.format != "markdown":
 			why = "the supported --format is markdown"
-		case a.json && a.format != "":
+		case conflictingFormat:
 			why = "--json and --format are mutually exclusive"
 		case a.candidates && a.format != "markdown":
 			why = "--include-candidates requires --format markdown"
+		case a.hasMaxBytes && a.format != "markdown":
+			why = "--max-bytes requires --format markdown"
+		case a.hasMaxBytes && invalidBudget:
+			why = fmt.Sprintf("--max-bytes must be between 1024 and %d", contextBodySize)
 		}
 	}
 	if why != "" {

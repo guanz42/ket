@@ -1,9 +1,20 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 )
+
+const markdownBudgetReason = "markdown_render_budget"
+
+func (s *contextSelection) markdownLimit() int {
+	if s.hasMaxBytes {
+		return s.maxMarkdownBytes
+	}
+	return contextBodySize
+}
 
 func (s *contextSelection) emit() {
 	if s.code != 0 {
@@ -57,7 +68,7 @@ func (s *contextSelection) emit() {
 		"omitted_count":       s.omittedCount,
 		"limits": map[string]int{
 			"max_candidates": contextFiles, "max_link_depth": contextDepth, "max_file_bytes": contextFileSize,
-			"max_read_bytes": contextReadSize, "max_markdown_bytes": contextBodySize,
+			"max_read_bytes": contextReadSize, "max_markdown_bytes": s.markdownLimit(),
 		},
 	}
 	if s.mode != "task" {
@@ -65,6 +76,10 @@ func (s *contextSelection) emit() {
 		result["repository_id"] = optional(s.quickRepoID)
 		result["target_files"] = s.targetFiles
 		result["unmapped_files"] = s.unmappedFiles
+	}
+	if s.mode == "range" {
+		result["base_revision"] = optional(s.quickBaseSHA)
+		result["head_revision"] = optional(s.quickHeadSHA)
 	}
 	s.response.Result = result
 }
@@ -87,32 +102,57 @@ type renderedBlock struct {
 }
 
 func (s *contextSelection) markdown() string {
-	const headerReserve = 512
-	baseHeader := s.markdownHeader()
-	remaining := max(0, contextBodySize-len(baseHeader)-headerReserve)
+	limit := s.markdownLimit()
+	remaining := max(0, limit-len(s.markdownHeader()))
+	items := slices.Clone(s.items)
+	slices.SortStableFunc(items, func(a, b *contextItem) int {
+		return cmp.Compare(markdownPriority(a), markdownPriority(b))
+	})
 
-	rendered := make([]renderedBlock, 0, len(s.items))
-	for _, item := range s.items {
+	rendered := make([]renderedBlock, 0, len(items))
+	for _, item := range items {
 		block := s.formatMarkdownItem(item)
 		if len(block) > remaining {
-			s.omit(item.Path, "markdown_render_budget")
+			s.omit(item.Path, markdownBudgetReason)
 			continue
 		}
 		remaining -= len(block)
 		rendered = append(rendered, renderedBlock{group: item.Eligibility, path: item.Path, text: block})
 	}
 
-	// Assemble final output with exact post-omission summary; if the final header grew
-	// past headerReserve, drop whole trailing documents so len(out) <= contextBodySize.
+	// Omission notices and section headings can consume the remaining budget.
+	// Keep the full header and drop lower-priority blocks first.
 	for {
 		out := s.assembleMarkdown(s.markdownHeader(), rendered)
-		if len(out) <= contextBodySize || len(rendered) == 0 {
+		if len(out) <= limit || len(rendered) == 0 {
 			return out
 		}
 		last := rendered[len(rendered)-1]
 		rendered = rendered[:len(rendered)-1]
-		s.omit(last.path, "markdown_render_budget")
+		s.omit(last.path, markdownBudgetReason)
 	}
+}
+
+func markdownPriority(item *contextItem) int {
+	switch item.Eligibility {
+	case "AUTHORITATIVE":
+		switch item.Category {
+		case "capability_rule":
+			return 1
+		case "contract":
+			return 2
+		case "decision":
+			return 3
+		}
+	case "TASK_ONLY":
+		return 4
+	case "CANDIDATE":
+		if item.Category == "question" {
+			return 5
+		}
+		return 6
+	}
+	return 7
 }
 
 func (s *contextSelection) formatMarkdownItem(item *contextItem) string {
@@ -251,6 +291,21 @@ func (s *contextSelection) markdownHeader() string {
 			reasonParts = append(reasonParts, fmt.Sprintf("%s=%d", reason, summary.OmissionReasons[reason]))
 		}
 		fmt.Fprintf(&b, "- Omission reasons: %s\n", strings.Join(reasonParts, ", "))
+	}
+	if count := summary.OmissionReasons[markdownBudgetReason]; count > 0 {
+		paths := make([]string, 0, count)
+		for key := range s.skipped {
+			if name, ok := strings.CutPrefix(key, markdownBudgetReason+"\x00"); ok {
+				paths = append(paths, name)
+			}
+		}
+		slices.Sort(paths)
+		const maxPaths = 10
+		fmt.Fprintf(&b, "- Budget-omitted paths: %s", strings.Join(paths[:min(len(paths), maxPaths)], ", "))
+		if len(paths) > maxPaths {
+			fmt.Fprintf(&b, ", ... (+%d more)", len(paths)-maxPaths)
+		}
+		b.WriteByte('\n')
 	}
 	if len(summary.NavigationHints) > 0 {
 		b.WriteString("- Navigation:\n")

@@ -11,6 +11,8 @@ description: 使用 KET 任务上下文、快速 Q-ID 缺口登记、先行假�
 
 ## 启动任务与加载上下文
 
+在建立任务前快查时，用 `ket context --worktree --format markdown --max-bytes 16384`。已知目标路径时用 `ket context --files <paths> --format markdown --max-bytes 16384`，检查已提交的变更或 PR 时用 `ket context --base <base-rev> --head <head-rev> --format markdown --max-bytes 16384`。预算省略见 `Budget-omitted paths`，可按需从固定知识提交单读对应文件。需要进行任务研发时按下文建档。仅需补记一条结论时走 [Remember](remember.md)。
+
 1. 从明确的用户需求或授权 Issue 启动。运行 `ket doctor` 检查环境与知识就绪度，优先复用同一需求的已有迭代。需要新建时，在实施前执行 `ket task init <slug> [--capability ID] [--contract ID] [--question Q-NNN] [--repo ID]` 创建任务工作区（单仓自动填充 `repositories`，优先复用知识根目录 `templates/task/` 模板）。项目在 `ket.json` 中配置阶段后，可以用 `--stages` 选择阶段。
    - 迭代统一使用 `NNN-<主题>`，如 `010-iteration-directory-order`。序号从 `001` 到 `999`，表示登记顺序。在配置的任务目录中检查已提交和工作树中的 `iteration.json`，取已用最大序号加一。空仓从 `001` 开始。并行工作树之间先协调编号再创建。
    - 将完整 slug 传给 `ket task init` 并用于后续命令和引用。已有无编号迭代须同时迁移目录、`task_slug` 和相关引用（如 `source_task`）。

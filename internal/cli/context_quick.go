@@ -31,8 +31,8 @@ func (s *contextSelection) seedFromFiles() []taskRecord {
 	}
 
 	mapped := map[string]bool{}
-	if s.mode == "worktree" {
-		s.collectWorktreeFiles(resolver, entry, mapped)
+	if s.mode == "worktree" || s.mode == "range" {
+		s.collectChangedFiles(resolver, entry, mapped)
 	} else {
 		for _, input := range s.contextFiles {
 			name := strings.ReplaceAll(input, "\\", "/")
@@ -78,7 +78,7 @@ func (s *contextSelection) seedFromFiles() []taskRecord {
 	return []taskRecord{association}
 }
 
-func (s *contextSelection) collectWorktreeFiles(resolver *resolver, entry repository, paths map[string]bool) {
+func (s *contextSelection) collectChangedFiles(resolver *resolver, entry repository, paths map[string]bool) {
 	repo, source, err := resolver.locate(entry)
 	if err != nil || repo == nil {
 		message := fmt.Sprintf("repository %q needs a valid local worktree. Use ket repo bind or --repo-path", entry.ID)
@@ -90,12 +90,23 @@ func (s *contextSelection) collectWorktreeFiles(resolver *resolver, entry reposi
 	}
 	ctx, cancel := context.WithTimeout(s, 60*time.Second)
 	defer cancel()
-	head, err := repo.ResolveCode(ctx, "")
-	if err != nil {
-		s.problem(2, "KET_GIT_REV_UNAVAILABLE", "", fmt.Errorf("code head for %q: %w", entry.ID, err))
-		return
+	var base, head string
+	if s.mode == "range" {
+		var ok bool
+		base, head, ok = s.codeEndpoints(ctx, repo)
+		s.quickBaseSHA, s.quickHeadSHA = base, head
+		if !ok {
+			return
+		}
+	} else {
+		head, err = repo.ResolveCode(ctx, "")
+		if err != nil {
+			s.problem(2, "KET_GIT_REV_UNAVAILABLE", "", fmt.Errorf("code head for %q: %w", entry.ID, err))
+			return
+		}
+		base = head
 	}
-	changes, err := repo.Changes(ctx, head, head, true)
+	changes, err := repo.Changes(ctx, base, head, s.scanWorktree)
 	if err != nil {
 		s.problem(2, "KET_IMPACT_INCOMPLETE", "", fmt.Errorf("repository %q: %w", entry.ID, err))
 		return

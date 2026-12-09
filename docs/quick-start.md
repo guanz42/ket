@@ -44,11 +44,14 @@ ket doctor
 日常编码时可以直接用路径装配上下文。
 
 ```sh
-ket context --worktree --format markdown
-ket context --files src/access.go,db/access.sql --format markdown
+ket context --worktree --format markdown --max-bytes 16384
+ket context --files src/access.go,db/access.sql --format markdown --max-bytes 16384
+ket context --base HEAD~1 --head HEAD --format markdown --max-bytes 16384
 ```
 
-`--worktree` 选取暂存、未暂存及未被忽略的新文件，`--files` 接收仓库相对路径，可重复传参。两种模式都按固定知识提交的 `impact_rules` 装配知识并隔离所有任务草案。多仓项目需用 `--repo ID` 选仓，外部工作树可用 `--repo-path ID=ABS_PATH` 临时指定。`--json` 可查看 `target_files` 与 `unmapped_files`。
+`--worktree` 选取暂存、未暂存及未被忽略的新文件，`--files` 接收仓库相对路径，可重复传参。`--base` 比较两个本地代码提交，省略 `--head` 时取代码仓 `HEAD`。三种快查模式都按固定知识提交的 `impact_rules` 装配知识并隔离任务草案。多仓项目用 `--repo ID` 选仓，外部仓可用 `--repo-path ID=ABS_PATH` 临时指定。
+
+Markdown 默认预算为 256 KiB，可用 `--max-bytes` 调整。预算不足时优先保留权威规则，按整篇文档省略，路径见 `Budget-omitted paths`。`--json` 可查看 `target_files`、`unmapped_files` 及区间解析后的 `base_revision`、`head_revision`。需要机器读取 Markdown 的裁剪明细时，将 `--json` 与 `--format markdown --max-bytes N` 同用。
 
 需要跟踪待决问题、草案或知识回写时使用任务模式。
 

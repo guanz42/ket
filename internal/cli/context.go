@@ -96,6 +96,8 @@ type contextSelection struct {
 	consistent           string
 	mode                 string
 	quickRepoID          string
+	quickBaseSHA         string
+	quickHeadSHA         string
 	targetFiles          []string
 	unmappedFiles        []string
 	taskRecords          []taskRecord
@@ -177,6 +179,8 @@ func (a *invocation) taskContext() {
 	switch {
 	case a.scanWorktree:
 		s.mode, s.consistent = "worktree", "best_effort"
+	case a.base != "":
+		s.mode = "range"
 	case a.task == "":
 		s.mode = "files"
 	}
@@ -1520,8 +1524,9 @@ func (s *contextSelection) buildSummary() contextSummary {
 	}
 
 	omissionReasons := map[string]int{}
-	for _, om := range s.omitted {
-		omissionReasons[om.Reason]++
+	for key := range s.skipped {
+		reason, _, _ := strings.Cut(key, "\x00")
+		omissionReasons[reason]++
 	}
 
 	recordedTotal := 0
@@ -1599,7 +1604,14 @@ func (s *contextSelection) buildSummary() contextSummary {
 		if s.mode != "task" && s.code == 0 {
 			switch {
 			case len(s.targetFiles) == 0:
-				navHints = append(navHints, "No target files in the worktree")
+				hint := "No target files specified"
+				switch s.mode {
+				case "worktree":
+					hint = "No target files in the worktree"
+				case "range":
+					hint = "No target files in the selected commit range"
+				}
+				navHints = append(navHints, hint)
 			case len(s.unmappedFiles) == len(s.targetFiles):
 				navHints = append(navHints, "No impact_rules matched the target files. Use --json to inspect unmapped_files")
 			case len(s.unmappedFiles) > 0:
