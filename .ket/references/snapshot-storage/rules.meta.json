@@ -32,6 +32,11 @@
       "type": "question",
       "ref": "Q-006",
       "note": "登记 ADR-006「零半成品」承诺与 PublishFilePair 两步发布实现的边界差异待决策"
+    },
+    {
+      "type": "doc",
+      "ref": ".ket/iterations/016-quick-context-portability/00-index.md",
+      "note": "用户 handoff 明确的 Git 与文件系统兼容边界，以及本次验证取舍"
     }
   ],
   "interacting_capabilities": [
@@ -66,7 +71,7 @@
         "reader_mode": "git_tree_pinned",
         "boundary_condition": "normal_file"
       },
-      "summary": "Pinned GitTreeReader reads SHA-1/SHA-256 commits offline via --no-lazy-fetch in deterministic walk order, isolated from concurrent HEAD/index/worktree changes.",
+      "summary": "Pinned GitTreeReader reads SHA-1/SHA-256 commits offline in deterministic order, with local alternates and an optional --no-lazy-fetch capability.",
       "sources": [
         {
           "type": "doc",
@@ -85,7 +90,7 @@
         "reader_mode": "git_tree_pinned",
         "boundary_condition": "violation_or_limit"
       },
-      "summary": "Blocks missing lazy blobs without network fetches, rejects alternates/config includes/replace refs, enforces 4 MiB blob cap without partial output, and rejects symlinks/gitlinks/unsafe paths.",
+      "summary": "Fails on missing blobs without network transport, ignores replace refs, rejects history grafts, and enforces blob limits and safe path boundaries.",
       "sources": [
         {
           "type": "doc",
@@ -123,7 +128,7 @@
         "reader_mode": "worktree",
         "boundary_condition": "violation_or_limit"
       },
-      "summary": "Rejects clean/process filters, disables fsmonitor/external diff hooks, and blocks symlinks, nested repos, .git paths, and traversal limits.",
+      "summary": "Allows filter configuration while disabling external filters, fsmonitor, and external diffs. Bounds knowledge traversal by paths, depth, entries, and bytes.",
       "sources": [
         {
           "type": "doc",
@@ -142,7 +147,7 @@
         "reader_mode": "atomic_publish",
         "boundary_condition": "normal_file"
       },
-      "summary": "Publishes single files (PublishFile) and directories (PublishDirectory) atomically via RENAME_EXCL (macOS) or RENAME_NOREPLACE (Linux), publishes pairs sequentially via PublishFilePair with best-effort unlink rollback on second failure (not cross-file crash-atomic; gap vs ADR-006 tracked in Q-006), and serializes updates via private lockfile plus flock.",
+      "summary": "Publishes exclusively in shared directories, resolves caller-selected parent symlinks before opening, keeps best-effort pair rollback (Q-006), and serializes updates using flock.",
       "sources": [
         {
           "type": "doc",
@@ -161,7 +166,7 @@
         "reader_mode": "atomic_publish",
         "boundary_condition": "violation_or_limit"
       },
-      "summary": "Preserves existing targets on concurrent publish races, rejects unsupported volumes such as procfs, and recovers cleanly if a lock holder crashes.",
+      "summary": "Preserves existing targets in publication races, checks actual rename and flock support, and recovers if a lock holder exits.",
       "sources": [
         {
           "type": "doc",

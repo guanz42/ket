@@ -32,13 +32,14 @@ func (r *Repository) scanWorktree(ctx context.Context, base, head string) (workt
 	if err := r.checkLayout(); err != nil {
 		return result, err
 	}
-	if err := r.checkConfig(ctx, true); err != nil {
+	filters, err := r.checkConfig(ctx, true)
+	if err != nil {
 		return result, err
 	}
 	for _, layer := range []diffLayer{
-		{source: "index", args: []string{"--cached", head}},
-		{source: "unstaged", args: []string{}},
-		{source: "net", args: []string{base}},
+		{source: "index", args: []string{"--cached", head}, config: filters},
+		{source: "unstaged", args: []string{}, config: filters},
+		{source: "net", args: []string{base}, config: filters},
 	} {
 		data, err := r.diff(ctx, layer)
 		if err != nil {
@@ -56,7 +57,7 @@ func (r *Repository) scanWorktree(ctx context.Context, base, head string) (workt
 			"--ignore-submodules=dirty", "--no-renames"}, data: &result.status},
 	}
 	for _, cmd := range commands {
-		data, err := r.inRepo(ctx, diffBytes, cmd.args...)
+		data, err := r.inRepo(ctx, diffBytes, append(filters, cmd.args...)...)
 		if err != nil {
 			return result, fmt.Errorf("git %s: %w", cmd.args[0], err)
 		}

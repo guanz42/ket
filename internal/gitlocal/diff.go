@@ -22,6 +22,7 @@ type Change struct {
 type diffLayer struct {
 	source string
 	args   []string
+	config []string
 }
 
 func (r *Repository) ResolveCode(ctx context.Context, revision string) (string, error) {
@@ -98,7 +99,8 @@ func (r *Repository) diff(ctx context.Context, layer diffLayer) ([]byte, error) 
 		"--no-ext-diff", "--no-textconv", "--no-color", "--no-relative", "-O/dev/null", ignore,
 	}
 	args = append(args, layer.args...)
-	data, err := r.inRepo(ctx, diffBytes, append(args, "--")...)
+	args = append(append(layer.config, args...), "--")
+	data, err := r.inRepo(ctx, diffBytes, args...)
 	if err != nil {
 		return nil, fmt.Errorf("git diff (%s): %w", layer.source, err)
 	}

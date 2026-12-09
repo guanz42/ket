@@ -37,12 +37,16 @@ func Open(parent string) (*Directory, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ownedDirectory(dir)
+	return &Directory{dir: dir}, nil
 }
 
 func OpenCanonical(parent string) (*Directory, error) {
 	if !filepath.IsAbs(parent) {
 		return nil, fs.ErrInvalid
+	}
+	parent, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		return nil, err
 	}
 	dir, err := os.Open("/")
 	if err != nil {
@@ -58,19 +62,6 @@ func OpenCanonical(parent string) (*Directory, error) {
 			return nil, err
 		}
 		dir = next
-	}
-	return ownedDirectory(dir)
-}
-
-func ownedDirectory(dir *os.File) (*Directory, error) {
-	var stat unix.Stat_t
-	err := unix.Fstat(int(dir.Fd()), &stat)
-	if err == nil && (stat.Uid != uint32(os.Geteuid()) || stat.Mode&0o022 != 0) {
-		err = fmt.Errorf("%w: publication directory must be owned by the user and not writable by others", ErrUnsafe)
-	}
-	if err != nil {
-		dir.Close()
-		return nil, err
 	}
 	return &Directory{dir: dir}, nil
 }
@@ -108,7 +99,7 @@ func (d *Directory) subdirectory(name string, create bool, mode fs.FileMode) (*D
 		if err != nil {
 			return nil, err
 		}
-		return ownedDirectory(dir)
+		return &Directory{dir: dir}, nil
 	}
 	current := d
 	for part := range strings.SplitSeq(name, "/") {
@@ -131,10 +122,7 @@ func (d *Directory) subdirectory(name string, create bool, mode fs.FileMode) (*D
 			dir.Close()
 			return nil, fmt.Errorf("%w: cannot publish through a Git boundary at %q", ErrUnsafe, name)
 		}
-		current, err = ownedDirectory(dir)
-		if err != nil {
-			return nil, err
-		}
+		current = &Directory{dir: dir}
 		if mode == 0o700 {
 			if err := current.checkPrivate(); err != nil {
 				current.Close()

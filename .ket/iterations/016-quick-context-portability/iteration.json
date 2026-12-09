@@ -1,0 +1,31 @@
+{
+  "schema_version": 2,
+  "task_slug": "016-quick-context-portability",
+  "title": "无任务快速上下文与 Git、文件系统兼容性",
+  "source_type": "self_driven",
+  "source": "用户提供的 KET v2 优化 handoff",
+  "owner": null,
+  "status": "closed",
+  "stages": [],
+  "knowledge_base_sha": "e7160aab7963857d4b3a866fd1661598d9490fa6",
+  "repositories": [
+    {
+      "id": "main"
+    }
+  ],
+  "related_capabilities": [
+    "protocol-config",
+    "snapshot-storage",
+    "knowledge-lifecycle",
+    "cross-repo-governance"
+  ],
+  "closure": {
+    "disposition": "updated",
+    "summary": "交付固定知识提交的快速上下文，并回写 Git 离线兼容、外部过滤器隔离及原子文件操作的兼容边界。",
+    "knowledge_refs": [
+      {"path": "references/knowledge-lifecycle/rules.md"},
+      {"path": "references/snapshot-storage/rules.md"},
+      {"path": "decisions/ADR-002.md"}
+    ]
+  }
+}

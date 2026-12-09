@@ -13,7 +13,7 @@ cp -R .agents/skills/ket "$HOME/.agents/skills/"
 
 ## 安装 CLI
 
-在 macOS 或 Linux 上安装 Go 1.27.4 或更新版本，以及支持 `--no-lazy-fetch` 的 Git。下载依赖后可离线构建和运行。
+在 macOS 或 Linux 上安装 Go 1.27.4 或更新版本，以及可信的 Git。KET 会探测 `--no-lazy-fetch`，并始终禁用 Git 传输协议。下载依赖后可离线构建和运行。
 
 ```sh
 go build -o /path/on/PATH/ket ./cmd/ket
@@ -40,6 +40,17 @@ ket doctor
 `doctor` 的 `USABLE` 表示当前知识提交包含至少一份可读、已记录且有来源的能力规则。离线治理状态始终为 `UNVERIFIED`，审批以托管平台记录为准。
 
 ## 开发与收尾
+
+日常编码时可以直接用路径装配上下文。
+
+```sh
+ket context --worktree --format markdown
+ket context --files src/access.go,db/access.sql --format markdown
+```
+
+`--worktree` 选取暂存、未暂存及未被忽略的新文件，`--files` 接收仓库相对路径，可重复传参。两种模式都按固定知识提交的 `impact_rules` 装配知识并隔离所有任务草案。多仓项目需用 `--repo ID` 选仓，外部工作树可用 `--repo-path ID=ABS_PATH` 临时指定。`--json` 可查看 `target_files` 与 `unmapped_files`。
+
+需要跟踪待决问题、草案或知识回写时使用任务模式。
 
 ```sh
 ket task init 001-fix-access --capability access
