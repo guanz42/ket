@@ -1,6 +1,6 @@
 # KET v3 Specification (KISS Edition)
 
-**Status**: Draft Baseline\
+**Status**: Active (v0.3.0)\
 **Schema / Format Version**: `v3` (Single-file Markdown + YAML Frontmatter)\
 **Target**: Git 仓库内、面向 Coding Agent 与开发者的按路径路由、权威分级、带体积预算的知识上下文引擎。
 
@@ -53,12 +53,12 @@ summary: 一句话摘要      # 可选；在预算截断或 ls 列表时优先�
 | 字段 | 适用目录 | 必填 | 允许值 / 规则 |
 | :--- | :--- | :--- | :--- |
 | `status` | 全部 | 是 | `rules`: `active \| draft \| archived`<br>`decisions`: `active \| draft \| superseded`<br>`questions`: `open \| resolved` |
-| `paths` | `rules`, `decisions` 必填；`questions` 可选 | 条件必填 | 非空相对 POSIX glob 数组（不支持 `..` 或绝对路径）；`["**"]` 表示全局生效 |
+| `paths` | `rules`, `decisions` 必填；`questions` 可选 | 条件必填 | 非空相对 POSIX glob 数组（不支持 `..` 或绝对路径）；`["**"]` 表示全局生效；`questions` 省略时匹配所有目标文件 |
 | `verified_at` | 全部 | 否 | 合法 Git commit SHA（7–40 位十六进制）；`ket check` 用其检测对应 `paths` 是否在之后发生变更 |
 | `tags` | 全部 | 否 | 小写字母/数字/连字符组成的短标签数组 |
 | `summary` | 全部 | 否 | 单行字符串（≤ 160 字符），用于 `ket ls` 与预算省略摘要 |
 
-> Frontmatter 仅接受简单标量与字符串列表。YAML 解析可以交给成熟库，KET 负责校验字段、形状及语义。嵌套对象、锚点、别名和显式类型标签超出文档格式契约。
+> Frontmatter 仅接受简单标量与字符串列表。YAML 解析由 `go.yaml.in/yaml/v3` 完成，KET 负责校验字段、形状及语义。嵌套对象、锚点、别名和显式类型标签超出文档格式契约。
 
 ### 权威性分级（Eligibility）
 
@@ -132,10 +132,10 @@ ket context --files <p1,p2,...> [--rev <SHA>] [--max-bytes N] [--include-drafts]
   2. 输出排序优先级：**精确/更具体的规则** > **全局规则（`**`）** > **ADR** > **Open Questions** > **Drafts**（同优先级按路径字典序稳定排序）。
 - **字节预算（`--max-bytes`，默认 `16384`）**：
   - 始终保留页首元信息（知识提交 SHA、目标文件数、未映射文件提示）。
-  - 按优先级装入完整正文；单篇超出剩余预算时跳过该篇并继续尝试装入后续更小的文档，将跳过项记录到页尾 `Omitted (budget)` 列表（附路径与 `summary`）。
+  - 按优先级装入完整正文；单篇超出剩余预算时跳过该篇并继续尝试装入后续更小的文档，将跳过项记录到页尾 `Omitted (budget)` 列表（附路径与 `summary`）。预算非常紧时，Markdown 汇总未能逐条列出的省略文档，JSON 仍提供完整 `omitted_docs` 清单；若预算连元信息与省略汇总都无法容纳则退出 `2`。
 - **输出模式**：
   - 默认输出干净的 Markdown，可直接注入 Prompt。
-  - 加 `--json` 时返回结构化 JSON，**同时包含 `markdown` 正文字段**及 `knowledge_rev`、`target_files`、`unmapped_files`、`matched_docs`、`omitted_docs`、`open_questions`、`stale_docs`（不再互斥）。
+  - 加 `--json` 时返回结构化 JSON，**同时包含 `markdown` 正文字段**及 `knowledge_rev`、`target_files`、`unmapped_files`、`matched_docs`、`omitted_docs`、`open_questions`、`stale_docs`（不再互斥）。其中 `stale_docs` 针对已匹配的 `AUTHORITATIVE` 文档，对比 `verified_at` 与所选知识提交（`--rev`，默认 `HEAD`）。
   - 启用 `--include-drafts` 时，同一路径的已提交 `active` 规则和工作树修改版可同时出现在 `matched_docs` 中。下游索引使用 `(path, source)` 作为键，已提交版的 `source` 为 `git_tree`，工作树版为 `worktree`。
 
 ### 5.4 `ket check`
@@ -146,7 +146,7 @@ ket check [--base <REV> [--head <REV>] | --worktree] [--rev <SHA>] [--strict] [-
 
 一次执行 3 项确定性检查：
 1. **结构校验**：检查工作树中 `.ket/` 下所有 `.md` 的 Frontmatter 合法性（必填字段、状态枚举、glob 语法、重复编号、无未知字段）。结构错误始终返回退出码 `1`。
-2. **过期检查（Staleness）**默认读取工作树文档，并比较 `verified_at..HEAD`。传入 `--rev <SHA>` 时读取该提交中的文档，并比较 `verified_at..<SHA>`。带 `verified_at` 的 `active` 文档在其 `paths` 命中改动时标记为 `stale`。默认给出警告，启用 `--strict` 时返回退出码 `1`。
+2. **过期检查（Staleness）**：默认读取工作树文档并对比 `verified_at..HEAD`；传入 `--rev <SHA>` 时读取该提交的知识快照并对比 `verified_at..<SHA>`（工作树仍接受格式校验）。带 `verified_at` 的 `active` 文档在其 `paths` 命中改动时标记为 `stale`。默认给出警告，启用 `--strict` 时遇到过期文档或本次检查范围内有开放问题返回退出码 `1`。
 3. **影响与缺口提示**（当指定 `--base` 或 `--worktree` 时）：输出受影响的 `active` 规则/ADR、关联的 `open` 问题、以及未命中任何规则的 `unmapped_files`。
 
 ### 5.5 `ket ls`
@@ -155,7 +155,7 @@ ket check [--base <REV> [--head <REV>] | --worktree] [--rev <SHA>] [--strict] [-
 ket ls [--status active|draft|open|archived|superseded|resolved] [--stale] [--tag <tag>] [--json]
 ```
 
-列出 `.ket/` 下所有知识文档的类型、路径、状态、`paths` 摘要、`verified_at` 是否过期以及 `summary`。
+列出工作树 `.ket/` 下所有知识文档的类型、路径、状态、`paths` 摘要、`verified_at` 是否过期（对比 `verified_at..HEAD`）以及 `summary`。
 
 ## 6. 底层安全与工程边界（沿用 v2 成果）
 
