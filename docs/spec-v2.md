@@ -1,5 +1,7 @@
 # KET v2 需求规格
 
+> 历史记录。当前 CLI 与知识格式见 [v3 规格](spec-v3.md)，原文件可从 v2 Git 基线 `4719f58` 查阅。
+
 本文定义 KET v2 的配置、知识对象、CLI 行为和试点验收。
 
 ## Problem Statement · 问题陈述

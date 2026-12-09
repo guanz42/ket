@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -20,7 +19,6 @@ import (
 	"ket/internal/atomicfs"
 	"ket/internal/gitlocal"
 	"ket/internal/testgit"
-	"ket/schemas/v2"
 )
 
 func TestSnapshotSources(t *testing.T) {
@@ -201,12 +199,12 @@ func TestSnapshotLimits(t *testing.T) {
 	}
 }
 
-func TestStagedTaskAndSnapshotContracts(t *testing.T) {
+func TestPublishedRuleAndPinnedSnapshot(t *testing.T) {
 	ctx := t.Context()
 	root := testgit.Init(t, "sha1")
 	testgit.Write(t, root, "readme.md", "fixture")
 	testgit.Run(t, root, "add", ".")
-	testgit.Run(t, root, "commit", "--quiet", "-m", "before task")
+	testgit.Run(t, root, "commit", "--quiet", "-m", "before rule")
 	repo, err := gitlocal.Open(ctx, testgit.Path(t), root)
 	if err != nil {
 		t.Fatal(err)
@@ -215,38 +213,22 @@ func TestStagedTaskAndSnapshotContracts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	contracts, err := v2.Compile()
-	if err != nil {
-		t.Fatal(err)
-	}
-	record := v2.TaskInitRecord{
-		SchemaVersion: v2.Version, TaskSlug: "001-fix-points", Title: "fix-points", SourceType: "unspecified",
-		Status: "in_progress", Stages: []string{}, Repositories: []v2.TaskRepository{},
-	}
-	data, err := json.Marshal(record)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := contracts.Validate(v2.Iteration, data); err != nil {
-		t.Fatal(err)
-	}
 	parent, err := atomicfs.Open(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer parent.Close()
-	err = parent.PublishDirectory(record.TaskSlug, map[string][]byte{
-		"iteration.json": data, "00-index.md": []byte("# Task"), "00-knowledge-changes.md": []byte("# Changes"),
-	})
+	const name = "rule.md"
+	const original = "---\nstatus: active\npaths: ['**']\n---\n# Rule\n"
+	err = parent.PublishFile(name, []byte(original))
 	if err != nil {
 		t.Fatal(err)
 	}
-	const name = "001-fix-points/iteration.json"
 	if _, err := before.ReadFile(ctx, name); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("uncommitted task appeared in old baseline: %v", err)
+		t.Fatalf("uncommitted rule appeared in old baseline: %v", err)
 	}
-	testgit.Run(t, root, "add", "--", record.TaskSlug)
-	testgit.Run(t, root, "commit", "--quiet", "-m", "publish task")
+	testgit.Run(t, root, "add", "--", name)
+	testgit.Run(t, root, "commit", "--quiet", "-m", "publish rule")
 	committed, err := OpenGitTree(ctx, repo, "knowledge", "", ".")
 	if err != nil {
 		t.Fatal(err)
@@ -256,20 +238,15 @@ func TestStagedTaskAndSnapshotContracts(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer working.Close()
-	testgit.Write(t, root, name, strings.Replace(string(data), `"schema_version":2`, `"schema_version":3`, 1))
-	valid, err := committed.ReadFile(ctx, name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := contracts.Validate(v2.Iteration, valid.Bytes); err != nil {
-		t.Fatalf("committed snapshot task schema: %v", err)
+	modified := strings.Replace(original, "status: active", "status: draft", 1)
+	testgit.Write(t, root, name, modified)
+	pinned, err := committed.ReadFile(ctx, name)
+	if err != nil || string(pinned.Bytes) != original {
+		t.Fatalf("committed snapshot rule = %q, %v", pinned.Bytes, err)
 	}
 	dirty, err := working.ReadFile(ctx, name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := contracts.Validate(v2.Iteration, dirty.Bytes); err == nil {
-		t.Fatal("worktree validation accepted a future schema version")
+	if err != nil || string(dirty.Bytes) != modified {
+		t.Fatalf("worktree snapshot rule = %q, %v", dirty.Bytes, err)
 	}
 }
 

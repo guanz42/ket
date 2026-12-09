@@ -1,6 +1,0 @@
-{
-  "schema_version": 2,
-  "project_id": "example-project",
-  "knowledge_root": "/absolute/canonical/knowledge-root",
-  "repository_paths": {"backend": "/absolute/canonical/backend"}
-}

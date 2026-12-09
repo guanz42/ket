@@ -3,10 +3,12 @@
 package atomicfs
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -260,4 +262,27 @@ func publishExclusive(parent int, source, target string) error {
 		return fmt.Errorf("%w: %w", ErrUnsupported, err)
 	}
 	return err
+}
+
+// Lock serializes publication decisions on this directory until Close.
+func (d *Directory) Lock(ctx context.Context) error {
+	return lockExclusive(ctx, d.dir)
+}
+
+// Names lists entries in the opened directory, relative to its descriptor.
+func (d *Directory) Names(limit int) ([]string, error) {
+	// Open the listing after locking so filesystems that cache directory entries on open see prior publications.
+	listing, err := openDirectory(d.dir, ".")
+	if err != nil {
+		return nil, err
+	}
+	defer listing.Close()
+	names, err := listing.Readdirnames(limit + 1)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	if len(names) > limit {
+		return nil, fmt.Errorf("publication directory exceeds %d entries", limit)
+	}
+	return names, nil
 }

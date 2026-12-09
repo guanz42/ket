@@ -53,11 +53,10 @@ jobs:
           GOWORK: 'off'
         run: go test -count=1 -timeout 15m ./...
 
-      - name: Run protected PR script regression
-        env:
-          KET_TEST_BIN: ${{ runner.temp }}/ket
-          PYTHONDONTWRITEBYTECODE: '1'
-        run: python3 -m unittest discover -s examples/github-actions -v
+      - name: Check KET knowledge and context
+        run: |
+          "$RUNNER_TEMP/ket" check
+          "$RUNNER_TEMP/ket" context --files '**' --json >/dev/null
 
   linux-race:
     name: Race tests (Linux)
